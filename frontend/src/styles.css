@@ -572,6 +572,12 @@ blockquote { border-left: 3px solid var(--line); padding-left: 12px; margin: 8px
 .arch-files-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .arch-file { padding: 5px 10px; }
 
+/* 새 배포 알림 — 화면을 가리지 않게 아래쪽에 얹는다 */
+.update-bar { position: fixed; right: 16px; bottom: 16px; z-index: 120; display: flex; align-items: center; gap: 8px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; font-size: 13px;
+  box-shadow: 0 10px 30px rgba(15,23,42,.18); max-width: calc(100vw - 32px); }
+@media (max-width: 520px) { .update-bar { left: 16px; right: 16px; flex-wrap: wrap; } }
+
 /* 폰(≤430px) — 앱바 우측 그룹(안내 ?·검색·종·인쇄·테마·사용자)이 넘치지 않도록 브랜드 글자를 접고 간격을 줄인다.
    (380px 기준이던 것을 넓혔다 — 화면 안내 ? 가 늘면서 390px 폰에서 사용자 메뉴가 화면 밖으로 밀렸다) */
 @media (max-width: 430px) {
