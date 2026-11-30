@@ -42,6 +42,8 @@ export type SheetEntity = {
   example?: string[];
   intFields?: string[];
   createDefaults?: Record<string, any>;
+  /** 새로 만들 때만 행을 보정한다(예: 임시 비밀번호 발급). note 는 결과 목록에 함께 보여 준다. */
+  prepareCreate?: (r: any) => { rec: any; note?: string };
   transform?: (r: any) => any;
   resolver?: () => Promise<(r: any) => any | null>;   // 과제코드→project_id 등 참조 해결
   tabs?: SheetDef[];                                   // 정적 다중 탭
@@ -143,7 +145,7 @@ export function SheetImport({ entity, onDone, onResult, testid = "sheet" }: { en
         byKey = Object.fromEntries(existing.map((x) => [String(keyOf(x)), x]));
       }
       const mapRow = entity.resolver ? await entity.resolver() : null;
-      let added = 0, updated = 0; const errs: string[] = [];
+      let added = 0, updated = 0; const errs: string[] = []; const notes: string[] = [];
 
       for (const d of ds) {
         // 다중 탭이면 시트명으로, 단일이면 첫 시트
@@ -168,16 +170,20 @@ export function SheetImport({ entity, onDone, onResult, testid = "sheet" }: { en
             const ex = keyOf ? byKey[recKey] : null;
             if (ex && entity.patchBase) { await api.patch(`${entity.patchBase}${ex.id}`, mergeForUpdate(ex, rec)); updated++; }   // 매칭키 포함 전송(ProjectIn.code 등 필수 필드 보존)
             else {
-              const cr = await api.post(entity.create, { ...rec, ...(d.createDefaults || entity.createDefaults || {}) }); added++;
+              const prep = entity.prepareCreate ? entity.prepareCreate(rec) : { rec };
+              const cr = await api.post(entity.create, { ...prep.rec, ...(d.createDefaults || entity.createDefaults || {}) }); added++;
+              if (prep.note) notes.push(prep.note);
               if (keyOf && cr?.data?.id) byKey[recKey] = cr.data;   // 같은 파일 내 중복 방지
             }
           } catch (e) { errs.push(`[${d.name}] ${r}행(${rec[req[0]] || ""}): ${apiError(e)}`); }
         }
       }
-      const summary = `완료 — 추가 ${added}건, 수정 ${updated}건${errs.length ? `, 오류 ${errs.length}건` : ""}.`;
+      const summary = `완료 — 추가 ${added}건, 수정 ${updated}건${errs.length ? `, 오류 ${errs.length}건` : ""}.`
+        + (notes.length ? " 아래 발급 정보는 지금만 보이니 전달하세요." : "");
+      const lines = [...notes, ...errs];
       setMsg(summary);
-      setErrors(errs);
-      onResult?.({ label: entity.label, msg: summary, errors: errs });
+      setErrors(lines);
+      onResult?.({ label: entity.label, msg: summary, errors: lines });
       if (added + updated > 0) onDone?.();
     } catch (e) { const m = apiError(e); setMsg(m); onResult?.({ label: entity.label, msg: m, errors: [] }); }
     finally { setBusy(false); if (fileRef.current) fileRef.current.value = ""; }

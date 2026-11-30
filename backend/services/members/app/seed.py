@@ -31,6 +31,29 @@ def ensure_admin() -> bool:
         db.close()
 
 
+def reset_admin() -> None:
+    """관리자 복구 — .env(ADMIN_EMAIL) 관리자 계정을 활성화하고 비밀번호를 .env 값으로 되돌린다.
+
+    관리자가 한 명뿐인데 비밀번호를 잊었거나 비활성화된 경우에 쓴다. 기존 세션은 모두 끊는다.
+    """
+    db = SessionLocal()
+    try:
+        u = db.scalar(select(User).where(User.email == settings.admin_email))
+        if not u:
+            print(f"[seed] {settings.admin_email} 계정이 없어 새로 만듭니다")
+            db.close()
+            ensure_admin()
+            return
+        u.role, u.active = "admin", True
+        u.password_hash = hash_password(settings.admin_password)
+        u.must_change_password = True                     # 복구 후 바로 바꾸게 한다
+        u.token_version = (u.token_version or 0) + 1
+        db.commit()
+        print(f"[seed] 관리자 복구: {settings.admin_email} (첫 로그인 시 비밀번호 변경)")
+    finally:
+        db.close()
+
+
 def run() -> None:
     Base.metadata.create_all(bind=engine)
     if not ensure_admin():

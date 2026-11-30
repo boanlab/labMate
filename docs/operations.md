@@ -102,7 +102,9 @@ attendance·funds 는 consumer group(`attendance`·`funds`)으로 읽어 휴가�
 | 증상 | 조치 |
 |---|---|
 | `/api/<service>` 가 502 이거나 엉뚱한 응답 | 게이트웨이가 옛 컨테이너 IP 를 캐시한 경우 — `make gateway-restart` |
-| 로그인 안 됨 / 관리자 없음 | `make seed` (`.env` 기반, 멱등) |
+| 관리자 계정이 아예 없음 | `make seed` (`.env` 기반, 멱등 — 관리자 행이 이미 있으면 아무것도 하지 않음) |
+| 관리자 비밀번호 분실·비활성화 | 다른 관리자가 구성원 화면에서 초기화. 관리자가 한 명뿐이면 `docker compose exec members-service python -c "from app.seed import reset_admin; reset_admin()"` |
+| "기본 임시 비밀번호는 더 이상 쓸 수 없습니다" | 예전 기본값(`labmate123`)으로 만든 미로그인 계정 — 구성원 화면에서 임시 비밀번호 재발급 |
 | 포트 충돌 | `.env` 의 `GATEWAY_PORT` 변경 후 `make up` |
 | 완전 초기화 | 데이터만 `make reset` · DB 파일까지 `make purge` |
 | 결재했는데 휴가·집행 상태가 안 바뀜 | `docker compose logs boards-service attendance-service funds-service` 에서 `event` 경고 확인 · Redis 동작 확인 · 위 재동기화 |

@@ -3,6 +3,7 @@ import { api, tokenStore } from "../api/client";
 import { clearDirectory } from "../api/directory";
 import { clearMentorStatus } from "../ui/Mentor";
 import { clearHints, clearPrefs } from "../api/prefs";
+import { unregisterPush } from "../lib/push";
 
 export interface Me {
   id: string;
@@ -61,6 +62,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   function logout() {
     const refresh = tokenStore.refresh;
+    const access = tokenStore.access;
+    if (access) unregisterPush(access);      // 이 기기의 푸시 구독 해제(토큰을 지우기 전에 잡아 둔다)
     if (refresh) api.post("/members/logout", { refresh }).catch(() => {});
     tokenStore.clear();
     clearPrefs(); clearHints(); clearDirectory(); clearMentorStatus();   // 같은 PC 를 다른 사람이 쓸 때 앞사람 화면 설정이 남지 않도록

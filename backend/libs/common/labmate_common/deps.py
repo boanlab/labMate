@@ -23,6 +23,7 @@ class CurrentUser:
     delegated_admin: bool = False
     infra_manager: bool = False
     org: str = "lab1"
+    tv: int = 0              # 토큰 버전(members 가 세션 무효화 여부를 확인할 때만 씀)
 
 
 def _user_from(creds: HTTPAuthorizationCredentials) -> tuple[CurrentUser, dict]:
@@ -32,7 +33,7 @@ def _user_from(creds: HTTPAuthorizationCredentials) -> tuple[CurrentUser, dict]:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "유효하지 않은 토큰입니다")
     if claims.get("type") != "access":
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "access 토큰이 필요합니다")
-    user = CurrentUser(id=claims["sub"], role=claims.get("role", ""), name=claims.get("name", ""), delegated_admin=bool(claims.get("delegated_admin", False)), infra_manager=bool(claims.get("infra_manager", False)), org=claims.get("org", "lab1"))
+    user = CurrentUser(id=claims["sub"], role=claims.get("role", ""), name=claims.get("name", ""), delegated_admin=bool(claims.get("delegated_admin", False)), infra_manager=bool(claims.get("infra_manager", False)), org=claims.get("org", "lab1"), tv=int(claims.get("tv", 0) or 0))
     return user, claims
 
 

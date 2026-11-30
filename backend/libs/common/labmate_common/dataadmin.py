@@ -42,7 +42,8 @@ def _coerce(table, row: dict) -> dict:
     return out
 
 
-def make_data_admin_router(service_name: str) -> APIRouter:
+def make_data_admin_router(service_name: str, after_import=None) -> APIRouter:
+    """after_import(db): 복구 직후 같은 트랜잭션에서 돌릴 보정(예: members 는 세션 무효화)."""
     r = APIRouter(prefix="/admin/data", tags=["admin-data"])
 
     @r.get("/export")
@@ -51,6 +52,8 @@ def make_data_admin_router(service_name: str) -> APIRouter:
         for t in Base.metadata.sorted_tables:
             rows = [dict(row._mapping) for row in db.execute(select(t))]
             out["tables"][t.name] = [{k: _ser(v) for k, v in row.items()} for row in rows]
+        record(db, _, "데이터 내보내기", service_name, f"{sum(len(v) for v in out['tables'].values())}건")
+        db.commit()
         return out
 
     @r.post("/import")
@@ -71,6 +74,8 @@ def make_data_admin_router(service_name: str) -> APIRouter:
                 rows = tables.get(t.name)
                 if rows:
                     db.execute(t.insert(), [_coerce(t, row) for row in rows])
+            if after_import:
+                after_import(db)
             record(db, _, "데이터 복구", service_name, f"{sum(len(v) for v in tables.values())}건")
             db.commit()
         except Exception as e:  # noqa: BLE001

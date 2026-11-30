@@ -56,5 +56,14 @@ def health():
 
 
 app.include_router(router)
-app.include_router(make_data_admin_router("members"))
+def _after_restore(db):
+    """복구로 users 행이 옛 값이 되면 끊었던 세션(토큰 버전)이 되살아날 수 있다 — 전원 다시 로그인하게 한다.
+
+    백업 이후 올라간 버전보다 확실히 크도록 넉넉히 더한다(백업 뒤 한 사람이 1000번 넘게 비밀번호를
+    바꾸지 않는 한 안전)."""
+    from sqlalchemy import update as _update
+    db.execute(_update(models.User).values(token_version=models.User.token_version + 1000))
+
+
+app.include_router(make_data_admin_router("members", after_import=_after_restore))
 app.include_router(make_audit_router("members"))

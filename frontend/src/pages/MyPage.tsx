@@ -33,7 +33,7 @@ export default function MyPage() {
   }
   async function saveProfile() {
     setErr("");
-    const payload: any = { ...form }; if (!payload.birth) delete payload.birth;
+    const payload: any = { ...form }; if (!payload.birth) payload.birth = null;   // 비우면 지운다
     try { await api.patch("/members/me", payload); await refreshMe(); await load(); setEdit(false); setMsg("저장되었습니다 ✓"); }
     catch (e) { setErr(apiError(e)); }
   }

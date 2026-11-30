@@ -5,7 +5,7 @@ import { useAuth } from "../auth/AuthContext";
 
 export default function ChangePassword() {
   const uid = useId();   // 라벨-입력 연결용 고유 접두사
-  const { me, refreshMe } = useAuth();
+  const { me, refreshMe, logout } = useAuth();
   const nav = useNavigate();
   const [cur, setCur] = useState("");
   const [pw, setPw] = useState("");
@@ -50,6 +50,7 @@ export default function ChangePassword() {
         <button className="btn primary" data-testid="cp-submit" disabled={busy} style={{ marginTop: 12, width: "100%" }}>
           {busy ? "변경 중…" : "비밀번호 변경"}
         </button>
+        {forced && <button type="button" className="btn ghost" data-testid="cp-logout" onClick={() => { logout(); nav("/login"); }} style={{ marginTop: 8, width: "100%" }}>다른 계정으로 로그인</button>}
       </form>
     </div>
   );

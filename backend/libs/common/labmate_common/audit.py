@@ -34,11 +34,19 @@ def make_audit_router(service_name: str) -> APIRouter:
     r = APIRouter(prefix="/admin/audit", tags=["admin-audit"])
 
     @r.get("")
-    def list_audit(skip: int = 0, limit: int = 100,
+    def list_audit(skip: int = 0, limit: int = 100, date_from: str = "", date_to: str = "",
                    _: CurrentUser = Depends(require_roles("admin")), db: Session = Depends(get_db)) -> dict:
+        """기간(KST 날짜, 포함)으로 서버에서 거른다 — 화면이 최근 몇 건만 받아 거르면 옛 기간이 비어 보인다."""
+        from datetime import datetime, timedelta, timezone
+        kst = timezone(timedelta(hours=9))
         limit = max(1, min(limit, 500))
-        total = db.scalar(select(func.count(AuditLog.id))) or 0
-        rows = db.scalars(select(AuditLog).order_by(AuditLog.at.desc()).offset(skip).limit(limit)).all()
+        q = select(AuditLog)
+        if date_from:
+            q = q.where(AuditLog.at >= datetime.fromisoformat(date_from).replace(tzinfo=kst))
+        if date_to:
+            q = q.where(AuditLog.at < datetime.fromisoformat(date_to).replace(tzinfo=kst) + timedelta(days=1))
+        total = db.scalar(select(func.count()).select_from(q.subquery())) or 0
+        rows = db.scalars(q.order_by(AuditLog.at.desc()).offset(skip).limit(limit)).all()
         return {"service": service_name, "total": total, "skip": skip, "limit": limit,
                 "items": [{"service": service_name, "actor": a.actor_name or a.actor_id[:6], "action": a.action,
                            "entity": a.entity, "detail": a.detail,

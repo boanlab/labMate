@@ -113,6 +113,7 @@ def _access_for(user: User) -> str:
     return create_access_token(
         sub=user.id, role=user.role, name=user.name, delegated=user.delegated_admin,
         infra=user.infra_manager, org=user.org_id, must_change=user.must_change_password,
+        tv=user.token_version or 0,
     )
 
 
@@ -165,8 +166,14 @@ def _require_manage(user: CurrentUser = Depends(get_current_user), db: Session =
 #  · 위임·인프라 권한 부여/해제는 교수·관리자·행정만(위임 학생은 못 한다).
 # 누구도 이 경로로 자기 계정을 바꾸지 못한다(본인 정보는 /me, 비밀번호는 /change-password).
 STUDENT_ROLES = ("phd", "master", "under")
+LEGACY_DEFAULT_PASSWORD = "labmate123"   # 예전 기본 임시 비밀번호 — 로그인·발급 모두 거부
 GRANT_FIELDS = ("delegated_admin", "infra_manager")
 PRIV_FIELDS = ("role",) + GRANT_FIELDS
+
+
+def _check_temp_password(pw: str) -> None:
+    if pw == LEGACY_DEFAULT_PASSWORD:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "예전 기본 임시 비밀번호는 쓸 수 없습니다 — 다른 값을 넣으세요")
 
 
 def _manageable_roles(actor: CurrentUser) -> tuple[str, ...]:
@@ -203,10 +210,20 @@ def login(body: schemas.LoginIn, request: Request, response: Response, db: Sessi
     user = db.scalar(select(User).where(User.email == body.email))
     if not user or not user.active or not verify_password(body.password, user.password_hash):
         _note_login_fail(body.email, ip)
+        record(db, CurrentUser(id=user.id if user else "", role="", name=body.email), "로그인 실패", body.email, ip)
+        if _login_locked(body.email, ip):
+            record(db, CurrentUser(id=user.id if user else "", role="", name=body.email), "로그인 잠금", body.email, ip)
+        db.commit()
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않습니다")
+    if user.must_change_password and body.password == LEGACY_DEFAULT_PASSWORD:
+        # 예전 기본 임시 비밀번호는 모두가 안다 — 첫 로그인 전 계정을 남이 먼저 차지하지 못하게 막는다
+        record(db, CurrentUser(id=user.id, role=user.role, name=user.name), "로그인 차단", body.email, "기본 임시 비밀번호")
+        db.commit()
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "기본 임시 비밀번호는 더 이상 쓸 수 없습니다 — 관리자에게 임시 비밀번호 재발급을 요청하세요")
     _clear_login_fails(body.email, ip)
     from datetime import datetime, timezone
     user.last_login_at = datetime.now(timezone.utc)
+    record(db, CurrentUser(id=user.id, role=user.role, name=user.name), "로그인", user.email, ip)
     db.commit()
     _issue_dl_cookie(response, user)
     return schemas.TokenOut(
@@ -269,8 +286,11 @@ def uploads_auth(request: Request, db: Session = Depends(get_db)) -> Response:
 @router.get("/me", response_model=schemas.UserOut)
 def me(response: Response, user: CurrentUser = Depends(get_current_user_pending), db: Session = Depends(get_db)):
     row = db.get(User, user.id)
-    if not row:
+    if not row or not row.active:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "사용자 없음")
+    if user.tv != (row.token_version or 0):
+        # 비밀번호 변경·초기화로 끊긴 세션의 access 토큰 — 다운로드 쿠키를 새로 주지 않는다
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "다시 로그인하세요")
     _issue_dl_cookie(response, row)      # 화면을 새로 열 때마다 다운로드 쿠키도 되살린다
     return row
 
@@ -317,19 +337,21 @@ SENSITIVE_FIELDS = {"bank_account", "birth", "researcher_no"}
 
 @router.get("/users", response_model=list[schemas.UserOut])
 def list_users(user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
-    stmt = select(User).order_by(User.created_at)
-    # 비활성(오프보딩) 구성원은 교수·관리자만 조회
-    if user.role not in ("prof", "admin"):
-        stmt = stmt.where(User.active.is_(True))
-    rows = list(db.scalars(stmt))
-    if _can_manage_users(user, db):
-        return rows
-    # 관리 권한이 없으면 민감 항목은 비운다(본인 것은 /me 로 본다)
+    manager = _can_manage_users(user, db)
+    mine = set(_manageable_roles(user)) if manager else set()
+    rows = list(db.scalars(select(User).order_by(User.created_at)))
     out = []
     for r in rows:
+        own = r.id == user.id
+        in_scope = own or r.role in mine          # 내가 관리할 수 있는 계정
+        # 비활성(오프보딩) 구성원은 관리 범위 안에서만 보인다 — 행정이 비활성화한 학생을 행정이 되살릴 수 있게
+        if not r.active and not in_scope:
+            continue
         o = schemas.UserOut.model_validate(r)
-        if r.id != user.id:
-            o = o.model_copy(update={k: (None if k == "birth" else "") for k in SENSITIVE_FIELDS})
+        if not in_scope:
+            # 관리 범위 밖이면 민감 항목과 계정 상태(첫 로그인 전인지·마지막 로그인)를 비운다
+            o = o.model_copy(update={**{k: (None if k == "birth" else "") for k in SENSITIVE_FIELDS},
+                                     "must_change_password": False, "last_login_at": None})
         out.append(o)
     return out
 
@@ -349,6 +371,7 @@ def create_user(body: schemas.UserCreate, actor: CurrentUser = Depends(_require_
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"role 은 {ROLES} 중 하나")
     if body.role not in _manageable_roles(actor):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "그 역할의 계정을 만들 권한이 없습니다")
+    _check_temp_password(body.temp_password)
     if db.scalar(select(User).where(User.email == body.email)):
         raise HTTPException(status.HTTP_409_CONFLICT, "이미 존재하는 이메일")
     profile = body.model_dump(exclude={"email", "name", "role", "temp_password"})
@@ -380,6 +403,8 @@ def update_user(user_id: str, body: schemas.UserUpdate, actor: CurrentUser = Dep
     _guard_target(actor, user, changes=changes)
     if tmp is not None and len(tmp) < 8:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "임시 비밀번호는 8자 이상이어야 합니다")
+    if tmp:
+        _check_temp_password(tmp)
     for k, v in data.items():
         setattr(user, k, v)
     # 임시 비밀번호 입력 시 비밀번호 초기화 + 첫 로그인 변경 강제 + 기존 세션 종료
@@ -414,6 +439,7 @@ def reset_password(user_id: str, body: schemas.ResetPasswordIn, actor: CurrentUs
     if not user:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "사용자 없음")
     _guard_target(actor, user)
+    _check_temp_password(body.temp_password)
     user.password_hash = hash_password(body.temp_password)
     user.must_change_password = True
     _revoke_sessions(user)

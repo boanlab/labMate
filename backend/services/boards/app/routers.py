@@ -520,6 +520,18 @@ def approval_mine(user: CurrentUser = Depends(get_current_user), db: Session = D
     return list(db.scalars(select(Approval).where(Approval.by_id == user.id).order_by(Approval.created_at.desc())))
 
 
+@router.get("/approvals/of/{uid}")
+def approvals_of(uid: str, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
+    """구성원 인수인계용 — 그 사람이 올린 진행 문서 수와, 그 사람 차례에서 멈춘 문서 수."""
+    if not (user.role in ("prof", "staff", "admin") or user.delegated_admin):
+        raise HTTPException(403, "권한이 없습니다")
+    rows = list(db.scalars(select(Approval).where(Approval.status == "진행")))
+    drafted = [a for a in rows if a.by_id == uid]
+    waiting = [a for a in rows if (i := _current_index(a.steps)) is not None and a.steps[i].get("uid") == uid]
+    return {"drafted": len(drafted), "waiting": len(waiting),
+            "waiting_titles": [a.title for a in waiting[:3]]}
+
+
 def _doc_prefix(db: Session, doc_type: str) -> str:
     types = get_setting(db, "approval_types", DEFAULTS["approval_types"])
     for t in types:

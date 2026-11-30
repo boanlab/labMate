@@ -42,11 +42,11 @@ def _encode(claims: dict[str, Any], expires: timedelta, token_type: str) -> str:
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 
-def create_access_token(*, sub: str, role: str, name: str, delegated: bool = False, infra: bool = False, org: str = "lab1", must_change: bool = False) -> str:
+def create_access_token(*, sub: str, role: str, name: str, delegated: bool = False, infra: bool = False, org: str = "lab1", must_change: bool = False, tv: int = 0) -> str:
     # pwc: 비밀번호 변경 전 토큰 — 모든 서비스가 거절한다(deps.get_current_user). 화면 리다이렉트만으로는
     # API 를 직접 부르는 것을 막을 수 없기 때문이다.
     return _encode(
-        {"sub": sub, "role": role, "name": name, "delegated_admin": delegated, "infra_manager": infra, "org": org, "pwc": must_change},
+        {"sub": sub, "role": role, "name": name, "delegated_admin": delegated, "infra_manager": infra, "org": org, "pwc": must_change, "tv": tv},
         timedelta(minutes=settings.access_token_minutes),
         "access",
     )

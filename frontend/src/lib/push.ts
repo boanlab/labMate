@@ -38,3 +38,18 @@ export async function registerPush(): Promise<void> {
     active = true;
   } catch { /* 미지원/거부 등 — 인앱 알림으로 대체 */ }
 }
+
+/** 로그아웃 시 이 기기의 구독을 끊는다 — 공용 PC 에서 앞사람 알림이 계속 뜨지 않게.
+ *  토큰을 지우기 전에 불러야 하므로 access 토큰을 받아 직접 붙인다. */
+export async function unregisterPush(access: string): Promise<void> {
+  try {
+    if (!("serviceWorker" in navigator)) return;
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = await reg?.pushManager.getSubscription();
+    if (!sub) return;
+    const headers = { Authorization: `Bearer ${access}` };
+    await Promise.all(SVCS.map((s) => api.post(`/${s}/push/unsubscribe`, { endpoint: sub.endpoint }, { headers }).catch(() => { /* */ })));
+    await sub.unsubscribe();
+    active = false;
+  } catch { /* 미지원 등 */ }
+}

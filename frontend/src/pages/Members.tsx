@@ -3,8 +3,9 @@ import { useAutoPageSize, Pager } from "../ui/pageTable";
 import { api, apiError } from "../api/client";
 import { useColumnResize, useTableSort } from "../ui/tableTools";
 import { todayKST } from "../lib/date";
-import { confirmDialog } from "../ui/dialog";
+import { alertDialog, confirmDialog } from "../ui/dialog";
 import { useAuth } from "../auth/AuthContext";
+import { randomTempPassword } from "../lib/password";
 
 interface User {
   id: string; email: string; name: string; role: string; position: string; grade: string;
@@ -29,13 +30,7 @@ const EMPTY = {
   join_date: "", exit_date: "", master_start: "", phd_start: "", phone: "", dept: "", student_id: "", researcher_no: "", degree: "", major: "", grad_year: "", bank_account: "", note: "",
   temp_password: "",
 };
-/** 추측할 수 없는 임시 비밀번호 — 모두가 아는 기본값은 첫 로그인 전에 남이 계정을 차지할 수 있다. */
-function randomTempPassword(): string {
-  const abc = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
-  const buf = new Uint32Array(12);
-  crypto.getRandomValues(buf);
-  return Array.from(buf, (n) => abc[n % abc.length]).join("");
-}
+
 
 export default function Members() {
   const uid = useId();   // 라벨-입력 연결용 고유 접두사
@@ -45,8 +40,8 @@ export default function Members() {
   const isRealAdmin = !!me && ["prof", "staff", "admin"].includes(me.role);
   const manageableRoles = !me ? [] : me.role === "admin" ? ROLES : me.role === "prof" ? ROLES.filter((r) => r !== "admin") : ["phd", "master", "under"];
   const canActOn = (u: User) => canManageUsers && u.id !== me?.id && manageableRoles.includes(u.role);
-  // 비활성 조회는 지도교수·관리자만 — 그 외엔 상태 필터 숨김
-  const canSeeInactive = !!me && (me.role === "prof" || me.role === "admin");
+  // 비활성 조회는 구성원 관리자만(자기 관리 범위) — 그 외엔 상태 필터 숨김
+  const canSeeInactive = canManageUsers;   // 서버는 관리 범위 안의 비활성 계정만 준다
   const [users, setUsers] = useState<User[]>([]);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("active");   // 기본: 활성 구성원만 표시
@@ -82,7 +77,8 @@ export default function Members() {
   async function saveUser(e: React.FormEvent) {
     e.preventDefault(); setErr("");
     const payload: any = { ...form };
-    for (const k of ["birth", "join_date", "exit_date", "master_start", "phd_start"]) if (!payload[k]) delete payload[k];
+    // 빈 날짜: 새로 만들 땐 빼고, 고칠 땐 null 로 보내 지운다(잘못 넣은 퇴실일·생년월일을 지울 수 있게)
+    for (const k of ["birth", "join_date", "exit_date", "master_start", "phd_start"]) if (!payload[k]) { if (editId) payload[k] = null; else delete payload[k]; }
     try {
       if (editId) {
         if (!payload.temp_password) delete payload.temp_password;   // 빈칸이면 비밀번호 유지
@@ -91,7 +87,10 @@ export default function Members() {
       } else {
         await api.post("/members/users", payload);
       }
+      const issued = payload.temp_password;
       closeForm(); load();
+      // 임시 비밀번호는 저장되면 다시 볼 수 없다 — 닫기 전에 한 번 더 보여 준다
+      if (issued) await alertDialog(`${form.name} (${form.email})\n임시 비밀번호: ${issued}\n\n지금만 보입니다. 당사자에게 전달하세요. 첫 로그인 때 바꾸게 됩니다.`, { title: editId ? "비밀번호 초기화" : "구성원 추가" });
     } catch (e) { setErr(apiError(e)); }
   }
   async function toggleDelegate(u: User) {
@@ -106,20 +105,21 @@ export default function Members() {
     const get = async <T,>(url: string): Promise<T[]> => {
       try { return (await api.get<T[]>(url)).data || []; } catch { return []; }
     };
-    const [tasks, assets, apprs, bookings, projects] = await Promise.all([
+    const [tasks, assets, bookings, projects] = await Promise.all([
       get<any>("/projects/tasks"),
       get<any>("/resource/assets"),
-      get<any>("/boards/approvals"),
       get<any>("/resource/bookings"),
       get<any>("/projects/projects"),
     ]);
+    const ap = await api.get<{ drafted: number; waiting: number; waiting_titles: string[] }>(`/boards/approvals/of/${u.id}`)
+      .then((r) => r.data).catch(() => ({ drafted: 0, waiting: 0, waiting_titles: [] as string[] }));
     const lines: string[] = [];
     const myTasks = tasks.filter((t) => t.assignee_id === u.id && t.status !== "완료");
     if (myTasks.length) lines.push(`· 진행 중 세부업무 ${myTasks.length}건 — ${myTasks.slice(0, 2).map((t) => t.title).join(", ")}${myTasks.length > 2 ? " 외" : ""}`);
     const myAssets = assets.filter((a) => a.owner_id === u.name || a.owner_id === u.id);
     if (myAssets.length) lines.push(`· 책임 자산 ${myAssets.length}건 — ${myAssets.slice(0, 2).map((a) => a.name).join(", ")}${myAssets.length > 2 ? " 외" : ""}`);
-    const myApprs = apprs.filter((a) => a.by_id === u.id && a.status === "진행");
-    if (myApprs.length) lines.push(`· 결재 진행 중 문서 ${myApprs.length}건`);
+    if (ap.drafted) lines.push(`· 올린 결재 중 진행 중인 문서 ${ap.drafted}건`);
+    if (ap.waiting) lines.push(`· 이 사람 차례에서 멈춘 결재 ${ap.waiting}건 — ${ap.waiting_titles.join(", ")}${ap.waiting > 3 ? " 외" : ""} (전자결재에서 [결재자 변경]으로 넘기세요)`);
     const myBk = bookings.filter((b) => b.by_id === u.id && b.date >= today);
     if (myBk.length) lines.push(`· 예정된 자원예약 ${myBk.length}건`);
     const myProj = projects.filter((p) => p.pm_id === u.id || (p.members || []).includes(u.id));
