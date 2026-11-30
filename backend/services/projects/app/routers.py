@@ -292,12 +292,35 @@ def task_status(ids: str = "", _: CurrentUser = Depends(get_current_user), db: S
 
 
 # ── 마일스톤 ──
+def _ms_order(q):
+    """마감일 순(마감 없는 것은 뒤로), 같은 날은 이름 순."""
+    return q.order_by(Milestone.due.is_(None), Milestone.due, Milestone.name)
+
+
+def _check_ms_due(p: Project, due) -> None:
+    """마일스톤 마감은 과제 기간 안이어야 한다 — 기간 밖이면 오타일 가능성이 높다."""
+    if due and ((p.start and due < p.start) or (p.end and due > p.end)):
+        raise HTTPException(400, f"마감일이 과제 기간({p.start or '—'} ~ {p.end or '—'}) 밖입니다")
+
+
 @router.get("/projects/{pid}/milestones", response_model=list[schemas.MilestoneOut])
 def list_ms(pid: str, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
     p = db.get(Project, pid)
     if not p or not _in_project(user, p):
         raise HTTPException(404, "과제 없음")
-    return list(db.scalars(select(Milestone).where(Milestone.project_id == pid)))
+    return list(db.scalars(_ms_order(select(Milestone).where(Milestone.project_id == pid))))
+
+
+@router.get("/milestones", response_model=list[schemas.MilestoneOut])
+def list_my_ms(user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    """캘린더·대시보드용 — 내가 볼 수 있는 과제(참여 과제, 교수·행정·위임은 전체)의 마일스톤."""
+    projects = {p.id: p for p in db.scalars(select(Project))}          # 삭제된 과제는 자동으로 빠진다
+    visible = {pid for pid, p in projects.items() if _in_project(user, p)}
+    rows = [m for m in db.scalars(_ms_order(select(Milestone))) if m.project_id in visible]
+    for m in rows:
+        m.project_kind = projects[m.project_id].kind
+        m.project_code = projects[m.project_id].code
+    return rows
 
 
 @router.post("/projects/{pid}/milestones", response_model=schemas.MilestoneOut, status_code=201)
@@ -305,8 +328,11 @@ def create_ms(pid: str, body: schemas.MilestoneIn, user: CurrentUser = Depends(g
     p = db.get(Project, pid)
     if not p:
         raise HTTPException(404, "과제 없음")
-    if not _can_edit_project(user, p):
+    if not _can_add_task(user, p):          # 세부업무와 같은 범위(교수·행정·위임 + 과제 참여자)
         raise HTTPException(403, "과제 참여자만 마일스톤을 등록할 수 있습니다")
+    if not body.name.strip():
+        raise HTTPException(400, "마일스톤 이름을 입력하세요")
+    _check_ms_due(p, body.due)
     m = Milestone(project_id=pid, **body.model_dump())
     db.add(m)
     db.commit()
@@ -315,14 +341,20 @@ def create_ms(pid: str, body: schemas.MilestoneIn, user: CurrentUser = Depends(g
 
 
 @router.patch("/milestones/{mid}", response_model=schemas.MilestoneOut)
-def toggle_ms(mid: str, body: schemas.MilestoneIn, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+def update_ms(mid: str, body: schemas.MilestonePatch, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    """이름·마감·완료 수정 — 보낸 항목만 바꾼다(완료 체크만 보내도 이름·마감이 지워지지 않게)."""
     m = db.get(Milestone, mid)
     if not m:
         raise HTTPException(404, "마일스톤 없음")
     p = db.get(Project, m.project_id)
-    if not (p and _can_edit_project(user, p)):
+    if not (p and _can_add_task(user, p)):
         raise HTTPException(403, "수정 권한이 없습니다")
-    for k, v in body.model_dump().items():
+    data = body.model_dump(exclude_unset=True)
+    if "name" in data and not (data["name"] or "").strip():
+        raise HTTPException(400, "마일스톤 이름을 입력하세요")
+    if "due" in data:
+        _check_ms_due(p, data["due"])
+    for k, v in data.items():
         setattr(m, k, v)
     db.commit()
     db.refresh(m)
@@ -335,8 +367,9 @@ def delete_ms(mid: str, user: CurrentUser = Depends(get_current_user), db: Sessi
     if not m:
         return
     p = db.get(Project, m.project_id)
-    if not (p and _can_edit_project(user, p)):
+    if not (p and _can_add_task(user, p)):
         raise HTTPException(403, "삭제 권한이 없습니다")
+    record(db, user, "마일스톤 삭제", p.code, m.name)
     m.deleted_at = datetime.now(timezone.utc)
     db.commit()
 
