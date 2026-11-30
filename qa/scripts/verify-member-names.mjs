@@ -62,15 +62,16 @@ const row = await authorCell(p3);
 chk(!!row && row.includes("홍퇴사"), "비활성 구성원의 글도 작성자가 이름", JSON.stringify(row));
 await c3.close();
 
-// 완전 삭제
-await prof.evaluate(async (id) => {
-  await fetch(`/api/members/users/${id}`, { method: "DELETE", headers: { Authorization: "Bearer " + localStorage.getItem("lm_access") } });
+// 완전 삭제 — 한 번이라도 쓴 계정은 지울 수 없다(비활성화로 보존). 기록의 작성자 이름이 그대로 남는다
+const delStatus = await prof.evaluate(async (id) => {
+  return (await fetch(`/api/members/users/${id}`, { method: "DELETE", headers: { Authorization: "Bearer " + localStorage.getItem("lm_access") } })).status;
 }, u.id);
+chk(delStatus === 409, "사용 이력이 있는 계정은 삭제 거부(409)", String(delStatus));
 
 const { ctx: c4, page: p4 } = await newPage(b, { w: 1440, h: 900 });
 await uiLogin(p4, P.master.email);
 const row2 = await authorCell(p4);
-chk(!!row2 && row2.includes("(삭제된 구성원)"), "삭제된 구성원은 아이디가 아니라 안내 문구", JSON.stringify(row2));
+chk(!!row2 && row2.includes("홍퇴사"), "삭제가 막혀 글 작성자 이름이 계속 보인다", JSON.stringify(row2));
 chk(!!row2 && !row2.some((c) => /^[0-9a-f]{6}$/.test(c) || /^[0-9a-f]{32}$/.test(c)), "어느 경우에도 아이디값은 노출되지 않는다");
 await c4.close();
 
