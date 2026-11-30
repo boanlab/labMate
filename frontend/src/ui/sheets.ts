@@ -61,7 +61,7 @@ export const SHEETS: Record<string, SheetEntity> = {
     label: "구성원", create: "/members/users", list: "/members/users", patchBase: "/members/users/", matchKey: "email", required: ["email", "name"],
     cols: [["name", "이름"], ["name_en", "영문이름"], ["birth", "생년월일"], ["gender", "성별"], ["phone", "휴대폰"], ["email", "이메일"], ["temp_password", "임시 비밀번호"], ["join_date", "입실일"], ["exit_date", "퇴실일"], ["dept", "학과"], ["student_id", "학번"], ["role", "직급"], ["researcher_no", "과학기술인번호"], ["degree", "최종학위"], ["major", "전공"], ["grad_year", "학위취득년도"], ["note", "비고"]],
     example: ["홍길동", "Hong", "2000-01-01", "남", "010-0000-0000", "hong@labmate.io", "", "2025-01-01", "", "OO학과", "2025001", "석사과정", "", "학사", "OO전공", "2025", "신규 입실"],
-    transform: (r) => { if (r.role) r.role = ROLE_FROM_KO[r.role] || r.role; if (!r.temp_password) delete r.temp_password; for (const k of ["birth", "join_date", "exit_date"]) if (!r[k]) delete r[k]; return r; },   // 임시 비번 미입력: 기존 회원 비번 유지(신규는 서버 기본값)
+    transform: (r) => { if (r.role) r.role = ROLE_FROM_KO[r.role] || r.role; if (!r.temp_password) delete r.temp_password; for (const k of ["birth", "join_date", "exit_date"]) if (!r[k]) delete r[k]; return r; },   // 임시 비번 미입력: 기존 회원 비번 유지. 신규 회원은 필수(기본 비밀번호 없음)
   },
   grants: {
     // 책임자(PI)는 폼과 동일하게 지도교수(prof) 자동 지정 → 시트 컬럼 없음.

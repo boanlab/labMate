@@ -59,6 +59,8 @@ class User(OrgScoped, SoftDelete, Base):
     delegated_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     infra_manager: Mapped[bool] = mapped_column(Boolean, default=False)   # 인프라(자산·장비) 관리 위임
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # 이 시각 이전에 발급된 refresh·다운로드 토큰은 무효(비밀번호 변경·초기화·비활성화 시 갱신)
+    tokens_valid_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

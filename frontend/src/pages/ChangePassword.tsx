@@ -1,6 +1,6 @@
 import { useState, useId } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, apiError } from "../api/client";
+import { api, apiError, tokenStore } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 
 export default function ChangePassword() {
@@ -21,7 +21,9 @@ export default function ChangePassword() {
     if (pw !== pw2) return setErr("새 비밀번호 확인이 일치하지 않습니다");
     setBusy(true);
     try {
-      await api.post("/members/change-password", { current_password: cur, new_password: pw });
+      // 변경하면 다른 기기의 세션은 끊기고, 이 기기에는 새 토큰이 온다(임시 비밀번호 상태 해제)
+      const { data } = await api.post("/members/change-password", { current_password: cur, new_password: pw });
+      if (data?.access) tokenStore.set(data.access, data.refresh);
       await refreshMe();
       nav("/");
     } catch (e) {

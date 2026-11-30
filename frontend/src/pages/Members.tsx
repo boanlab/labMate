@@ -27,15 +27,24 @@ export function sortMembers<T extends { role: string; join_date?: string | null;
 const EMPTY = {
   email: "", name: "", role: "under", position: "", grade: "", name_en: "", birth: "", gender: "",
   join_date: "", exit_date: "", master_start: "", phd_start: "", phone: "", dept: "", student_id: "", researcher_no: "", degree: "", major: "", grad_year: "", bank_account: "", note: "",
-  temp_password: "labmate123",
+  temp_password: "",
 };
+/** 추측할 수 없는 임시 비밀번호 — 모두가 아는 기본값은 첫 로그인 전에 남이 계정을 차지할 수 있다. */
+function randomTempPassword(): string {
+  const abc = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+  const buf = new Uint32Array(12);
+  crypto.getRandomValues(buf);
+  return Array.from(buf, (n) => abc[n % abc.length]).join("");
+}
 
 export default function Members() {
   const uid = useId();   // 라벨-입력 연결용 고유 접두사
   const { canManageUsers, me } = useAuth();
-  // 위임 학생 권한상승 방지 — 교수/관리자 계정·위임·역할 변경 차단
-  const isRealAdmin = !!me && (["prof", "staff", "admin"].includes(me.role) || !!me.delegated_admin);   // 위임 학생도 구성원 전체 관리 가능
-  const canActOn = (u: User) => canManageUsers && u.id !== me?.id && (isRealAdmin || !["prof", "staff", "admin"].includes(u.role));
+  // 권한상승 방지 — 서버(members/routers.py _guard_target)와 같은 규칙.
+  //  admin: 전부 · prof: admin 제외 전부 · staff·위임 학생: 학생 계정만 · 위임·인프라 부여: prof·staff·admin
+  const isRealAdmin = !!me && ["prof", "staff", "admin"].includes(me.role);
+  const manageableRoles = !me ? [] : me.role === "admin" ? ROLES : me.role === "prof" ? ROLES.filter((r) => r !== "admin") : ["phd", "master", "under"];
+  const canActOn = (u: User) => canManageUsers && u.id !== me?.id && manageableRoles.includes(u.role);
   // 비활성 조회는 지도교수·관리자만 — 그 외엔 상태 필터 숨김
   const canSeeInactive = !!me && (me.role === "prof" || me.role === "admin");
   const [users, setUsers] = useState<User[]>([]);
@@ -57,7 +66,7 @@ export default function Members() {
   }
   useEffect(() => { load(); }, []);
 
-  function openNew() { setForm({ ...EMPTY }); setEditId(""); setAdding(true); }
+  function openNew() { setForm({ ...EMPTY, temp_password: randomTempPassword() }); setEditId(""); setAdding(true); }
   function editUser(u: User) {
     setForm({
       email: u.email, name: u.name, role: u.role, position: u.position || "", grade: u.grade || "",
@@ -190,7 +199,7 @@ export default function Members() {
             <div><label htmlFor={`${uid}-5`}>휴대폰</label><input id={`${uid}-5`} value={form.phone} onChange={(e) => up("phone", e.target.value)} /></div>
             <div className="fsec">계정</div>
             <div><label htmlFor={`${uid}-6`}>이메일 *{editId && <span className="muted small"> (변경 불가)</span>}</label><input id={`${uid}-6`} data-testid="m-email" value={form.email} disabled={!!editId} onChange={(e) => up("email", e.target.value)} /></div>
-            <div><label htmlFor={`${uid}-7`}>임시 비밀번호{editId && <span className="muted small"> (입력 시 초기화)</span>}</label><input id={`${uid}-7`} data-testid="m-temp" value={form.temp_password} placeholder={editId ? "변경 시에만 입력" : ""} onChange={(e) => up("temp_password", e.target.value)} /></div>
+            <div><label htmlFor={`${uid}-7`}>임시 비밀번호{editId && <span className="muted small"> (입력 시 초기화)</span>}</label><input id={`${uid}-7`} data-testid="m-temp" value={form.temp_password} minLength={8} required={!editId} placeholder={editId ? "변경 시에만 입력" : "8자 이상"} onChange={(e) => up("temp_password", e.target.value)} /></div>
             <div><label htmlFor={`${uid}-8`}>입실(입사)일</label><input id={`${uid}-8`} type="date" value={form.join_date} onChange={(e) => up("join_date", e.target.value)} /></div>
             <div><label htmlFor={`${uid}-9`}>퇴실(퇴사)일 <span className="muted small">(비활성화 시 자동 기록)</span></label><input id={`${uid}-9`} type="date" value={form.exit_date} onChange={(e) => up("exit_date", e.target.value)} /></div>
             <div><label htmlFor={`${uid}-10`}>석사과정 입학일 <span className="muted small">(인건비 단가 적용)</span></label><input id={`${uid}-10`} type="date" data-testid="m-master-start" value={form.master_start} onChange={(e) => up("master_start", e.target.value)} /></div>
@@ -198,7 +207,7 @@ export default function Members() {
             <div className="fsec">소속</div>
             <div><label htmlFor={`${uid}-12`}>학과</label><input id={`${uid}-12`} data-testid="m-dept" value={form.dept} onChange={(e) => up("dept", e.target.value)} /></div>
             <div><label htmlFor={`${uid}-13`}>학번</label><input id={`${uid}-13`} data-testid="m-stid" value={form.student_id} onChange={(e) => up("student_id", e.target.value)} /></div>
-            <div><label htmlFor={`${uid}-14`}>직급 <span className="muted small">(인건비 등급 자동 적용)</span></label><select id={`${uid}-14`} data-testid="m-role" value={form.role} onChange={(e) => up("role", e.target.value)}>{ROLES.map((r) => <option key={r} value={r}>{ROLE_KO[r]}</option>)}</select></div>
+            <div><label htmlFor={`${uid}-14`}>직급 <span className="muted small">(인건비 등급 자동 적용)</span></label><select id={`${uid}-14`} data-testid="m-role" value={form.role} onChange={(e) => up("role", e.target.value)}>{manageableRoles.map((r) => <option key={r} value={r}>{ROLE_KO[r]}</option>)}</select></div>
             <div className="fsec">과제 정보</div>
             <div><label htmlFor={`${uid}-15`}>과학기술인번호</label><input id={`${uid}-15`} data-testid="m-stno" value={form.researcher_no} onChange={(e) => up("researcher_no", e.target.value)} /></div>
             <div><label htmlFor={`${uid}-16`}>최종학위</label><input id={`${uid}-16`} data-testid="m-degree" value={form.degree} onChange={(e) => up("degree", e.target.value)} placeholder="예: 석사" /></div>

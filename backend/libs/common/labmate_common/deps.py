@@ -25,16 +25,32 @@ class CurrentUser:
     org: str = "lab1"
 
 
-def get_current_user(
-    creds: HTTPAuthorizationCredentials = Depends(_bearer),
-) -> CurrentUser:
+def _user_from(creds: HTTPAuthorizationCredentials) -> tuple[CurrentUser, dict]:
     try:
         claims = decode_token(creds.credentials)
     except jwt.PyJWTError:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "유효하지 않은 토큰입니다")
     if claims.get("type") != "access":
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "access 토큰이 필요합니다")
-    return CurrentUser(id=claims["sub"], role=claims.get("role", ""), name=claims.get("name", ""), delegated_admin=bool(claims.get("delegated_admin", False)), infra_manager=bool(claims.get("infra_manager", False)), org=claims.get("org", "lab1"))
+    user = CurrentUser(id=claims["sub"], role=claims.get("role", ""), name=claims.get("name", ""), delegated_admin=bool(claims.get("delegated_admin", False)), infra_manager=bool(claims.get("infra_manager", False)), org=claims.get("org", "lab1"))
+    return user, claims
+
+
+def get_current_user(
+    creds: HTTPAuthorizationCredentials = Depends(_bearer),
+) -> CurrentUser:
+    user, claims = _user_from(creds)
+    # 임시 비밀번호 상태(첫 로그인·초기화 직후)에서는 비밀번호 변경 외에 아무것도 못 한다.
+    if claims.get("pwc"):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "비밀번호를 먼저 변경하세요")
+    return user
+
+
+def get_current_user_pending(
+    creds: HTTPAuthorizationCredentials = Depends(_bearer),
+) -> CurrentUser:
+    """비밀번호 변경 전 토큰도 받는다 — /members/me, /members/change-password 전용."""
+    return _user_from(creds)[0]
 
 
 def require_roles(*roles: str):

@@ -25,6 +25,7 @@ async def lifespan(app: FastAPI):
         ("users", "infra_manager", "BOOLEAN DEFAULT FALSE"),   # 인프라 관리 위임
         ("users", "master_start", "DATE"),                     # 석사과정 입학일
         ("users", "phd_start", "DATE"),                        # 박사과정 입학일
+        ("users", "tokens_valid_after", "TIMESTAMPTZ"),        # 비밀번호 변경 시 기존 세션 무효화
     ])
     rename_columns(engine, [
         ("users", "student_no", "researcher_no"),

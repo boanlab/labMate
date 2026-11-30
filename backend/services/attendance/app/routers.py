@@ -236,6 +236,8 @@ def decide_correct_request(rid: str, decision: str, note: str = "", user: Curren
     r = db.get(CorrectionReq, rid)
     if not r or r.deleted_at:
         raise HTTPException(404, "요청 없음")
+    if r.uid == user.id and user.role != "prof":      # 행정·위임 학생의 본인 건 자가 승인 차단
+        raise HTTPException(403, "본인 요청은 직접 처리할 수 없습니다")
     if r.status != "대기":
         raise HTTPException(409, "이미 처리된 요청입니다")
     if decision not in ("승인", "반려"):
@@ -299,9 +301,12 @@ def apply_leave(body: schemas.LeaveIn, user: CurrentUser = Depends(get_current_u
         if not (body.end_date < ex.start_date or body.start_date > ex.end_date):
             raise HTTPException(409, f"이미 신청한 휴가와 기간이 겹칩니다({ex.start_date}~{ex.end_date})")
     rule = _leave_rule(db, body.type)
-    days = body.days
-    if rule.get("fraction", 1.0) in (0.5, 0.25):     # 반차/반반차는 환산값 강제
+    # 일수는 서버가 기간으로 정한다 — 클라이언트 값을 믿으면 0·음수로 연차를 늘릴 수 있다.
+    # (화면 계산과 같은 규칙: 시작~종료 달력일 수. 반차/반반차는 환산값)
+    if rule.get("fraction", 1.0) in (0.5, 0.25):
         days = rule["fraction"]
+    else:
+        days = float((body.end_date - body.start_date).days + 1)
     # 연차 차감형이면 잔여 확인
     if rule.get("deduct", True):
         bal = _ensure_balance(db, user.id)
@@ -321,6 +326,8 @@ def decide_leave(lid: str, body: schemas.DecideIn, user: CurrentUser = Depends(g
     lv = db.get(Leave, lid)
     if not lv:
         raise HTTPException(404, "휴가 없음")
+    if lv.uid == user.id and user.role != "prof":     # 행정·위임 학생의 본인 휴가 자가 승인 차단
+        raise HTTPException(403, "본인 휴가는 직접 승인할 수 없습니다")
     if lv.status == "취소":
         raise HTTPException(409, "취소된 휴가입니다")
     new_status = "승인" if body.decision == "승인" else "반려"
