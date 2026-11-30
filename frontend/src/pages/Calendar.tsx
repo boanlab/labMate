@@ -158,7 +158,8 @@ export default function Calendar() {
       try {
         const mts = (await api.get<any[]>("/boards/meetings")).data || [];
         mts.forEach((m) => (m.actions || []).forEach((a: any) => {
-          if (!a.due || a.done) return;
+          // 세부업무로 넘어간 액션은 업무 쪽 마감으로 이미 보인다(두 번 뜨고, 업무를 끝내도 액션은 남았다)
+          if (!a.due || a.done || a.task_id) return;
           if (!isMgr && a.assignee_id !== me?.id) return;
           out.push({
             id: `ac-${m.id}-${a.id || a.title}`, title: a.title, date: a.due, type: "마감", src: "action",

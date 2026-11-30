@@ -173,6 +173,17 @@ def update_project(pid: str, body: schemas.ProjectIn, user: CurrentUser = Depend
     after = set(_project_members(p))
     _label = "연구과제" if p.kind == "grant" else "프로젝트"
     _link = "/grants" if p.kind == "grant" else "/projects"
+    # 참여자에서 빠진 사람이 맡던 업무는 담당을 비운다 — 과제를 못 보는 사람에게 업무·마감 알림만 남지 않게.
+    # 책임자·실무담당에게 다시 배정하라고 알린다
+    gone = before - after
+    orphaned = [t for t in db.scalars(select(Task).where(Task.project_id == p.id, Task.status != "완료")) if t.assignee_id in gone]
+    for t in orphaned:
+        t.assignee_id = ""
+    if orphaned:
+        notify(db, recipients=[u for u in {p.lead_id, p.pm_id} if u and u != user.id], kind="task", title="담당자 없는 업무",
+               body=f"'{p.name}' 참여자 변경으로 업무 {len(orphaned)}건의 담당자가 비었습니다 — 다시 배정하세요",
+               link=_task_link(p), actor=user, ref_id=p.id)
+        record(db, user, "참여자 제외로 업무 담당 해제", p.code, f"{len(orphaned)}건")
     notify(db, recipients=[u for u in after if u not in before], kind="project", title=f"{_label} 배정",
            body=f"{user.name}님이 '{p.name}' {_label}에 회원님을 참여자로 지정했습니다", link=_link, actor=user, ref_id=p.id)
     notify(db, recipients=[u for u in before if u not in after], kind="project", title=f"{_label} 제외",
@@ -824,7 +835,8 @@ def list_daily(start: date | None = None, end: date | None = None,
     if end:
         q = q.where(DailyLog.date <= end)
     if not start and not end:
-        q = q.where(DailyLog.date == date.today())
+        # 기본 '오늘'은 KST — 컨테이너가 UTC 라 09시 전엔 어제가 되어 방금 쓴 일지가 안 보였다
+        q = q.where(DailyLog.date == datetime.now(timezone(timedelta(hours=9))).date())
     return list(db.scalars(q.order_by(DailyLog.date, DailyLog.order, DailyLog.created_at)))
 
 
