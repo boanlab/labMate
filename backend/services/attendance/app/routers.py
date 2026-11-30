@@ -406,10 +406,14 @@ def apply_leave(body: schemas.LeaveIn, user: CurrentUser = Depends(get_current_u
     # (화면 계산과 같은 규칙: 시작~종료 달력일 수. 반차/반반차는 환산값)
     if rule.get("fraction", 1.0) in (0.5, 0.25):
         days = rule["fraction"]
-    else:
+    elif rule.get("deduct", True):
+        # 연차처럼 잔여에서 빼는 휴가는 근무일만 센다(주말·공휴일 제외)
         days = _work_days(db, body.start_date, body.end_date)
         if days <= 0:
-            raise HTTPException(400, "기간에 근무일이 없습니다(주말·공휴일만 포함)")
+            raise HTTPException(400, "기간에 근무일이 없습니다(주말·공휴일만 포함) — 차감되지 않는 종류(학회·출장 등)를 고르세요")
+    else:
+        # 병가·공가·학회·출장 등 차감되지 않는 종류는 주말에도 있을 수 있다 — 달력일로 센다
+        days = float((body.end_date - body.start_date).days + 1)
     # 연차 차감형이면 잔여 확인
     if rule.get("deduct", True):
         bal = _ensure_balance(db, user.id)

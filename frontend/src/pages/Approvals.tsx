@@ -66,6 +66,8 @@ export default function Approvals() {
   const [rejectMsg, setRejectMsg] = useState("");
   const [addApprover, setAddApprover] = useState("");
   const [form, setForm] = useState({ type: "구매", title: "", project_id: "", approver_ids: [] as string[], files: [] as TFile[] });
+  // 결재자 변경(대결) 대상 — 훅은 아래의 조건부 return(작성 화면)보다 위에 둬야 한다(React #300)
+  const [reassignTo, setReassignTo] = useState("");
   async function uploadFiles(e: React.ChangeEvent<HTMLInputElement>) {
     const fl = e.target.files; if (!fl || !fl.length) return;
     const fd = new FormData(); Array.from(fl).forEach((f) => fd.append("files", f));
@@ -312,7 +314,6 @@ export default function Approvals() {
   // 결재자 변경(대결) — 기안자·지금 차례인 결재자·지도교수. 부재·권한 없는 결재자로 멈춘 문서를 넘긴다.
   const vCanReassign = !!viewing && viewing.status === "진행" && vIdx >= 0
     && (viewing.by_id === me?.id || viewing.steps[vIdx]?.uid === me?.id || me?.role === "prof");
-  const [reassignTo, setReassignTo] = useState("");
   async function reassign(a: Appr) {
     if (!reassignTo) return;
     try {
