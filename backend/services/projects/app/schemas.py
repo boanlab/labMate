@@ -114,10 +114,15 @@ class PublicationIn(BaseModel):
     abstract: str = ""
     meta: dict = Field(default_factory=dict)
     files: SafeFiles = Field(default_factory=list)
+    author_uids: list[str] = Field(default_factory=list)
+    funding_ids: list[str] = Field(default_factory=list)
 
 
 class PublicationOut(PublicationIn):
     id: str
+    by_id: str = ""
+    confirmed: bool = False
+    confirmed_by: str = ""
     model_config = {"from_attributes": True}
 
 
@@ -199,6 +204,32 @@ class ArchiveOut(BaseModel):
 
 
 # ── 목표(OKR) ──
+class KeyResultPatch(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    unit: str | None = Field(default=None, max_length=20)
+    target: float | None = None
+    current: float | None = None
+    order: int | None = None
+
+
+class ObjectivePatch(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    note: str | None = Field(default=None, max_length=2000)
+    period: str | None = Field(default=None, min_length=1, max_length=20)
+    order: int | None = None
+
+
+class ArchiveRevisionOut(BaseModel):
+    id: str
+    page_id: str
+    title: str
+    content: str
+    files: list = Field(default_factory=list)
+    by_id: str = ""
+    at: datetime | None = None
+    model_config = {"from_attributes": True}
+
+
 class KeyResultIn(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     unit: str = Field(default="건", max_length=20)

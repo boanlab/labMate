@@ -30,7 +30,8 @@ function rate(o: Objective): number {
 
 export default function Goals() {
   const { me } = useAuth();
-  const isMgr = me?.role === "prof" || me?.role === "staff" || me?.role === "admin";
+  const isMgr = me?.role === "prof" || me?.role === "staff" || me?.role === "admin";   // 남의 목표를 보는 사람
+  const canEditAll = me?.role === "prof";            // 남의 목표를 고치는 사람은 지도교수뿐(서버 _okr_editable)
   // 목표를 세우는 것은 연구를 하는 사람의 일이다 — 지도교수도 본인 목표를 둔다.
   // 행정·관리자는 연구 목표의 주체가 아니라 조회만 한다.
   const canAdd = !!me && me.role !== "staff" && me.role !== "admin";
@@ -174,7 +175,7 @@ export default function Goals() {
                   {/* 끌어서 다른 분기로 옮긴다. 본인 목표(교수·행정은 전체)만 잡히게 한다. */}
                   {objs.map((o) => (
                     <div key={o.id} className="okr-mini" data-testid="okr-mini"
-                      draggable={o.owner_id === me?.id || isMgr}
+                      draggable={o.owner_id === me?.id || canEditAll}
                       onDragStart={(e) => { e.dataTransfer.setData("text/plain", o.id); e.dataTransfer.effectAllowed = "move"; }}
                       title={`${o.title}\n끌어서 다른 분기로 옮길 수 있습니다`}>
                       <div className="okr-mini-t">{o.title}</div>
@@ -201,7 +202,7 @@ export default function Goals() {
               <div key={o.id} className="okr" data-testid="okr-item">
                 <div className="okr-head">
                   <b>{o.title}</b>
-                  {(mine || isMgr) && <button className="btn ghost sm" data-testid="okr-edit" aria-label="목표 수정" onClick={() => editObjective(o)}>수정</button>}
+                  {(mine || canEditAll) && <button className="btn ghost sm" data-testid="okr-edit" aria-label="목표 수정" onClick={() => editObjective(o)}>수정</button>}
                   <span className={"badge " + (r >= 70 ? "s-ok" : r >= 30 ? "s-wait" : "s-bad")} data-testid="okr-rate">{r}%</span>
                 </div>
                 {o.note && <div className="muted small">{o.note}</div>}
@@ -210,7 +211,7 @@ export default function Goals() {
                 {o.key_results.map((k) => (
                   <div key={k.id} className="kr-row">
                     <span className="kr-title">{k.title}</span>
-                    {mine || isMgr ? (
+                    {mine || canEditAll ? (
                       <>
                         <input type="number" data-testid="kr-current" aria-label={`${k.title} 현재값`} value={k.current} min={0}
                           onChange={(e) => patchKR(k, { current: Number(e.target.value) })} style={{ width: 74 }} />
@@ -227,7 +228,7 @@ export default function Goals() {
                 ))}
                 {!o.key_results.length && <div className="muted small">결과지표가 없습니다 — 무엇이 얼마나 되면 달성인지 숫자로 적어 보세요.</div>}
 
-                {(mine || isMgr) && (
+                {(mine || canEditAll) && (
                   <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
                     <input id={`${uid}-kr-${o.id}`} data-testid="kr-new" aria-label={`${o.title} 결과지표 추가`} placeholder="결과지표 (예: 학회 투고 1편)" style={{ flex: 1, minWidth: 180 }} />
                     <button className="btn ghost sm" data-testid="kr-add" onClick={() => addKR(o)}>지표 추가</button>

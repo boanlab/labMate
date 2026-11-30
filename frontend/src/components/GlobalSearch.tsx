@@ -17,8 +17,9 @@ const GROUPS = [
   { g: "연구과제", url: "/projects/projects?kind=grant", to: (x: any) => `/grants?open=${x.id}`, t: (x: any) => x.name, s: (x: any) => x.code },
   { g: "프로젝트", url: "/projects/projects?kind=activity", to: (x: any) => `/projects?open=${x.id}`, t: (x: any) => x.name, s: (x: any) => x.code },
   { g: "세부업무", url: "/projects/tasks", to: (x: any) => `${x.project_kind === "grant" ? "/grants" : "/projects"}?open=${x.project_id}`, t: (x: any) => x.title, s: (x: any) => x.status || "업무" },
-  { g: "연구노트", url: "/projects/notes", to: () => "/notes", t: (x: any) => x.title || "제목 없음", s: (x: any) => (x.tags || []).map((v: string) => `#${v}`).join(" ") || "연구노트" },
-  { g: "실적", url: "/projects/publications", to: () => "/publications", t: (x: any) => x.title, s: (x: any) => x.kind || "실적" },
+  { g: "연구노트", url: "/projects/notes", to: (x: any) => `/notes?open=${x.id}`, t: (x: any) => x.title || "제목 없음", s: (x: any) => (x.tags || []).map((v: string) => `#${v}`).join(" ") || "연구노트" },
+  { g: "실적", url: "/projects/publications", to: (x: any) => `/publications?open=${x.id}`, t: (x: any) => x.title, s: (x: any) => x.kind || "실적" },
+  { g: "자료실", url: "/projects/archive", to: (x: any) => `/archive?open=${x.id}`, t: (x: any) => x.title || "제목 없음", s: (x: any) => (x.tags || []).join(" ") || "자료실" },
   { g: "자산", url: "/resource/assets", to: () => "/assets", t: (x: any) => x.name, s: (x: any) => x.asset_no || "자산" },
   { g: "구성원", url: "/members/users", to: () => "/members", t: (x: any) => x.name, s: (x: any) => x.email || "구성원" },
 ];
