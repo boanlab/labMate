@@ -211,9 +211,13 @@ def create_expense(body: schemas.ExpenseIn, user: CurrentUser = Depends(get_curr
 
 def _check_budget(db: Session, project_id: str, category: str, amount: int, year_no: int) -> None:
     """그 연차 잔액을 넘는 집행은 막는다(화면 경고만으로는 API·시트 등록을 막지 못했다).
-    편성·이월이 모두 0이면 미편성으로 보고 넘긴다."""
+
+    한 번도 편성·이월된 적 없는 행(편성·이월받음·이월보냄이 모두 0)만 미편성으로 보고 넘긴다.
+    예전엔 '편성+이월받음−이월보냄 ≤ 0' 을 미편성으로 봐서, 잔액을 다음 연차로 모두 이월한 연차에
+    늦게 들어온 집행이 검사 없이 통과했다(같은 돈을 두 번 쓰게 됨)."""
     b = db.scalar(select(Budget).where(Budget.project_id == project_id, Budget.category == category, Budget.year_no == year_no))
-    if b and ((b.allocated or 0) + (b.carry_in or 0) - (b.carry_out or 0)) > 0 and amount > _available(b):
+    budgeted = b is not None and bool(b.allocated or b.carry_in or b.carry_out)
+    if budgeted and amount > _available(b):
         raise HTTPException(409, f"{year_no}차 {category} 잔액({_available(b):,}원)을 넘는 집행입니다 — 예산을 먼저 변경하세요")
 
 
