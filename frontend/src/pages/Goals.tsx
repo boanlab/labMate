@@ -8,7 +8,7 @@ import { useEffect, useId, useState } from "react";
 import { api, apiError } from "../api/client";
 import { useDirectory } from "../api/directory";
 import { useAuth } from "../auth/AuthContext";
-import { confirmDialog } from "../ui/dialog";
+import { confirmDialog, promptDialog } from "../ui/dialog";
 import { Card, PageHeader, Req } from "../ui/kit";
 import { MentorButton } from "../ui/Mentor";
 
@@ -83,6 +83,14 @@ export default function Goals() {
   }
   async function patchKR(k: KR, body: Partial<KR>) {
     try { await api.patch(`/projects/key-results/${k.id}`, body); load(); } catch (e) { setErr(apiError(e)); }
+  }
+  /** 목표 제목·메모 고치기 — 분기 중에 목표 문장을 다듬는 일이 잦다 */
+  async function editObjective(o: Objective) {
+    const title = await promptDialog("목표 제목", o.title, { title: "목표 수정" });
+    if (title === null || !title.trim()) return;
+    const note = await promptDialog("메모(선택)", o.note || "", { title: "목표 수정" });
+    try { await api.patch(`/projects/objectives/${o.id}`, { title: title.trim(), note: note ?? o.note ?? "" }); load(); }
+    catch (e) { setErr(apiError(e)); }
   }
   async function delKR(k: KR) {
     try { await api.delete(`/projects/key-results/${k.id}`); load(); } catch (e) { setErr(apiError(e)); }
@@ -193,6 +201,7 @@ export default function Goals() {
               <div key={o.id} className="okr" data-testid="okr-item">
                 <div className="okr-head">
                   <b>{o.title}</b>
+                  {(mine || isMgr) && <button className="btn ghost sm" data-testid="okr-edit" aria-label="목표 수정" onClick={() => editObjective(o)}>수정</button>}
                   <span className={"badge " + (r >= 70 ? "s-ok" : r >= 30 ? "s-wait" : "s-bad")} data-testid="okr-rate">{r}%</span>
                 </div>
                 {o.note && <div className="muted small">{o.note}</div>}
@@ -205,7 +214,12 @@ export default function Goals() {
                       <>
                         <input type="number" data-testid="kr-current" aria-label={`${k.title} 현재값`} value={k.current} min={0}
                           onChange={(e) => patchKR(k, { current: Number(e.target.value) })} style={{ width: 74 }} />
-                        <span className="muted small">/ {k.target}{k.unit}</span>
+                        <span className="muted small">/</span>
+                        {/* 목표값·단위 — "무엇이 얼마나 되면 달성인지" 숫자로. 칸을 벗어날 때 저장 */}
+                        <input type="number" data-testid="kr-target" aria-label={`${k.title} 목표값`} defaultValue={k.target} min={1} key={`t-${k.id}-${k.target}`}
+                          onBlur={(e) => { const v = Number(e.target.value); if (v > 0 && v !== k.target) patchKR(k, { target: v }); }} style={{ width: 64 }} />
+                        <input data-testid="kr-unit" aria-label={`${k.title} 단위`} defaultValue={k.unit} maxLength={10} key={`u-${k.id}-${k.unit}`}
+                          onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== k.unit) patchKR(k, { unit: v }); }} style={{ width: 52 }} />
                         <button className="btn ghost sm" aria-label="결과지표 삭제" onClick={() => delKR(k)}>✕</button>
                       </>
                     ) : <span className="muted small">{k.current} / {k.target}{k.unit}</span>}

@@ -5,7 +5,7 @@ import { richHtml } from "../ui/richHtml";
 import { todayKST, workdayKST, dtKST } from "../lib/date";
 import { FIXED_KINDS, seriesOf } from "../lib/pubClass";
 import { useNavigate } from "react-router-dom";
-import { api } from "../api/client";
+import { api, silent } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { confirmDialog } from "../ui/dialog";
 import { Kpi, Card } from "../ui/kit";
@@ -107,6 +107,7 @@ export default function Dashboard() {
   const [pfShut, setPfShut] = usePref<boolean>("dash_portfolio_shut", false);   // 과제 포트폴리오 접힘
   const [selEv, setSelEv] = useState<any>(null);
   const [myAppr, setMyAppr] = useState<any[]>([]);
+  const [lastNoteAt, setLastNoteAt] = useState<string | undefined>(undefined);
   const [myMeetings, setMyMeetings] = useState<any[]>([]);
   const [audit, setAudit] = useState<any[]>([]);
 
@@ -157,8 +158,14 @@ export default function Dashboard() {
     api.get("/boards/events").then((r) => setEvents(r.data)).catch(() => {});
     api.get("/boards/approvals/mine").then((r) => setMyAppr(r.data)).catch(() => {});
     api.get("/boards/meetings").then((r) => setMyMeetings(r.data)).catch(() => {});
+    // 결재 수신함은 누구나 받는다 — 학생도 중간 결재자가 될 수 있고, 멘토 독려의 '내 차례 결재'가 이것을 센다
+    api.get("/boards/approvals/inbox").then((r) => setInbox(r.data)).catch(() => {});
+    // 멘토 독려 '연구노트를 쓴 지 N일' — 내가 쓴 노트의 마지막 수정일
+    api.get<any[]>("/projects/notes", silent).then((r) => {
+      const mine = (r.data || []).filter((n: any) => n.owner_id === me?.id).map((n: any) => String(n.updated_at || n.created_at || "").slice(0, 10)).filter(Boolean).sort();
+      setLastNoteAt(mine.pop() || "");
+    }).catch(() => {});
     if (isMgr) {
-      api.get("/boards/approvals/inbox").then((r) => setInbox(r.data)).catch(() => {});
       api.get("/members/users").then((r) => setUsers(r.data)).catch(() => {});
     }
   }, [isMgr]);
@@ -228,7 +235,8 @@ export default function Dashboard() {
   const weekFacts = collectWeekFacts({ tasks: myTasks, actions: myActions, meetings: myMeetings });
   const nudgeSignals = collectSignals({
     tasks: myTasks, actions: myActions, unackNotices: myUnackNotices.length,
-    pendingAppr: myPendingAppr.length, lastReportAt: lastReport,
+    // '내 차례인 결재'는 내가 결재할 문서(수신함) — 예전엔 내가 올린 진행 문서를 세어 학생에게 결재를 재촉했다
+    pendingAppr: myTurn.length, lastReportAt: lastReport, lastNoteAt,
   });
   const unackNotices = notices.filter((n) => (!(n.target_user_ids || []).length || (n.target_user_ids || []).includes(me?.id || "")) && !(n.acked_user_ids || []).includes(me?.id || "")).length;
 
@@ -416,7 +424,7 @@ export default function Dashboard() {
                   <div key={"tk" + t.id} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", borderBottom: "1px solid var(--line2)" }}>
                     <span><span className="badge s-info" style={{ marginRight: 6 }}>업무</span>{t.title}<div className="muted small">{projCode(t.project_id)} · {t.status}</div></span>
                     <a className="lnk small" style={{ cursor: "pointer", whiteSpace: "nowrap", color: over ? "var(--bad-text)" : undefined }}
-                       onClick={() => nav(`/projects?open=${t.project_id}`)}>{t.due ? (over ? `${t.due} 지남` : `~${t.due}`) : "보기"}</a>
+                       onClick={() => nav(`${(t as any).project_kind === "grant" ? "/grants" : "/projects"}?open=${t.project_id}`)}>{t.due ? (over ? `${t.due} 지남` : `~${t.due}`) : "보기"}</a>
                   </div>
                 );
               })}

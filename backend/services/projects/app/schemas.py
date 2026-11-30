@@ -45,6 +45,7 @@ class TaskOut(TaskIn):
     id: str
     project_id: str
     by_id: str = ""
+    project_kind: str = ""        # /tasks 에서만 채움(grant/activity) — 화면 링크용
     model_config = {"from_attributes": True}
 
 
@@ -145,6 +146,8 @@ class NotePageOut(BaseModel):
     owner_id: str
     updated_by: str = ""
     share_uids: list[str] = Field(default_factory=list)
+    locked_by: str = ""
+    locked_at: datetime | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
     model_config = {"from_attributes": True}

@@ -63,6 +63,7 @@ const MASTER_MENU: { group: string; items: { key: string; label: string; require
     { key: "attendance_states", label: "근태 상태" },
     { key: "leave_types", label: "휴가 종류" },
     { key: "annual_leave_default", label: "연 부여 연차(일)" },
+    { key: "holidays", label: "공휴일(휴가 일수에서 제외, YYYY-MM-DD)" },
   ] },
   { group: "연구실", items: [
     { key: "pub_types", label: "실적 종류", required: ["국제논문지", "국내논문지", "국제학술대회", "국내학술대회", "국제특허", "국내특허"] },
@@ -547,6 +548,20 @@ export default function Admin() {
                   )}
                 </div>
               )}
+            </Card>
+          )}
+          {isAdmin && (
+            <Card title="전자결재 연동 재동기화" testid="approval-resync">
+              <div className="muted small" style={{ marginBottom: 12 }}>휴가·연구비 집행이 결재 결과와 어긋나 있으면 각 건의 <b>가장 최근 결재 문서</b> 상태를 다시 보내 맞춥니다. 여러 번 눌러도 결과는 같습니다.</div>
+              <button className="btn ghost" data-testid="approval-resync-run" onClick={async () => {
+                try {
+                  // 예전 문서에는 결재자 역할 기록이 없어 구성원 역할표를 함께 보낸다
+                  const us = (await api.get<any[]>("/members/users")).data || [];
+                  const roles = Object.fromEntries(us.map((u) => [u.id, { role: u.role, delegated: !!u.delegated_admin }]));
+                  const r = await api.post<{ detail: string }>("/boards/approvals/resync", { roles });
+                  setSheetResult({ label: "전자결재 연동", msg: r.data.detail, errors: [] });
+                } catch (e) { setSheetResult({ label: "전자결재 연동", msg: apiError(e), errors: [] }); }
+              }}>재동기화 실행</button>
             </Card>
           )}
           {isAdmin && (

@@ -1,7 +1,7 @@
 """연구 도메인 라우터 — 프로젝트/세부업무/마일스톤/실적 CRUD."""
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import io
 import os
@@ -16,6 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from labmate_common.config import settings
+from labmate_common.audit import record
 from labmate_common.uploads import save_uploads
 from labmate_common.db import get_db
 from labmate_common.deps import CurrentUser, get_current_user
@@ -116,10 +117,28 @@ def create_project(body: schemas.ProjectIn, user: CurrentUser = Depends(get_curr
     return p
 
 
-@router.get("/projects/{pid}", response_model=schemas.ProjectOut)
-def get_project(pid: str, _: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
-    p = db.get(Project, pid)
+def _task_link(p: Project | None) -> str:
+    """업무 알림 링크 — 연구과제는 /grants, 프로젝트는 /projects 로(예전엔 /projects 고정이라 과제 업무가 안 열렸다)."""
     if not p:
+        return "/tasks"
+    return f"{'/grants' if p.kind == 'grant' else '/projects'}?open={p.id}"
+
+
+def _check_assignee(p: Project, uid: str) -> None:
+    """담당자는 과제 참여자여야 한다 — 아니면 담당자가 과제를 열 수 없어 업무만 떠 있게 된다."""
+    if uid and uid not in _project_members(p):
+        raise HTTPException(400, "담당자는 과제 참여자(책임자·실무담당·참여 연구원)여야 합니다 — 먼저 참여자로 추가하세요")
+
+
+def _in_project(user: CurrentUser, p: Project) -> bool:
+    """과제 내용을 볼 수 있는가 — 목록(/projects)과 같은 기준."""
+    return _is_work_admin(user) or user.id in _project_members(p)
+
+
+@router.get("/projects/{pid}", response_model=schemas.ProjectOut)
+def get_project(pid: str, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    p = db.get(Project, pid)
+    if not p or not _in_project(user, p):
         raise HTTPException(404, "과제 없음")
     return p
 
@@ -156,14 +175,33 @@ def delete_project(pid: str, user: CurrentUser = Depends(get_current_user), db: 
         notify(db, recipients=_project_members(p), kind="project", title=f"{_label} 삭제",
                body=f"{user.name}님이 '{p.name}' {_label}을(를) 삭제했습니다",
                link="/grants" if p.kind == "grant" else "/projects", actor=user, ref_id=p.id)
-        p.deleted_at = datetime.now(timezone.utc)
+        now = datetime.now(timezone.utc)
+        record(db, user, f"{_label} 삭제", p.code, p.name)
+        p.deleted_at = now
+        # 소프트삭제라 ORM cascade 가 돌지 않는다 — 딸린 업무·마일스톤도 함께 지운다
+        # (안 지우면 아무도 고칠 수 없는 업무와 지울 수 없는 마감 알림이 남았다)
+        for t in db.scalars(select(Task).where(Task.project_id == p.id)):
+            t.deleted_at = now
+        for m in db.scalars(select(Milestone).where(Milestone.project_id == p.id)):
+            m.deleted_at = now
         db.commit()
 
 
 # ── 세부업무 ──
 @router.get("/projects/{pid}/tasks", response_model=list[schemas.TaskOut])
-def list_tasks(pid: str, _: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_tasks(pid: str, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    p = db.get(Project, pid)
+    if not p or not _in_project(user, p):
+        raise HTTPException(404, "과제 없음")
     return list(db.scalars(select(Task).where(Task.project_id == pid)))
+
+
+def _fix_done_date(t: Task) -> None:
+    """실제 마감일은 완료일 때만 — 완료에서 되돌리면 지우고, 완료인데 비었으면 오늘(KST)."""
+    if t.status != "완료":
+        t.done_date = None
+    elif not t.done_date:
+        t.done_date = datetime.now(timezone(timedelta(hours=9))).date()
 
 
 @router.post("/projects/{pid}/tasks", response_model=schemas.TaskOut, status_code=201)
@@ -173,12 +211,14 @@ def create_task(pid: str, body: schemas.TaskIn, user: CurrentUser = Depends(get_
         raise HTTPException(404, "과제 없음")
     if not _can_add_task(user, p):
         raise HTTPException(403, "과제 참여자만 업무를 등록할 수 있습니다")
+    _check_assignee(p, body.assignee_id)
     t = Task(project_id=pid, by_id=user.id, **body.model_dump())
+    _fix_done_date(t)
     db.add(t)
     db.flush()
     if t.assignee_id:
         notify(db, recipients=[t.assignee_id], kind="task", title="세부업무 배정",
-               body=f"{user.name}님이 '{t.title}' 업무를 회원님에게 배정했습니다", link="/projects",
+               body=f"{user.name}님이 '{t.title}' 업무를 회원님에게 배정했습니다", link=_task_link(p),
                actor=user, ref_id=t.id)
     db.commit()
     db.refresh(t)
@@ -194,16 +234,19 @@ def update_task(tid: str, body: schemas.TaskIn, user: CurrentUser = Depends(get_
     if not (p and _can_manage_task(user, p, t)):
         raise HTTPException(403, "수정 권한이 없습니다")
     prev_assignee = t.assignee_id
+    if body.assignee_id != prev_assignee:
+        _check_assignee(p, body.assignee_id)
     for k, v in body.model_dump().items():
         setattr(t, k, v)
+    _fix_done_date(t)
     if t.assignee_id != prev_assignee:                        # 담당자 변경
         if t.assignee_id:
             notify(db, recipients=[t.assignee_id], kind="task", title="세부업무 배정",
-                   body=f"{user.name}님이 '{t.title}' 업무를 회원님에게 배정했습니다", link="/projects",
+                   body=f"{user.name}님이 '{t.title}' 업무를 회원님에게 배정했습니다", link=_task_link(p),
                    actor=user, ref_id=t.id)
         if prev_assignee:                                     # 기존 담당자에게 해제 통지
             notify(db, recipients=[prev_assignee], kind="task", title="세부업무 담당 해제",
-                   body=f"{user.name}님이 '{t.title}' 업무 담당에서 회원님을 해제했습니다", link="/projects",
+                   body=f"{user.name}님이 '{t.title}' 업무 담당에서 회원님을 해제했습니다", link=_task_link(p),
                    actor=user, ref_id=t.id)
     db.commit()
     db.refresh(t)
@@ -220,21 +263,40 @@ def delete_task(tid: str, user: CurrentUser = Depends(get_current_user), db: Ses
         raise HTTPException(403, "삭제 권한이 없습니다")
     if t.assignee_id:
         notify(db, recipients=[t.assignee_id], kind="task", title="세부업무 삭제",
-               body=f"{user.name}님이 회원님 담당 업무 '{t.title}'을(를) 삭제했습니다", link="/projects",
+               body=f"{user.name}님이 회원님 담당 업무 '{t.title}'을(를) 삭제했습니다", link=_task_link(p),
                actor=user, ref_id=t.id)
     t.deleted_at = datetime.now(timezone.utc)
     db.commit()
 
 
 @router.get("/tasks", response_model=list[schemas.TaskOut])
-def list_all_tasks(_: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
-    """대시보드용 — 연구실 전체 세부 업무(소속 org 범위)."""
-    return list(db.scalars(select(Task).order_by(Task.due)))
+def list_all_tasks(user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    """대시보드용 세부 업무. 교수·행정·위임은 연구실 전체, 그 외는 참여 과제 업무 + 본인 담당·작성 업무."""
+    projects = {p.id: p for p in db.scalars(select(Project))}          # 삭제된 과제는 자동으로 빠진다
+    rows = [t for t in db.scalars(select(Task).order_by(Task.due)) if t.project_id in projects]
+    for t in rows:
+        t.project_kind = projects[t.project_id].kind                    # 화면이 /grants·/projects 링크를 고르게
+    if _is_work_admin(user):
+        return rows
+    mine = {pid for pid, p in projects.items() if user.id in _project_members(p)}
+    return [t for t in rows if t.project_id in mine or user.id in (t.assignee_id, t.by_id)]
+
+
+@router.get("/tasks/status")
+def task_status(ids: str = "", _: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)) -> list[dict]:
+    """업무 상태만 — 회의록이 연결 액션의 완료 여부를 보여 줄 때(참여하지 않은 과제 업무여도 상태는 안다)."""
+    want = [x for x in ids.split(",") if x][:200]
+    if not want:
+        return []
+    return [{"id": t.id, "status": t.status} for t in db.scalars(select(Task).where(Task.id.in_(want)))]
 
 
 # ── 마일스톤 ──
 @router.get("/projects/{pid}/milestones", response_model=list[schemas.MilestoneOut])
-def list_ms(pid: str, _: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_ms(pid: str, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    p = db.get(Project, pid)
+    if not p or not _in_project(user, p):
+        raise HTTPException(404, "과제 없음")
     return list(db.scalars(select(Milestone).where(Milestone.project_id == pid)))
 
 
@@ -292,10 +354,15 @@ def list_pubs(_: CurrentUser = Depends(get_current_user), db: Session = Depends(
     return list(db.scalars(select(Publication).order_by(Publication.created_at.desc())))
 
 
+def _can_pub(user: CurrentUser) -> bool:
+    """실적 등록·수정·삭제 — 교수·행정·위임·관리자(화면의 canAdd 와 같은 범위)."""
+    return _can_manage(user) or bool(user.delegated_admin) or user.role == "admin"
+
+
 @router.post("/publications", response_model=schemas.PublicationOut, status_code=201)
 def create_pub(body: schemas.PublicationIn, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
-    if not (_can_manage(user) or user.delegated_admin or user.role == "admin"):
-        raise HTTPException(403, "실적 등록은 교수·행정만 가능합니다")
+    if not _can_pub(user):
+        raise HTTPException(403, "실적 등록은 교수·행정·위임만 가능합니다")
     if not body.scope:
         raise HTTPException(400, "국내/국외 구분은 필수입니다")
     p = Publication(**body.model_dump())
@@ -307,12 +374,12 @@ def create_pub(body: schemas.PublicationIn, user: CurrentUser = Depends(get_curr
 
 @router.patch("/publications/{uid}", response_model=schemas.PublicationOut)
 def update_pub(uid: str, body: schemas.PublicationIn, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
-    if user.role == "under":
-        raise HTTPException(403, "학부연구생은 실적을 수정할 수 없습니다")
+    if not _can_pub(user):
+        raise HTTPException(403, "실적 수정은 교수·행정·위임만 가능합니다")
     p = db.get(Publication, uid)
     if not p:
         raise HTTPException(404, "실적 없음")
-    for k, v in body.model_dump().items():
+    for k, v in body.model_dump(exclude_unset=True).items():   # 보낸 필드만 — 안 보낸 첨부(files) 등이 기본값으로 지워지지 않게
         setattr(p, k, v)
     db.commit()
     db.refresh(p)
@@ -321,10 +388,11 @@ def update_pub(uid: str, body: schemas.PublicationIn, user: CurrentUser = Depend
 
 @router.delete("/publications/{uid}", status_code=204)
 def delete_pub(uid: str, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
-    if not _can_manage(user):
+    if not _can_pub(user):
         raise HTTPException(403, "실적 삭제 권한이 없습니다")
     p = db.get(Publication, uid)
     if p:
+        record(db, user, "실적 삭제", p.kind, p.title)
         p.deleted_at = datetime.now(timezone.utc)
         db.commit()
 
@@ -336,7 +404,8 @@ def _note_visible(user: CurrentUser, p: NotePage) -> bool:
 
 
 def _note_can_edit(user: CurrentUser, p: NotePage) -> bool:
-    return p.owner_id == user.id or user.role in ("prof", "admin") or bool(user.delegated_admin)
+    """소유자, 또는 그 노트를 볼 수 있는(공유받은) 교수·관리자. 위임 학생은 남의 노트를 고치지 못한다."""
+    return p.owner_id == user.id or (user.role in ("prof", "admin") and _note_visible(user, p))
 
 
 @router.get("/notes", response_model=list[schemas.NotePageOut])
@@ -348,6 +417,10 @@ def list_notes(user: CurrentUser = Depends(get_current_user), db: Session = Depe
 @router.post("/notes", response_model=schemas.NotePageOut, status_code=201)
 def create_note(body: schemas.NotePageIn, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
     data = body.model_dump()
+    if data.get("parent_id"):                                      # 남의 노트 밑에 몰래 붙이지 못하게
+        parent = db.get(NotePage, data["parent_id"])
+        if not parent or not _note_visible(user, parent):
+            raise HTTPException(404, "상위 노트 없음")
     if data.get("sort") is None:                                   # 형제 마지막에 배치
         sibs = list(db.scalars(select(NotePage).where(NotePage.parent_id == data["parent_id"])))
         data["sort"] = (max((s.sort for s in sibs), default=0) + 1)
@@ -367,8 +440,14 @@ def update_note(nid: str, body: schemas.NotePagePatch, user: CurrentUser = Depen
         raise HTTPException(404, "노트 없음")
     if not _note_can_edit(user, p):
         raise HTTPException(403, "수정 권한이 없습니다")
+    data = body.model_dump(exclude_unset=True)
+    if p.locked_at and set(data) - {"sort"}:
+        raise HTTPException(409, "확인(잠금)된 노트입니다 — 잠금을 푼 뒤 고치세요")
+    if p.owner_id != user.id and ({"share_uids", "parent_id"} & set(data)):
+        # 공유받은 교수가 학생 노트를 다른 사람에게 다시 공유하거나 옮기지 못하게
+        raise HTTPException(403, "공유 대상·위치는 작성자만 바꿀 수 있습니다")
     before = set(p.share_uids or [])
-    for k, v in body.model_dump(exclude_unset=True).items():
+    for k, v in data.items():
         setattr(p, k, v)
     p.updated_by = user.id
     after = set(p.share_uids or [])
@@ -389,20 +468,59 @@ def delete_note(nid: str, user: CurrentUser = Depends(get_current_user), db: Ses
         return
     if not _note_can_edit(user, p):
         raise HTTPException(403, "삭제 권한이 없습니다")
-    notify(db, recipients=p.share_uids or [], kind="note", title="연구노트 삭제",
-           body=f"{user.name}님이 공유 연구노트 '{p.title}'을(를) 삭제했습니다", link="/notes",
-           actor=user, ref_id=p.id)
+    if p.locked_at:
+        raise HTTPException(409, "확인(잠금)된 노트는 삭제할 수 없습니다 — 잠금을 푼 뒤 삭제하세요")
+    notify(db, recipients=[u for u in (p.share_uids or []) if u != user.id] + ([p.owner_id] if p.owner_id != user.id else []),
+           kind="note", title="연구노트 삭제",
+           body=f"{user.name}님이 연구노트 '{p.title}'을(를) 삭제했습니다", link="/notes", actor=user, ref_id=p.id)
+    record(db, user, "연구노트 삭제", p.title, f"작성자 {p.owner_id}")
     now = datetime.now(timezone.utc)
-    ids = {nid}                                                    # 하위 트리 전체 소프트 삭제
-    while True:
-        children = list(db.scalars(select(NotePage).where(NotePage.parent_id.in_(ids))))
-        new = {c.id for c in children} - ids
-        if not new:
-            break
-        ids |= new
+    # 하위 트리는 "내 노트"만 함께 지운다. 작성자가 아니면(공유받은 교수) 그 노트 하나만.
+    # 남이 쓴 하위 노트·잠긴 하위 노트는 지우지 않고 한 단계 위로 올린다.
+    ids, frontier = {nid}, [nid]
+    while frontier and p.owner_id == user.id:
+        children = list(db.scalars(select(NotePage).where(NotePage.parent_id.in_(frontier))))
+        frontier = []
+        for c in children:
+            if c.id in ids:
+                continue
+            if c.owner_id == user.id and not c.locked_at:
+                ids.add(c.id); frontier.append(c.id)
+    for c in db.scalars(select(NotePage).where(NotePage.parent_id.in_(ids))):
+        if c.id not in ids:
+            c.parent_id = p.parent_id                               # 고아가 되지 않게 위로
     for x in db.scalars(select(NotePage).where(NotePage.id.in_(ids))):
         x.deleted_at = now
     db.commit()
+
+
+@router.post("/notes/{nid}/lock", response_model=schemas.NotePageOut)
+def lock_note(nid: str, lock: bool = True, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    """연구노트 확인(잠금)·해제.
+
+    잠금: 작성자(제출) 또는 그 노트를 볼 수 있는 지도교수(확인). 해제: 지도교수·관리자, 또는 잠근 본인.
+    잠긴 노트는 내용·제목을 고치거나 지울 수 없다 — 기록의 사후 변경을 막는다(연구노트 확인 절차).
+    """
+    p = db.get(NotePage, nid)
+    if not p or not _note_visible(user, p):
+        raise HTTPException(404, "노트 없음")
+    if lock:
+        if not (p.owner_id == user.id or user.role == "prof"):
+            raise HTTPException(403, "작성자나 지도교수만 확인(잠금)할 수 있습니다")
+        if not p.locked_at:
+            p.locked_by, p.locked_at = user.id, datetime.now(timezone.utc)
+            record(db, user, "연구노트 확인", p.title, f"작성자 {p.owner_id}")
+            if p.owner_id != user.id:
+                notify(db, recipients=[p.owner_id], kind="note", title="연구노트 확인",
+                       body=f"{user.name}님이 연구노트 '{p.title}'을(를) 확인했습니다", link="/notes", actor=user, ref_id=p.id)
+    else:
+        if not (user.role in ("prof", "admin") or p.locked_by == user.id):
+            raise HTTPException(403, "지도교수·관리자 또는 잠근 사람만 잠금을 풀 수 있습니다")
+        if p.locked_at:
+            record(db, user, "연구노트 확인 해제", p.title, f"작성자 {p.owner_id}")
+            p.locked_by, p.locked_at = "", None
+    db.commit(); db.refresh(p)
+    return p
 
 
 # ── 자료실(트리형 문서) ── 전 구성원 열람·작성·수정, 삭제는 작성자·교수
@@ -497,9 +615,11 @@ def _docs_zip(pages, with_files: bool) -> io.BytesIO:
 
 @router.get("/notes/export")
 def export_notes(user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
-    """연구실 전체 연구노트 → ZIP. 교수·행정·위임·관리자."""
-    if not _is_work_admin(user):
+    """연구실 전체 연구노트 → ZIP. 교수·관리자만(비공개 노트까지 담기므로 행정·위임 학생 제외)."""
+    if user.role not in ("prof", "admin"):
         raise HTTPException(403, "권한이 없습니다")
+    record(db, user, "연구노트 전체 내보내기", "ZIP", "")
+    db.commit()
     buf = _docs_zip(list(db.scalars(select(NotePage).order_by(NotePage.sort))), with_files=False)
     return StreamingResponse(buf, media_type="application/zip", headers={"Content-Disposition": "attachment; filename=labmate-notes.zip"})
 

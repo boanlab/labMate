@@ -101,6 +101,9 @@ class NotePage(OrgScoped, SoftDelete, Base):
     owner_id: Mapped[str] = mapped_column(String(32), default="", index=True)    # 작성자
     updated_by: Mapped[str] = mapped_column(String(32), default="")              # 마지막 수정자
     share_uids: Mapped[list] = mapped_column(JSON, default=list)                 # 공유 대상 사용자 id
+    # 확인(잠금) — 지도교수 확인 또는 작성자 제출. 잠긴 노트는 풀기 전까지 수정·삭제 불가(사후 위변조 방지)
+    locked_by: Mapped[str] = mapped_column(String(32), default="")
+    locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 

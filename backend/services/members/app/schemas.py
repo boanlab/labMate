@@ -98,7 +98,8 @@ class UserCreate(ProfileFields):
     email: EmailStr
     name: str
     role: str
-    temp_password: str = Field(default="labmate123", min_length=8, description="초기 임시 비밀번호(미지정 시 기본값, 첫 로그인 시 변경 강제)")
+    # 기본값을 두지 않는다 — 모두가 아는 기본 비밀번호는 첫 로그인 전 계정을 남이 먼저 차지할 수 있게 한다.
+    temp_password: str = Field(min_length=8, description="초기 임시 비밀번호(필수, 첫 로그인 시 변경 강제)")
 
 
 class UserUpdate(BaseModel):

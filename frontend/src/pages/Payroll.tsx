@@ -6,6 +6,7 @@ import { useAuth } from "../auth/AuthContext";
 import { PageHeader, Card, won } from "../ui/kit";
 import { useConfig } from "../api/config";
 import { useColumnResize, useTableSort } from "../ui/tableTools";
+import { confirmDialog } from "../ui/dialog";
 
 
 interface User { id: string; name: string; role: string; grade: string; join_date: string | null; exit_date: string | null; master_start?: string | null; phd_start?: string | null; active?: boolean; }
@@ -122,17 +123,39 @@ export default function Payroll() {
   }
   async function savePlan() {
     setErr(""); setMsg("");
-    const rows = students.map((u) => ({ uid: u.id, grade: grade(u), monthly: matrix[u.id] || {}, grades: Object.fromEntries(MONTHS.map((mm) => [mm, gradeAt(u, `${year}-${mm}`)])) }));
+    // 잠긴 달(재직·과제 기간 밖)은 화면에서 못 고치므로 예전 값을 그대로 보내면 안 된다.
+    //  · 이미 지급확정된 달 → 보내지 않는다(서버가 그대로 둔다 — 지급 이력 보호)
+    //  · 그 외 → 0 으로 보내 남아 있던 예정분을 지운다(퇴실 후에도 명세가 생기던 문제)
+    const paidKey = new Set(slips.filter((x) => x.status === "지급" && x.project_id === pid).map((x) => `${x.uid}|${x.month}`));
+    const monthlyFor = (u: User) => {
+      const out: Record<string, number> = {};
+      for (const [mm, v] of Object.entries(matrix[u.id] || {})) {
+        const locked = !active(u, mm) || !monthInProj(curProj, mm);
+        if (!locked) out[mm] = v;
+        else if (!paidKey.has(`${u.id}|${year}-${mm}`)) out[mm] = 0;
+      }
+      return out;
+    };
+    // 단가는 서버 설정이 기준 — 설정을 못 불러왔을 때의 화면 폴백 값을 보내지 않는다
+    const rows = students.map((u) => ({ uid: u.id, name: u.name, grade: grade(u), monthly: monthlyFor(u), grades: Object.fromEntries(MONTHS.map((mm) => [mm, gradeAt(u, `${year}-${mm}`)])) }));
     try {
-      await api.post("/funds/payroll/year-matrix", { year, project_id: pid, rows, grade_rates: GRADE_RATES });
+      await api.post("/funds/payroll/year-matrix", { year, project_id: pid, rows });
       setMsg(`${codeOf(pid)} ${year}년 참여율 저장됨`); loadPlan(); loadSlips();
     } catch (e) { setErr(apiError(e)); }
   }
   // 미확정 월 일괄 확정
+  async function unconfirm(mm: string) {
+    if (!await confirmDialog(`${year}년 ${Number(mm)}월 지급확정을 취소할까요?\n명세가 '예정'으로 돌아가고 학생인건비 집행액이 복원됩니다.`, { danger: true })) return;
+    try { const r = await api.post<{ detail: string }>(`/funds/payroll/unconfirm?month=${year}-${mm}`); setMsg(r.data.detail); loadSlips(); loadBase(); }
+    catch (e) { setErr(apiError(e)); }
+  }
   async function confirmAll() {
     setErr(""); setMsg("");
     const months = MONTHS.filter((mm) => monthPend(mm) > 0);
     if (!months.length) return;
+    const future = months.filter((mm) => `${year}-${mm}` > todayKST().slice(0, 7));
+    if (!await confirmDialog(`${year}년 ${months.length}개월(${months.map((m) => Number(m) + "월").join(", ")})을 지급확정할까요?`
+      + (future.length ? `\n아직 오지 않은 달 ${future.length}개월이 포함되어 있습니다.` : ""), { title: "전체 지급확정" })) return;
     try {
       for (const mm of months) await api.post(`/funds/payroll/confirm?month=${year}-${mm}`);
       setMsg(`${year}년 ${months.length}개월 지급확정 완료`); loadSlips(); loadBase();
@@ -310,7 +333,7 @@ export default function Payroll() {
                   {MONTHS.map((m) => <th key={m} {...paySort.th(`m${m}`)} style={{ textAlign: "center" }}>{Number(m)}월{paySort.mark(`m${m}`)}</th>)}
                   <th {...paySort.th("annual", "col-stick-r")}>연 합계{paySort.mark("annual")}</th>
                 </tr>
-                <tr style={{ background: "var(--soft)" }}><th className="muted small col-stick-l">지급확정</th>{MONTHS.map((mm) => <th key={mm} style={{ textAlign: "center" }} className="muted small">{monthPend(mm) > 0 ? `미확정 ${monthPend(mm)}` : (payMonthTotal(mm) ? "완료" : "—")}</th>)}<th className="col-stick-r"></th></tr>
+                <tr style={{ background: "var(--soft)" }}><th className="muted small col-stick-l">지급확정</th>{MONTHS.map((mm) => <th key={mm} style={{ textAlign: "center" }} className="muted small">{monthPend(mm) > 0 ? `미확정 ${monthPend(mm)}` : (payMonthTotal(mm) ? <>완료{(me?.role === "prof" || me?.role === "staff") && <> · <a className="lnk" data-testid={`pay-unconfirm-${mm}`} onClick={() => unconfirm(mm)}>취소</a></>}</> : "—")}</th>)}<th className="col-stick-r"></th></tr>
               </thead>
               <tbody>
                 {paySort.apply(payStudents, {

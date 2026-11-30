@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from labmate_common.db import Base, engine
+from labmate_common.db import Base, engine, wait_for_db
 from labmate_common.migrate import add_columns, rename_columns
 
 from . import models  # noqa: F401
@@ -18,10 +18,12 @@ from labmate_common.dataadmin import make_data_admin_router
 from labmate_common.notifications import Notification, make_notifications_router  # noqa: F401
 from labmate_common.push import PushSubscription, make_push_router  # noqa: F401
 from .routers import router
+from labmate_common.events import APPROVAL_STREAM, run_consumer, start_background
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    wait_for_db()                          # 첫 기동 때 postgres init 이 끝날 때까지
     Base.metadata.create_all(bind=engine)
     rename_columns(engine, [
         ("att_correction_reqs", "status_req", "requested_status"),
@@ -32,8 +34,14 @@ async def lifespan(app: FastAPI):
     add_columns(engine, [
         ("attendance", "work_min", "INTEGER DEFAULT 0"),
         ("attendance", "session_start", "VARCHAR(5) DEFAULT ''"),
+        ("leaves", "approval_id", "VARCHAR(32) DEFAULT ''"),     # 연결 결재 문서
+        ("leaves", "approval_seq", "INTEGER DEFAULT 0"),         # 마지막 반영 이벤트 순번
     ])
+    from .sync import on_approval
+    tasks = start_background(run_consumer(APPROVAL_STREAM, "attendance", on_approval))   # 전자결재 → 휴가
     yield
+    for t in tasks:
+        t.cancel()
 
 
 app = FastAPI(title="LabMate Attendance Service", version="0.1.0", lifespan=lifespan)

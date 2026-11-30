@@ -14,5 +14,7 @@ DEFAULTS: dict[str, Any] = {
     # 연 부여 연차 기본 일수
     "annual_leave_default": 15,
     # 근태 상태 코드
-    "attendance_states": ["업무중", "자리비움", "출장", "휴가", "퇴근", "미체크"],
+    "attendance_states": ["업무 중", "자리비움", "출장", "휴가", "퇴근"],
+    # 휴가 일수에서 빼는 공휴일(YYYY-MM-DD). 주말은 늘 뺀다. 관리자 환경설정에서 해마다 채운다.
+    "holidays": [],
 }

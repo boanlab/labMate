@@ -5,7 +5,7 @@ import { richHtml } from "../ui/richHtml";
 import { api, apiError } from "../api/client";
 import { confirmDialog } from "../ui/dialog";
 import { htmlToPlain, plainToHtml } from "../ui/html";
-import { confirmDiscard } from "../ui/kit";
+import { ATTACH_ACCEPT, confirmDiscard } from "../ui/kit";
 import { useAuth } from "../auth/AuthContext";
 import { useConfig, names } from "../api/config";
 import HtmlEditor from "../ui/HtmlEditorLazy";
@@ -15,7 +15,8 @@ import { printDoc } from "../ui/pdf";
 import { todayKST, dateKST } from "../lib/date";
 
 interface Step { uid: string; decision: string | null; at: string; comment?: string; }
-interface Appr { id: string; doc_no: string; type: string; title: string; by_id: string; project_id: string; content: string; steps: Step[]; status: string; source_ref?: string; created_at?: string; }
+interface TFile { name: string; url: string; }
+interface Appr { id: string; doc_no: string; type: string; title: string; by_id: string; project_id: string; content: string; steps: Step[]; status: string; source_ref?: string; amount?: number; files?: TFile[]; created_at?: string; }
 interface Project { id: string; code: string; name: string; kind: string; start?: string | null; end?: string | null; meta?: Record<string, any>; lead_id?: string; pm_id?: string; members?: string[]; }
 // 진행 중 여부 — 연구과제는 해당 연도 기간(미입력 시 총 기간), 프로젝트는 총 기간 기준.
 function isOngoing(p: Project): boolean {
@@ -64,14 +65,26 @@ export default function Approvals() {
   const [reject, setReject] = useState<null | Appr>(null);
   const [rejectMsg, setRejectMsg] = useState("");
   const [addApprover, setAddApprover] = useState("");
-  const [form, setForm] = useState({ type: "구매", title: "", project_id: "", approver_ids: [] as string[] });
+  const [form, setForm] = useState({ type: "구매", title: "", project_id: "", approver_ids: [] as string[], files: [] as TFile[] });
+  // 결재자 변경(대결) 대상 — 훅은 아래의 조건부 return(작성 화면)보다 위에 둬야 한다(React #300)
+  const [reassignTo, setReassignTo] = useState("");
+  async function uploadFiles(e: React.ChangeEvent<HTMLInputElement>) {
+    const fl = e.target.files; if (!fl || !fl.length) return;
+    const fd = new FormData(); Array.from(fl).forEach((f) => fd.append("files", f));
+    try {
+      const r = await api.post<TFile[]>("/projects/uploads", fd, { headers: { "Content-Type": "multipart/form-data" } });
+      setForm((f) => ({ ...f, files: [...f.files, ...r.data] }));
+    } catch (err) { setErr(apiError(err)); }
+    e.target.value = "";
+  }
   const [body, setBody] = useState("");
   const inboxRef = useColumnResize("appr-inbox");
   const mineRef = useColumnResize("appr-mine");
   const inboxSort = useTableSort({ key: "created", dir: -1 }, "appr-inbox");
   const mineSort = useTableSort({ key: "created", dir: -1 }, "appr-mine");
 
-  const approverPool = users.filter((u) => ["prof", "staff"].includes(u.role) || u.delegated_admin || u.role === "admin");
+  // 결재자 후보 — 결재 화면에 들어올 수 있는 사람(관리자 계정은 이 화면을 쓰지 않는다)
+  const approverPool = users.filter((u) => ["prof", "staff"].includes(u.role) || u.delegated_admin);
   const uname = useDirectory("?");
   const ROLE_KO: Record<string, string> = { prof: "교수", staff: "행정", admin: "관리", phd: "박사과정", master: "석사과정", under: "학사과정" };
   const urole = (id: string) => { const r = users.find((u) => u.id === id)?.role; return ROLE_KO[r] || r; };
@@ -98,12 +111,12 @@ export default function Approvals() {
   function defaultLine(): string[] { const prof = users.find((u) => u.role === "prof" && u.id !== me?.id); return prof ? [prof.id] : []; }
   function openNew() {
     const t0 = TYPES[0] || "구매";
-    setForm({ type: t0, title: "", project_id: "", approver_ids: defaultLine() });
+    setForm({ type: t0, title: "", project_id: "", approver_ids: defaultLine(), files: [] });
     setEditing({}); setAddApprover(""); setErr("");
     setBody(TEMPLATES[t0] || "");
   }
   function openEdit(a: Appr, resubmit = false) {
-    setForm({ type: a.type, title: a.title, project_id: a.project_id, approver_ids: a.steps.map((s) => s.uid) });
+    setForm({ type: a.type, title: a.title, project_id: a.project_id, approver_ids: a.steps.map((s) => s.uid), files: a.files || [] });
     setEditing({ id: a.id, resubmit, status: a.status }); setAddApprover(""); setErr("");
     setBody(a.content || "");
   }
@@ -133,7 +146,7 @@ export default function Approvals() {
     if (!form.title.trim()) { setErr("제목을 입력하세요"); return; }
     if (!draft && !form.approver_ids.length) { setErr("결재선에 최소 1명의 결재자를 지정하세요"); return; }
     const content = body;
-    const payload = { type: form.type, title: form.title, project_id: form.project_id, amount: 0, deduct_account: "", content, draft, approver_ids: form.approver_ids };
+    const payload = { type: form.type, title: form.title, project_id: form.project_id, amount: 0, deduct_account: "", content, draft, approver_ids: form.approver_ids, files: form.files };
     try {
       if (editing?.resubmit && editing.id) await api.post(`/boards/approvals/${editing.id}/resubmit`, payload);
       else if (editing?.id) await api.put(`/boards/approvals/${editing.id}`, payload);
@@ -156,25 +169,15 @@ export default function Approvals() {
   }
   async function decide(a: Appr, decision: string, comment = "") {
     try {
+      // 연결된 휴가·연구비 집행은 서버가 결재 상태를 받아 맞춘다(boards → 이벤트 → attendance·funds)
       const upd = (await api.post<Appr>(`/boards/approvals/${a.id}/decide`, { decision, comment })).data;
-      // 최종 종결 시 연결된 도메인 동기화 (휴가·연구비 청구)
-      if (upd.status === "승인" || upd.status === "반려") {
-        if (upd.source_ref?.startsWith("leave:")) {
-          try { await api.post(`/attendance/leaves/${upd.source_ref.slice(6)}/decide`, { decision: upd.status }); } catch { /* 무시 */ }
-        } else if (upd.source_ref?.startsWith("expense:")) {
-          try { await api.post(`/funds/expenses/${upd.source_ref.slice(8)}/decide?decision=${encodeURIComponent(upd.status)}`); } catch { /* 무시 */ }
-        }
-      }
       setViewing((v) => (v && v.id === a.id ? upd : v));
       load();
     } catch (e) { setErr(apiError(e)); }
   }
   async function undo(a: Appr) {
     try {
-      const upd = (await api.post<Appr>(`/boards/approvals/${a.id}/undo`, {})).data;
-      if (upd.source_ref?.startsWith("leave:")) {   // 연결 휴가를 대기로 되돌림(캘린더에서 제거)
-        try { await api.post(`/attendance/leaves/${upd.source_ref.slice(6)}/reopen`); } catch { /* 무시 */ }
-      }
+      const upd = (await api.post<Appr>(`/boards/approvals/${a.id}/undo`, {})).data;   // 연결 휴가·집행도 서버가 되돌린다
       setViewing((v) => (v && v.id === a.id ? upd : v));   // 팝업 갱신 → 진행 상태로 재결재
       load();
     } catch (e) { setErr(apiError(e)); }
@@ -264,6 +267,17 @@ export default function Approvals() {
               <button type="button" className="btn ghost sm" data-testid="a-template" onClick={loadTemplate} style={{ fontWeight: 400, marginLeft: "auto" }}>문서유형 양식 불러오기</button>
             </label>
             <HtmlEditor value={body} onChange={setBody} testid="a-doc" minHeight={300} />
+            <label htmlFor={`${uid}-files`} style={{ marginTop: 10 }}>첨부 <span className="muted small">(견적서·증빙 등)</span></label>
+            <input id={`${uid}-files`} type="file" multiple accept={ATTACH_ACCEPT} data-testid="a-files" onChange={uploadFiles} />
+            {!!form.files.length && (
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+                {form.files.map((f, i) => (
+                  <span key={i} className="badge s-info">📎 {f.name}
+                    <button type="button" aria-label="첨부 빼기" onClick={() => setForm((ff) => ({ ...ff, files: ff.files.filter((_, j) => j !== i) }))} style={{ background: "none", border: "none", cursor: "pointer", color: "inherit", marginLeft: 4 }}>✕</button>
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
           <div className="bd field-head" style={{ borderTop: "1px solid var(--line2)", marginBottom: 0 }}>
             {/* 점검·개선안은 왼쪽, 저장·상신은 오른쪽 — 글을 다듬는 일과 넘기는 일을 갈라 둔다 */}
@@ -297,6 +311,16 @@ export default function Approvals() {
   const vMyTurn = !!viewing && viewing.status === "진행" && vIdx >= 0 && viewing.steps[vIdx]?.uid === me?.id;
   const vUndoIdx = viewing ? viewing.steps.findIndex((s) => s.uid === me?.id && !!s.decision) : -1;
   const vCanUndo = !!viewing && vUndoIdx >= 0 && !viewing.steps.slice(vUndoIdx + 1).some((s) => !!s.decision);
+  // 결재자 변경(대결) — 기안자·지금 차례인 결재자·지도교수. 부재·권한 없는 결재자로 멈춘 문서를 넘긴다.
+  const vCanReassign = !!viewing && viewing.status === "진행" && vIdx >= 0
+    && (viewing.by_id === me?.id || viewing.steps[vIdx]?.uid === me?.id || me?.role === "prof");
+  async function reassign(a: Appr) {
+    if (!reassignTo) return;
+    try {
+      const upd = (await api.post<Appr>(`/boards/approvals/${a.id}/reassign`, { uid: reassignTo })).data;
+      setViewing((v) => (v && v.id === a.id ? upd : v)); setReassignTo(""); load();
+    } catch (e) { setErr(apiError(e)); }
+  }
   const ACC = {
     doc_no: (a: Appr) => a.doc_no, type: (a: Appr) => a.type, title: (a: Appr) => a.title,
     by: (a: Appr) => uname(a.by_id), created: (a: Appr) => a.created_at, status: (a: Appr) => a.status,
@@ -441,7 +465,22 @@ export default function Approvals() {
                 </div>
               </div>
               <div style={{ borderTop: "1px solid var(--line)", paddingTop: 12, lineHeight: 1.7 }} dangerouslySetInnerHTML={{ __html: richHtml(viewing.content) || "<span class='muted'>본문 없음</span>" }} />
+              {!!viewing.files?.length && (
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }} data-testid="v-files">
+                  {viewing.files.map((f, i) => <a key={i} className="badge s-info" href={f.url} target="_blank" rel="noreferrer" style={{ textDecoration: "none", padding: "5px 10px" }}>📎 {f.name}</a>)}
+                </div>
+              )}
             </div>
+            {vCanReassign && (
+              <div className="modal-f" style={{ gap: 6, alignItems: "center" }}>
+                <span className="muted small">결재자 변경</span>
+                <select data-testid="v-reassign-to" value={reassignTo} onChange={(e) => setReassignTo(e.target.value)} aria-label="새 결재자">
+                  <option value="">— 넘길 사람 —</option>
+                  {approverPool.filter((u) => u.id !== viewing.by_id && !viewing.steps.some((s) => s.uid === u.id)).map((u) => <option key={u.id} value={u.id}>{u.name} ({urole(u.id)})</option>)}
+                </select>
+                <button className="btn ghost sm" data-testid="v-reassign" disabled={!reassignTo} onClick={() => reassign(viewing)}>넘기기</button>
+              </div>
+            )}
             {(vMyTurn || vCanUndo) && (
               <div className="modal-f" style={{ justifyContent: "space-between", alignItems: "center" }}>
                 <span style={{ display: "flex", gap: 6 }}>

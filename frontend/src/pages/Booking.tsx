@@ -36,7 +36,9 @@ export default function Booking() {
 
   // 정렬 — 예정은 가까운 순, 지난 예약은 최근 순. 기본 뷰는 '예정'.
   const key = (b: Bk) => `${b.date} ${b.start}`;
-  const isPast = (b: Bk) => key(b) < `${today} ${new Date().toTimeString().slice(0, 5)}`;
+  // 끝난 시점 기준 — 여러 날 예약이 진행 중인데 '지난' 탭으로 가지 않게(종일·여러 날은 그날 끝까지)
+  const endKey = (b: Bk) => `${b.end_date || b.date} ${b.end_date || !b.end ? "24:00" : b.end}`;
+  const isPast = (b: Bk) => endKey(b) <= `${today} ${new Date().toTimeString().slice(0, 5)}`;
   const upcoming = items.filter((b) => !isPast(b)).sort((a, c) => key(a).localeCompare(key(c)));
   const past = items.filter(isPast).sort((a, c) => key(c).localeCompare(key(a)));
   const byView = view === "예정" ? upcoming : view === "지난" ? past : [...upcoming, ...past];
@@ -73,8 +75,8 @@ export default function Booking() {
     if (!form.date) return setErr("시작일을 선택하세요");
     if (multiDay) {
       if (form.end_date < form.date) return setErr("종료일이 시작일보다 빠릅니다");
-    } else {
-      if (!form.start || !form.end) return setErr("시작·종료 시간을 입력하세요");
+    } else if (form.start || form.end) {            // 시간을 비우면 하루 종일(서버도 같은 규칙)
+      if (!form.start || !form.end) return setErr("시작·종료 시간을 함께 입력하거나 둘 다 비우세요(종일)");
       if (form.end <= form.start) return setErr("종료 시간이 시작 시간보다 빠르거나 같습니다");
     }
     if (!editId && form.date < today) return setErr("지난 날짜는 예약할 수 없습니다");
@@ -104,7 +106,7 @@ export default function Booking() {
         <form className="card" onSubmit={add} data-testid="booking-form">
           {editId && <div className="card-h"><b>예약 수정</b></div>}
           <div className="bd grid2">
-            <div style={{ gridColumn: "1 / -1" }}><label htmlFor={`${uid}-1`}>자원</label><select id={`${uid}-1`} data-testid="bk-resource" value={form.resource} onChange={(e) => setForm({ ...form, resource: e.target.value })}>{RESOURCES.map((r) => <option key={r}>{r}</option>)}</select></div>
+            <div style={{ gridColumn: "1 / -1" }}><label htmlFor={`${uid}-1`}>자원</label><select id={`${uid}-1`} data-testid="bk-resource" value={form.resource} onChange={(e) => setForm({ ...form, resource: e.target.value })}>{[...RESOURCES, ...(form.resource && !RESOURCES.includes(form.resource) ? [form.resource] : [])].map((r) => <option key={r}>{r}</option>)}</select></div>
             <div><label htmlFor={`${uid}-2`}>시작일</label><input id={`${uid}-2`} data-testid="bk-date" type="date" min={editId ? undefined : today} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} /></div>
             {/* 여러 날 빌리는 자원(장비 등)은 종료일을 준다. 비우면 하루짜리다. */}
             <div><label htmlFor={`${uid}-6`}>종료일 <span className="muted small">(여러 날 빌릴 때만)</span></label>
@@ -115,8 +117,9 @@ export default function Booking() {
                 {form.date} ~ {form.end_date} · 이 기간 동안 종일 잡힙니다(시간 지정 없음)
               </div>
             ) : (<>
-              <div><label htmlFor={`${uid}-3`}>시작</label><input id={`${uid}-3`} type="time" data-testid="bk-start" value={form.start} onChange={(e) => setForm({ ...form, start: e.target.value })} required /></div>
-              <div><label htmlFor={`${uid}-4`}>종료</label><input id={`${uid}-4`} type="time" data-testid="bk-end" value={form.end} onChange={(e) => setForm({ ...form, end: e.target.value })} required /></div>
+              <div><label htmlFor={`${uid}-3`}>시작</label><input id={`${uid}-3`} type="time" data-testid="bk-start" value={form.start} onChange={(e) => setForm({ ...form, start: e.target.value })} /></div>
+              <div><label htmlFor={`${uid}-4`}>종료</label><input id={`${uid}-4`} type="time" data-testid="bk-end" value={form.end} onChange={(e) => setForm({ ...form, end: e.target.value })} /></div>
+              <div style={{ gridColumn: "1 / -1" }} className="muted small">시간을 둘 다 비우면 하루 종일 예약입니다.</div>
             </>)}
             <div style={{ gridColumn: "1 / -1" }}><label htmlFor={`${uid}-5`}>용도</label><input id={`${uid}-5`} data-testid="bk-purpose" value={form.purpose} onChange={(e) => setForm({ ...form, purpose: e.target.value })} /></div>
           </div>

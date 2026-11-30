@@ -27,10 +27,14 @@ services:
       - ./data/postgres:/var/lib/postgresql/data
       - ./deploy/postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-labmate}"]
+      # TCP(-h 127.0.0.1)로, 그리고 init 스크립트가 마지막에 만드는 DB 로 확인한다.
+      # 첫 배포의 init 단계에서는 임시 서버가 유닉스 소켓만 열어 두므로, 소켓으로 물으면
+      # init 이 끝나기 전에 healthy 가 되어 서비스가 재시작 직전의 DB 에 붙다 죽었다.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-labmate} -d labmate_mentor"]
       interval: 5s
       timeout: 3s
-      retries: 10
+      retries: 20
+      start_period: 30s
 
   redis:
     image: redis:7-alpine

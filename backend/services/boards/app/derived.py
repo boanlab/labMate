@@ -33,7 +33,8 @@ def derive(user: CurrentUser, db: Session) -> list[Derived]:
     # 회의록 액션아이템 중 내가 담당이고 아직 끝내지 않은 것
     for m in db.scalars(select(Meeting).where(Meeting.deleted_at.is_(None))):
         for a in m.actions or []:
-            if a.get("assignee_id") != user.id or a.get("done"):
+            # 세부업무로 넘어간 액션은 업무 쪽 마감 알림이 맡는다(여기선 완료 여부를 알 수 없어 계속 남았다)
+            if a.get("assignee_id") != user.id or a.get("done") or a.get("task_id"):
                 continue
             out.append(Derived(id=f"act-{a.get('id', '')}", kind="meeting", title="내 할 일",
                                body=a.get("title", ""), link=f"/meetings?open={m.id}", ref_id=m.id))

@@ -3,6 +3,31 @@ import { useRef, useState } from "react";
 import * as XLSX from "xlsx";
 import { api, apiError } from "../api/client";
 
+/** 시트에서 '이 값을 지운다'는 표시 — 빈 칸은 "그대로 둔다"로 읽으므로 지우려면 이 값을 넣는다. */
+export const CLEAR_MARK = "(삭제)";
+
+/** 기존 행 갱신용 병합 — 시트에 없는 정보를 지우지 않는다.
+ *  · 빈 배열(예: 첨부 files:[])은 보내지 않는다 — 재업로드로 첨부가 사라지던 문제
+ *  · 객체(meta·spec)는 기존 값 위에 시트의 '채워진' 칸만 덮는다 — 통합인건비 그룹(payroll_pool) 등 보존
+ *  · 칸에 (삭제) 를 넣으면 그 항목을 비운다(객체 안·밖 모두) */
+function mergeForUpdate(ex: any, rec: any): any {
+  const out: any = { ...rec };
+  for (const [k, v] of Object.entries(rec)) {
+    const old = ex?.[k];
+    if (v === CLEAR_MARK) out[k] = typeof old === "string" && !/^\d{4}-\d{2}-\d{2}/.test(old) ? "" : null;   // 날짜 등은 null
+    else if (Array.isArray(v) && v.length === 0 && Array.isArray(old) && old.length) delete out[k];
+    else if (v && typeof v === "object" && !Array.isArray(v) && old && typeof old === "object" && !Array.isArray(old)) {
+      const merged: Record<string, any> = { ...old };
+      for (const [mk, mv] of Object.entries(v as Record<string, any>)) {
+        if (mv === CLEAR_MARK) merged[mk] = "";
+        else if (mv !== "" && mv != null) merged[mk] = mv;
+      }
+      out[k] = merged;
+    }
+  }
+  return out;
+}
+
 // 하나의 시트(탭) 정의
 export type SheetDef = {
   name: string;                   // 탭(시트) 이름
@@ -26,6 +51,8 @@ export type SheetEntity = {
   example?: string[];
   intFields?: string[];
   createDefaults?: Record<string, any>;
+  /** 새로 만들 때만 행을 보정한다(예: 임시 비밀번호 발급). note 는 결과 목록에 함께 보여 준다. */
+  prepareCreate?: (r: any) => { rec: any; note?: string };
   transform?: (r: any) => any;
   resolver?: () => Promise<(r: any) => any | null>;   // 과제코드→project_id 등 참조 해결
   tabs?: SheetDef[];                                   // 정적 다중 탭
@@ -127,7 +154,7 @@ export function SheetImport({ entity, onDone, onResult, testid = "sheet" }: { en
         byKey = Object.fromEntries(existing.map((x) => [String(keyOf(x)), x]));
       }
       const mapRow = entity.resolver ? await entity.resolver() : null;
-      let added = 0, updated = 0; const errs: string[] = [];
+      let added = 0, updated = 0; const errs: string[] = []; const notes: string[] = [];
 
       for (const d of ds) {
         // 다중 탭이면 시트명으로, 단일이면 첫 시트
@@ -150,18 +177,22 @@ export function SheetImport({ entity, onDone, onResult, testid = "sheet" }: { en
           try {
             const recKey = keyOf ? String(keyOf(rec)) : "";
             const ex = keyOf ? byKey[recKey] : null;
-            if (ex && entity.patchBase) { await api.patch(`${entity.patchBase}${ex.id}`, rec); updated++; }   // 매칭키 포함 전송(ProjectIn.code 등 필수 필드 보존)
+            if (ex && entity.patchBase) { await api.patch(`${entity.patchBase}${ex.id}`, mergeForUpdate(ex, rec)); updated++; }   // 매칭키 포함 전송(ProjectIn.code 등 필수 필드 보존)
             else {
-              const cr = await api.post(entity.create, { ...rec, ...(d.createDefaults || entity.createDefaults || {}) }); added++;
+              const prep = entity.prepareCreate ? entity.prepareCreate(rec) : { rec };
+              const cr = await api.post(entity.create, { ...prep.rec, ...(d.createDefaults || entity.createDefaults || {}) }); added++;
+              if (prep.note) notes.push(prep.note);
               if (keyOf && cr?.data?.id) byKey[recKey] = cr.data;   // 같은 파일 내 중복 방지
             }
           } catch (e) { errs.push(`[${d.name}] ${r}행(${rec[req[0]] || ""}): ${apiError(e)}`); }
         }
       }
-      const summary = `완료 — 추가 ${added}건, 수정 ${updated}건${errs.length ? `, 오류 ${errs.length}건` : ""}.`;
+      const summary = `완료 — 추가 ${added}건, 수정 ${updated}건${errs.length ? `, 오류 ${errs.length}건` : ""}.`
+        + (notes.length ? " 아래 발급 정보는 지금만 보이니 전달하세요." : "");
+      const lines = [...notes, ...errs];
       setMsg(summary);
-      setErrors(errs);
-      onResult?.({ label: entity.label, msg: summary, errors: errs });
+      setErrors(lines);
+      onResult?.({ label: entity.label, msg: summary, errors: lines });
       if (added + updated > 0) onDone?.();
     } catch (e) { const m = apiError(e); setMsg(m); onResult?.({ label: entity.label, msg: m, errors: [] }); }
     finally { setBusy(false); if (fileRef.current) fileRef.current.value = ""; }
@@ -178,7 +209,7 @@ export function SheetImport({ entity, onDone, onResult, testid = "sheet" }: { en
             <div className="modal-b">
               <ol className="muted small" style={{ margin: "0 0 10px", paddingLeft: 18, lineHeight: 1.7 }}>
                 <li>아래 <b>엑셀 양식(XLSX)</b>을 내려받아 데이터를 채웁니다. (헤더 행 유지{(entity.tabs || entity.buildTabs) ? ", 종류별 탭에 입력" : ""})</li>
-                <li>엑셀 파일을 선택하면 즉시 일괄 등록됩니다. {entity.matchKey ? "동일 키는 갱신(upsert)됩니다." : ""}</li>
+                <li>엑셀 파일을 선택하면 즉시 일괄 등록됩니다. {entity.matchKey ? "동일 키는 갱신(upsert)됩니다 — 빈 칸은 기존 값을 그대로 두고, 지우려면 (삭제) 라고 적으세요." : ""}</li>
               </ol>
               <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                 <button type="button" className="btn ghost sm" data-testid={`${testid}-tpl`} disabled={busy} onClick={downloadTemplate}>⬇ 엑셀 양식(XLSX)</button>

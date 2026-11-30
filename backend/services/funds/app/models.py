@@ -39,6 +39,9 @@ class Expense(OrgScoped, SoftDelete, Base):
     status: Mapped[str] = mapped_column(String(20), default="작성중")  # 작성중/상신/승인/지급/반려
     body: Mapped[str] = mapped_column(Text, default="")
     files: Mapped[list] = mapped_column(JSON, default=list)   # 증빙 첨부 [{name,url}]
+    # 연결된 전자결재 문서와 마지막으로 반영한 이벤트 순번(app/sync.py) — 늦게 온 옛 이벤트를 버린다
+    approval_id: Mapped[str] = mapped_column(String(32), default="")
+    approval_seq: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

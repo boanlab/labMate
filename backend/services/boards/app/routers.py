@@ -6,7 +6,7 @@ import os
 from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from sqlalchemy import func, select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -16,6 +16,7 @@ from labmate_common.audit import record
 from labmate_common.deps import CurrentUser, get_current_user, require_roles
 from labmate_common.uploads import IMAGE_EXT
 from labmate_common.notifications import notify
+from labmate_common.events import APPROVAL_STREAM, emit
 
 from . import schemas
 from .masters import DEFAULTS
@@ -105,7 +106,10 @@ def public_branding(db: Session = Depends(get_db)):
 # ── 공지 ──
 @router.get("/notices", response_model=list[schemas.NoticeOut])
 def list_notices(user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
-    rows = list(db.scalars(select(Notice).order_by(Notice.required.desc(), Notice.created_at.desc())))
+    rows = list(db.scalars(select(Notice).order_by(Notice.created_at.desc())))
+    today = _kst_now().date()
+    # 필독은 위로 — 단 마감이 지난 필독은 일반 공지처럼 내려간다(지난 필독이 계속 맨 위를 차지하던 문제)
+    rows.sort(key=lambda n: 0 if (n.required and (n.due is None or n.due >= today)) else 1)
     if _is_manager(user):             # 교수·행정·위임은 전체
         return rows
     uid = user.id                     # 그 외는 대상 미지정 공지 또는 본인 대상/작성
@@ -136,10 +140,18 @@ def update_notice(nid: str, body: schemas.NoticeIn, user: CurrentUser = Depends(
         raise HTTPException(403, "수정 권한이 없습니다")
     _check_stale(n, body.base_updated_at, "공지")
     before = set(n.target_user_ids or [])
+    # 필독 공지의 내용·마감이 바뀌면 확인을 다시 받는다 — 바뀌기 전 내용을 확인한 것이므로
+    content_changed = (n.title, n.body, n.due, n.link) != (body.title, body.body, body.due, body.link)
     for k, v in body.model_dump(exclude={"notify_uids", "base_updated_at"}).items():
         setattr(n, k, v)
     n.updated_by = user.id
     after = set(n.target_user_ids or [])
+    if n.required and content_changed and n.acked_user_ids:
+        notify(db, recipients=[u for u in n.acked_user_ids if u != user.id],
+               kind="notice", title="필독 공지 변경",
+               body=f"{user.name}님이 필독 공지 '{n.title}'을(를) 고쳤습니다 — 다시 확인해 주세요", link=f"/notices?open={n.id}",
+               actor=user, ref_id=n.id)
+        n.acked_user_ids = []
     notify(db, recipients=[u for u in after if u not in before], kind="notice", title="새 공지",
            body=f"{user.name}님이 공지 '{n.title}'의 확인 대상으로 회원님을 지정했습니다", link=f"/notices?open={n.id}",
            actor=user, ref_id=n.id)
@@ -163,8 +175,9 @@ def delete_notice(nid: str, user: CurrentUser = Depends(get_current_user), db: S
 @router.post("/notices/{nid}/ack", response_model=schemas.NoticeOut)
 def ack_notice(nid: str, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
     n = db.get(Notice, nid)
-    if not n:
-        raise HTTPException(404, "공지 없음")
+    targets = (n.target_user_ids or []) if n else []
+    if not n or (targets and user.id not in targets and n.by_id != user.id and not _is_manager(user)):
+        raise HTTPException(404, "공지 없음")          # 대상 지정 공지를 대상 밖에서 확인·열람하지 못하게
     if user.id in n.acked_user_ids:
         n.acked_user_ids = [x for x in n.acked_user_ids if x != user.id]
     else:
@@ -201,6 +214,8 @@ def update_post(pid: str, body: schemas.PostIn, user: CurrentUser = Depends(get_
     if body.min_role not in VALID_MIN_ROLE:
         raise HTTPException(400, "유효하지 않은 공개 범위")
     _check_stale(p, body.base_updated_at, "게시글")
+    if p.by_id != user.id:
+        record(db, user, "게시글 관리 수정", p.title, f"작성자 {p.by_id}")
     for k, v in body.model_dump(exclude={"base_updated_at"}).items():
         setattr(p, k, v)
     p.updated_by = user.id
@@ -222,11 +237,17 @@ def get_post(pid: str, user: CurrentUser = Depends(get_current_user), db: Sessio
     return p
 
 
+def _visible_post(user: CurrentUser, pid: str, db: Session) -> Post:
+    """댓글 API 도 글 공개범위를 따른다 — 응답에 본문·댓글 전체가 담기므로."""
+    p = db.get(Post, pid)
+    if not p or not _can_see_post(user, p):
+        raise HTTPException(404, "글 없음")
+    return p
+
+
 @router.post("/posts/{pid}/comments", response_model=schemas.PostOut)
 def add_comment(pid: str, body: schemas.CommentIn, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
-    p = db.get(Post, pid)
-    if not p:
-        raise HTTPException(404, "글 없음")
+    p = _visible_post(user, pid, db)
     import uuid
     # 댓글은 본문 편집이 아니다 — 누가 댓글을 달았다고 다른 사람의 본문 수정이 막히면 안 된다.
     keep = p.updated_at
@@ -244,9 +265,7 @@ def add_comment(pid: str, body: schemas.CommentIn, user: CurrentUser = Depends(g
 
 @router.patch("/posts/{pid}/comments/{cid}", response_model=schemas.PostOut)
 def edit_comment(pid: str, cid: str, body: schemas.CommentIn, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
-    p = db.get(Post, pid)
-    if not p:
-        raise HTTPException(404, "글 없음")
+    p = _visible_post(user, pid, db)
     new, found = [], False
     for c in p.comments:
         if c.get("id") == cid:
@@ -266,14 +285,14 @@ def edit_comment(pid: str, cid: str, body: schemas.CommentIn, user: CurrentUser 
 
 @router.delete("/posts/{pid}/comments/{cid}", response_model=schemas.PostOut)
 def delete_comment(pid: str, cid: str, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
-    p = db.get(Post, pid)
-    if not p:
-        raise HTTPException(404, "글 없음")
+    p = _visible_post(user, pid, db)
     target = next((c for c in p.comments if c.get("id") == cid), None)
     if not target:
         raise HTTPException(404, "댓글 없음")
     if target.get("by") != user.id and user.role not in ("prof", "admin"):
         raise HTTPException(403, "삭제 권한이 없습니다")
+    if target.get("by") != user.id:
+        record(db, user, "댓글 관리 삭제", p.title, f"작성자 {target.get('by')} · {str(target.get('text', ''))[:80]}")
     # 댓글과 그 대댓글까지 함께 삭제
     keep = p.updated_at                                            # 댓글 삭제도 본문 편집이 아니다
     p.comments = [c for c in p.comments if c.get("id") != cid and c.get("parent") != cid]
@@ -286,6 +305,10 @@ def delete_comment(pid: str, cid: str, user: CurrentUser = Depends(get_current_u
 def delete_post(pid: str, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
     p = db.get(Post, pid)
     if p and (p.by_id == user.id or user.role in ("prof", "admin")):
+        if p.by_id != user.id:                       # 관리 삭제는 기록·작성자 알림
+            record(db, user, "게시글 관리 삭제", p.title, f"작성자 {p.by_id}")
+            notify(db, recipients=[p.by_id], kind="post", title="게시글 삭제",
+                   body=f"{user.name}님이 회원님의 글 '{p.title}'을(를) 삭제했습니다", link="/board", actor=user, ref_id=p.id)
         p.deleted_at = datetime.now(timezone.utc); db.commit()
     elif p:
         raise HTTPException(403, "삭제 권한이 없습니다")
@@ -363,6 +386,8 @@ def update_meeting(mid: str, body: schemas.MeetingIn, user: CurrentUser = Depend
 def delete_meeting(mid: str, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
     m = db.get(Meeting, mid)
     if m and (m.by_id == user.id or user.role in ("prof", "admin")):
+        if m.by_id != user.id:
+            record(db, user, "회의록 관리 삭제", m.title, f"작성자 {m.by_id}")
         notify(db, recipients=m.attendees or [], kind="meeting", title="회의록 삭제",
                body=f"{user.name}님이 회의록 '{m.title}'을(를) 삭제했습니다", link="/meetings",
                actor=user, ref_id=m.id)
@@ -517,6 +542,18 @@ def approval_mine(user: CurrentUser = Depends(get_current_user), db: Session = D
     return list(db.scalars(select(Approval).where(Approval.by_id == user.id).order_by(Approval.created_at.desc())))
 
 
+@router.get("/approvals/of/{uid}")
+def approvals_of(uid: str, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
+    """구성원 인수인계용 — 그 사람이 올린 진행 문서 수와, 그 사람 차례에서 멈춘 문서 수."""
+    if not (user.role in ("prof", "staff", "admin") or user.delegated_admin):
+        raise HTTPException(403, "권한이 없습니다")
+    rows = list(db.scalars(select(Approval).where(Approval.status == "진행")))
+    drafted = [a for a in rows if a.by_id == uid]
+    waiting = [a for a in rows if (i := _current_index(a.steps)) is not None and a.steps[i].get("uid") == uid]
+    return {"drafted": len(drafted), "waiting": len(waiting),
+            "waiting_titles": [a.title for a in waiting[:3]]}
+
+
 def _doc_prefix(db: Session, doc_type: str) -> str:
     types = get_setting(db, "approval_types", DEFAULTS["approval_types"])
     for t in types:
@@ -526,10 +563,62 @@ def _doc_prefix(db: Session, doc_type: str) -> str:
 
 
 def _make_doc_no(db: Session, doc_type: str) -> str:
+    """문서번호 = 접두어-연도-순번. 순번은 같은 접두어·연도에서 이미 쓴 가장 큰 번호 + 1.
+
+    예전에는 전체 건수(count)로 매겨, 삭제(소프트삭제는 자동 필터로 빠짐)가 있으면 이미 쓴 번호가
+    다시 나왔다. 삭제된 문서까지 포함해 최댓값을 보고, 동시에 두 건이 같은 번호를 받지 않도록
+    트랜잭션 잠금을 건다(Postgres).
+    """
     year = _kst_now().year
     prefix = _doc_prefix(db, doc_type)
-    seq = (db.scalar(select(func.count(Approval.id))) or 0) + 1
-    return f"{prefix}-{year}-{seq:03d}"
+    head = f"{prefix}-{year}-"
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": "approval_doc_no:" + head})
+    used = db.scalars(select(Approval.doc_no).where(Approval.doc_no.like(head + "%"))
+                      .execution_options(include_deleted=True))
+    seq = max((int(n[len(head):]) for n in used if n[len(head):].isdigit()), default=0) + 1
+    return f"{head}{seq:03d}"
+
+
+# ── 연동 문서(휴가·연구비 집행) ──
+# 결재 결과를 휴가·집행에 넘기는 일은 서버가 한다. 문서 상태가 바뀔 때마다 "지금 이 상태"를
+# 이벤트로 남기면(outbox → Redis Stream) attendance·funds 가 받아 자기 데이터에 맞춘다.
+# 예전에는 결재 화면이 결과를 직접 넘기고 실패를 삼켜서 회수·삭제·승인취소가 반영되지 않았다.
+LINKED_FINAL_APPROVER = {
+    "leave": ("prof", "staff"),             # 휴가: 지도교수·행정(+위임) — attendance HR_ADMIN
+    "expense": ("prof", "staff", "admin"),  # 연구비 집행: 교수·행정·관리자(+위임) — funds FINANCE_ADMIN
+}
+
+
+def _linked_kind(a: Approval) -> str:
+    kind = (a.source_ref or "").split(":", 1)[0]
+    return kind if kind in LINKED_FINAL_APPROVER else ""
+
+
+def _result_link(a: Approval) -> str:
+    """기안자에게 가는 결과 알림 링크 — 연동 문서면 그 업무 화면으로."""
+    return {"leave": "/leave", "expense": "/expenses"}.get(_linked_kind(a), "/approvals")
+
+
+def _emit_state(db: Session, a: Approval, decider: CurrentUser | None = None, status: str | None = None) -> None:
+    """연동 문서면 현재 상태를 이벤트로 남긴다(같은 트랜잭션)."""
+    if not _linked_kind(a):
+        return
+    emit(db, APPROVAL_STREAM, {
+        "org": a.org_id, "approval_id": a.id, "source_ref": a.source_ref,
+        "status": status or a.status, "drafter_id": a.by_id, "amount": a.amount,
+        "decider": ({"id": decider.id, "name": decider.name, "role": decider.role,
+                     "delegated": bool(decider.delegated_admin)} if decider else None),
+    })
+
+
+def _final_decider_of(a: Approval) -> dict | None:
+    """재동기화용 — 최종 결재자(마지막 단계). 역할 기록이 없는 옛 문서는 role 이 비어 있어
+    소비 측이 새로 승인 처리하지 않는다(이미 승인된 것은 그대로 둔다)."""
+    last = a.steps[-1] if a.steps else None
+    if not (last and last.get("decision")):
+        return None
+    return {"id": last.get("uid"), "name": "", "role": last.get("role", ""), "delegated": bool(last.get("delegated"))}
 
 
 @router.post("/approvals", response_model=schemas.ApprovalOut, status_code=201)
@@ -542,14 +631,22 @@ def create_approval(body: schemas.ApprovalIn, user: CurrentUser = Depends(get_cu
         steps.append({"uid": uid, "decision": None, "at": "", "comment": ""})
     if not body.draft and not steps:       # 상신은 결재선 필수, 임시저장은 생략 가능
         raise HTTPException(400, "결재선에 최소 1명의 결재자를 지정하세요")
+    if body.source_ref and (body.source_ref.split(":", 1)[0] in LINKED_FINAL_APPROVER):
+        # 같은 휴가·집행에 살아 있는 문서가 둘이면 어느 쪽 결과를 따를지 모호해진다(중복 클릭 등)
+        # 같은 기안자 것만 본다 — 남이 먼저 문서를 걸어 본인 상신을 막지 못하게(소비 측은 기안자≠신청자 문서를 무시)
+        live = db.scalar(select(Approval).where(Approval.source_ref == body.source_ref, Approval.by_id == user.id,
+                                                Approval.status.in_(("진행", "임시저장"))))
+        if live:
+            raise HTTPException(409, f"이미 진행 중인 결재 문서가 있습니다({live.doc_no}) — 그 문서를 회수한 뒤 다시 올리세요")
     a = Approval(
         by_id=user.id, type=body.type, title=body.title, project_id=body.project_id,
         amount=body.amount, deduct_account=body.deduct_account, content=body.content, source_ref=body.source_ref,
-        steps=steps, status="임시저장" if body.draft else "진행", doc_no=_make_doc_no(db, body.type),
+        files=body.files, steps=steps, status="임시저장" if body.draft else "진행", doc_no=_make_doc_no(db, body.type),
     )
     db.add(a); db.flush()
     if a.status == "진행":
         _notify_current_approver(db, a, user)
+    _emit_state(db, a)
     db.commit(); db.refresh(a)
     return a
 
@@ -564,18 +661,24 @@ def update_approval(aid: str, body: schemas.ApprovalIn, user: CurrentUser = Depe
     if a.status == "승인" or any(s.get("decision") for s in a.steps):
         raise HTTPException(409, "이미 결재가 시작되어 수정할 수 없습니다")
     a.type = body.type; a.title = body.title; a.project_id = body.project_id
-    a.amount = body.amount; a.deduct_account = body.deduct_account; a.content = body.content
+    # 연동 문서(휴가·집행)는 금액을 화면이 비워 보내면 원래 금액을 지킨다 — 소비 측이 결재 금액과 집행 금액을 대조한다
+    a.amount = body.amount or (a.amount if _linked_kind(a) else 0); a.deduct_account = body.deduct_account; a.content = body.content
+    a.files = body.files
     ids = [uid for uid in body.approver_ids if uid and uid != user.id]
+    first_before = (a.steps[0].get("uid") if a.steps else "")
     if body.approver_ids:
         a.steps = [{"uid": uid, "decision": None, "at": "", "comment": ""} for uid in ids]
     if body.draft:
         a.status = "임시저장"
+    elif a.status == "진행" and a.steps and a.steps[0].get("uid") != first_before:
+        _notify_current_approver(db, a, user)   # 진행 중 결재선 변경 — 새 첫 결재자에게 알린다
     elif a.status == "임시저장":            # 임시저장 → 상신
         if not a.steps:
             raise HTTPException(400, "결재선에 최소 1명의 결재자를 지정하세요")
         a.status = "진행"
         a.doc_no = a.doc_no or _make_doc_no(db, body.type)
         _notify_current_approver(db, a, user)
+    _emit_state(db, a)
     db.commit(); db.refresh(a)
     return a
 
@@ -604,20 +707,30 @@ def decide_approval(aid: str, body: schemas.DecideIn, user: CurrentUser = Depend
         raise HTTPException(403, "결재 차례가 아닙니다")
     if body.decision == "반려" and not body.comment.strip():
         raise HTTPException(400, "반려 시 사유를 입력하세요")
+    kind = _linked_kind(a)
+    is_final = all(s.get("decision") == "승인" for i, s in enumerate(a.steps) if i != idx)
+    if kind and body.decision == "승인" and is_final:
+        allowed = LINKED_FINAL_APPROVER[kind]
+        if not (user.role in allowed or user.delegated_admin):
+            who = "지도교수·행정·관리자(위임 포함)" if kind == "expense" else "지도교수·행정(위임 포함)"
+            raise HTTPException(403, f"이 문서는 {who}만 최종 승인할 수 있습니다 — [결재자 변경]으로 넘기세요")
     new_line = [dict(s) for s in a.steps]
-    new_line[idx] = {**new_line[idx], "decision": body.decision, "at": _today(), "comment": body.comment}
+    # 결재 당시 역할도 남긴다 — 재동기화 때 최종 승인 권한을 다시 확인할 수 있게
+    new_line[idx] = {**new_line[idx], "decision": body.decision, "at": _today(), "comment": body.comment,
+                     "role": user.role, "delegated": bool(user.delegated_admin)}
     a.steps = new_line
     if body.decision == "반려":
         a.status = "반려"
         notify(db, recipients=[a.by_id], kind="approval", title="결재 반려",
-               body=f"{user.name}님이 '{a.title}' 결재를 반려했습니다", link="/approvals", actor=user, ref_id=a.id)
+               body=f"{user.name}님이 '{a.title}' 결재를 반려했습니다", link=_result_link(a), actor=user, ref_id=a.id)
     elif all(s.get("decision") == "승인" for s in a.steps):
         a.status = "승인"
         notify(db, recipients=[a.by_id], kind="approval", title="결재 승인 완료",
-               body=f"'{a.title}' 결재가 최종 승인되었습니다", link="/approvals", actor=user, ref_id=a.id)
+               body=f"'{a.title}' 결재가 최종 승인되었습니다", link=_result_link(a), actor=user, ref_id=a.id)
     else:                                                         # 중간 승인 → 다음 차례 결재자 호출
         _notify_current_approver(db, a, user)
     record(db, user, f"결재 {body.decision}", a.doc_no, a.title)
+    _emit_state(db, a, decider=user)
     db.commit(); db.refresh(a)
     return a
 
@@ -634,10 +747,13 @@ def undo_approval(aid: str, user: CurrentUser = Depends(get_current_user), db: S
     if any(s.get("decision") for s in a.steps[idx + 1:]):    # 다음 결재자가 이미 결재했으면 취소 불가
         raise HTTPException(409, "다음 결재자가 이미 결재하여 승인취소할 수 없습니다")
     new_line = [dict(s) for s in a.steps]
-    new_line[idx] = {**new_line[idx], "decision": None, "at": "", "comment": ""}    # 본인 단계만 초기화
+    new_line[idx] = {**new_line[idx], "decision": None, "at": "", "comment": "", "role": "", "delegated": False}    # 본인 단계만 초기화
     a.steps = new_line
     a.status = "진행"
     record(db, user, "결재 승인취소", a.doc_no, a.title)
+    notify(db, recipients=[a.by_id], kind="approval", title="결재 승인취소",
+           body=f"{user.name}님이 '{a.title}' 결재를 취소해 다시 결재 중입니다", link=_result_link(a), actor=user, ref_id=a.id)
+    _emit_state(db, a)
     db.commit(); db.refresh(a)
     return a
 
@@ -652,7 +768,14 @@ def recall_approval(aid: str, user: CurrentUser = Depends(get_current_user), db:
         raise HTTPException(403, "본인 기안만 회수할 수 있습니다")
     if any(s.get("decision") for s in a.steps):
         raise HTTPException(409, "이미 결재가 시작되어 회수할 수 없습니다")
+    idx = _current_index(a.steps)
+    if idx is not None and a.status == "진행":
+        notify(db, recipients=[a.steps[idx].get("uid")], kind="approval", title="결재 회수",
+               body=f"{user.name}님이 '{a.title}' 문서를 회수했습니다(결재하지 않아도 됩니다)", link="/approvals",
+               actor=user, ref_id=a.id)
     a.status = "회수"
+    record(db, user, "결재 회수", a.doc_no, a.title)
+    _emit_state(db, a)
     db.commit(); db.refresh(a)
     return a
 
@@ -677,9 +800,12 @@ def resubmit_approval(aid: str, body: schemas.ApprovalIn, user: CurrentUser = De
         seen.add(uid)
         steps.append({"uid": uid, "decision": None, "at": "", "comment": ""})
     a.type = body.type; a.title = body.title; a.project_id = body.project_id
-    a.amount = body.amount; a.deduct_account = body.deduct_account; a.content = body.content
+    # 연동 문서(휴가·집행)는 금액을 화면이 비워 보내면 원래 금액을 지킨다 — 소비 측이 결재 금액과 집행 금액을 대조한다
+    a.amount = body.amount or (a.amount if _linked_kind(a) else 0); a.deduct_account = body.deduct_account; a.content = body.content
+    a.files = body.files
     a.steps = steps; a.status = "진행"
     _notify_current_approver(db, a, user)
+    _emit_state(db, a)
     db.commit(); db.refresh(a)
     return a
 
@@ -695,7 +821,72 @@ def delete_approval(aid: str, user: CurrentUser = Depends(get_current_user), db:
     if any(s.get("decision") for s in a.steps):
         raise HTTPException(409, "이미 결재가 시작되어 삭제할 수 없습니다")
     a.deleted_at = datetime.now(timezone.utc)
+    _emit_state(db, a, status="삭제")
     db.commit()
+
+
+@router.post("/approvals/resync")
+def resync_linked(body: schemas.ResyncIn | None = None, _: CurrentUser = Depends(require_roles("admin")), db: Session = Depends(get_db)):
+    """연동 문서(휴가·집행)의 현재 상태를 다시 내보낸다 — 예전 방식에서 어긋난 상태를 맞출 때.
+
+    · 같은 휴가·집행에 문서가 여럿이면 가장 최근 문서 하나만 보낸다(옛 반려 문서가 새 승인을 덮지 않게).
+    · 예전 문서는 결재자 역할 기록이 없다. 화면이 구성원 역할표(roles)를 함께 보내면 그것으로 채운다
+      — 관리자가 직접 실행하는 정리 작업이라 이 표를 믿는다. 없으면 소비 측이 승인을 새로 반영하지 않는다.
+    소비 측은 같은 상태가 다시 와도 결과가 같다(멱등).
+    """
+    latest: dict[str, Approval] = {}
+    rows = db.scalars(select(Approval).where(Approval.source_ref != "").order_by(Approval.created_at)
+                      .execution_options(include_deleted=True))
+    for a in rows:
+        if _linked_kind(a):
+            latest[a.source_ref] = a                       # 생성 순으로 덮어 마지막(최신)만 남긴다
+    for a in latest.values():
+        st = "삭제" if a.deleted_at else a.status
+        decider = _final_decider_of(a) if st == "승인" else None
+        if decider and not decider.get("role"):
+            r = ((body.roles if body else {}) or {}).get(decider["id"]) or {}
+            decider = {**decider, "role": r.get("role", ""), "delegated": bool(r.get("delegated"))}
+        emit(db, APPROVAL_STREAM, {
+            "org": a.org_id, "approval_id": a.id, "source_ref": a.source_ref, "status": st,
+            "drafter_id": a.by_id, "amount": a.amount, "decider": decider, "resync": True,
+        })
+    db.commit()
+    return {"detail": f"연동 문서 {len(latest)}건의 상태를 다시 보냈습니다"}
+
+
+@router.post("/approvals/{aid}/reassign", response_model=schemas.ApprovalOut)
+def reassign_approver(aid: str, body: schemas.ReassignIn, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    """결재자 변경(대결) — 지금 차례인 결재자를 다른 사람으로 바꾼다.
+
+    결재자가 부재(휴가·출장)이거나 결재 권한이 없는 사람이 마지막 단계에 있어 문서가 멈췄을 때 쓴다.
+    기안자, 지금 차례인 결재자 본인, 지도교수가 할 수 있다.
+    """
+    a = db.get(Approval, aid)
+    if not a:
+        raise HTTPException(404, "문서 없음")
+    if a.status != "진행":
+        raise HTTPException(409, "진행 중인 문서만 결재자를 바꿀 수 있습니다")
+    idx = _current_index(a.steps)
+    if idx is None:
+        raise HTTPException(409, "결재할 차례가 없습니다")
+    cur = a.steps[idx].get("uid")
+    if user.id not in (a.by_id, cur) and user.role != "prof":
+        raise HTTPException(403, "기안자·현재 결재자·지도교수만 결재자를 바꿀 수 있습니다")
+    if not body.uid or body.uid == a.by_id:
+        raise HTTPException(400, "기안자는 결재자가 될 수 없습니다")
+    if any(s.get("uid") == body.uid for s in a.steps):
+        raise HTTPException(400, "이미 결재선에 있는 사람입니다")
+    new_line = [dict(s) for s in a.steps]
+    new_line[idx] = {"uid": body.uid, "decision": None, "at": "", "comment": "", "proxy_for": cur}
+    a.steps = new_line
+    record(db, user, "결재자 변경", a.doc_no, f"{cur} → {body.uid} {body.comment}".strip())
+    if cur and cur != user.id:
+        notify(db, recipients=[cur], kind="approval", title="결재자 변경",
+               body=f"{user.name}님이 '{a.title}' 결재를 다른 결재자에게 넘겼습니다", link="/approvals",
+               actor=user, ref_id=a.id)
+    _notify_current_approver(db, a, user)
+    db.commit(); db.refresh(a)
+    return a
 
 
 # ── 브랜드 이미지(로고) ──

@@ -1,6 +1,7 @@
 // 시트(XLSX) 업로드 엔티티 레지스트리 — 관리자 환경설정 '시트 가져오기'에서 사용.
 import { api } from "../api/client";
 import type { SheetEntity, SheetDef } from "./SheetImport";
+import { randomTempPassword } from "../lib/password";
 
 const ROLE_FROM_KO: Record<string, string> = {
   "교수": "prof", "지도교수": "prof", "박사과정": "phd", "박사": "phd", "석사과정": "master", "석사": "master",
@@ -61,7 +62,13 @@ export const SHEETS: Record<string, SheetEntity> = {
     label: "구성원", create: "/members/users", list: "/members/users", patchBase: "/members/users/", matchKey: "email", required: ["email", "name"],
     cols: [["name", "이름"], ["name_en", "영문이름"], ["birth", "생년월일"], ["gender", "성별"], ["phone", "휴대폰"], ["email", "이메일"], ["temp_password", "임시 비밀번호"], ["join_date", "입실일"], ["exit_date", "퇴실일"], ["dept", "학과"], ["student_id", "학번"], ["role", "직급"], ["researcher_no", "과학기술인번호"], ["degree", "최종학위"], ["major", "전공"], ["grad_year", "학위취득년도"], ["note", "비고"]],
     example: ["홍길동", "Hong", "2000-01-01", "남", "010-0000-0000", "hong@labmate.io", "", "2025-01-01", "", "OO학과", "2025001", "석사과정", "", "학사", "OO전공", "2025", "신규 입실"],
-    transform: (r) => { if (r.role) r.role = ROLE_FROM_KO[r.role] || r.role; if (!r.temp_password) delete r.temp_password; for (const k of ["birth", "join_date", "exit_date"]) if (!r[k]) delete r[k]; return r; },   // 임시 비번 미입력: 기존 회원 비번 유지(신규는 서버 기본값)
+    transform: (r) => { if (r.role) r.role = ROLE_FROM_KO[r.role] || r.role; if (!r.temp_password) delete r.temp_password; for (const k of ["birth", "join_date", "exit_date"]) if (!r[k]) delete r[k]; return r; },   // 임시 비번 미입력: 기존 회원 비번 유지
+    // 신규 회원인데 임시 비밀번호 칸이 비었으면 무작위로 발급해 결과에 보여 준다(기본 비밀번호는 없다)
+    prepareCreate: (r) => {
+      if (r.temp_password) return { rec: r };
+      const pw = randomTempPassword();
+      return { rec: { ...r, temp_password: pw }, note: `[발급] ${r.name || ""} ${r.email || ""} — 임시 비밀번호 ${pw}` };
+    },
   },
   grants: {
     // 책임자(PI)는 폼과 동일하게 지도교수(prof) 자동 지정 → 시트 컬럼 없음.
@@ -120,8 +127,12 @@ export const SHEETS: Record<string, SheetEntity> = {
     intFields: ["year", "month", "amount"],
     exportList: "/funds/participations/all",
     exportResolve: async (rows) => {   // {project_id,uid,month,rate_pct} → 관리코드·구성원·연월 + 금액(등급단가×참여율)
-      const [grants, users, cfg] = await Promise.all([api.get<any[]>("/projects/projects?kind=grant"), api.get<any[]>("/members/users"), api.get<any>("/funds/config")]);
+      const [grants, users, cfg, slips] = await Promise.all([api.get<any[]>("/projects/projects?kind=grant"), api.get<any[]>("/members/users"), api.get<any>("/funds/config"),
+        api.get<any[]>("/funds/payslips").catch(() => ({ data: [] as any[] }))]);
       const codeById: Record<string, string> = Object.fromEntries(grants.data.map((g) => [g.id, g.code]));
+      // 정산은 실제 명세 금액으로 — 지급확정분이 있으면 그것, 없으면 예정분(진급·단가 변경 후 재계산 금액이 섞이지 않게)
+      const slipAmt: Record<string, number> = {};
+      for (const sl of slips.data || []) { const k = `${sl.uid}|${sl.project_id}|${sl.month}`; if (sl.status === "지급" || !(k in slipAmt)) slipAmt[k] = sl.amount; }
       const userById: Record<string, any> = Object.fromEntries(users.data.map((u) => [u.id, u]));
       const rates: Record<string, number> = (cfg.data && cfg.data.grade_rates) || {};
       const gradeOf = (u: any) => u?.grade || (u?.role === "phd" ? "박사과정" : u?.role === "master" ? "석사과정" : "학사과정");
@@ -131,7 +142,7 @@ export const SHEETS: Record<string, SheetEntity> = {
         year: String(p.month || "").slice(0, 4),
         month: Number(String(p.month || "").slice(5, 7)) || "",
         rate_pct: p.rate_pct,
-        amount: Math.round((rates[gradeOf(userById[p.uid])] || 0) * (p.rate_pct || 0) / 100),
+        amount: slipAmt[`${p.uid}|${p.project_id}|${p.month}`] ?? Math.round((rates[gradeOf(userById[p.uid])] || 0) * (p.rate_pct || 0) / 100),
       }));
     },
     resolver: async () => {
@@ -191,11 +202,13 @@ export const SHEETS: Record<string, SheetEntity> = {
       return (r: any) => {
         const raw = String(r.funding || "").trim();
         const funding = (!raw || /^[-–—]+$/.test(raw)) ? "" : raw;   // '-'·빈값 = 사사 없음(모든 계열 공통)
-        if (pubFamily(r.kind) === "기타") return { ...r, funding };
-        if (!funding) return { ...r, funding: "" };
+        // project_id 는 항상 보낸다 — 다시 올릴 때 사사를 비우거나 바꾸면 옛 과제 연결이 풀리도록
+        // (수정은 보낸 항목만 바꾸므로, 안 보내면 옛 연결이 남아 옛 과제 목표에 계속 잡혔다)
+        if (pubFamily(r.kind) === "기타") return { ...r, funding, project_id: "" };
+        if (!funding) return { ...r, funding: "", project_id: "" };
         // 다중 사사(쉼표/세미콜론) 중 등록된 과제만 연결, 미등록 코드는 문구만 유지
         const pid = funding.split(/[,;]/).map((s) => map[s.trim()]).find(Boolean);
-        return pid ? { ...r, project_id: pid, funding } : { ...r, funding };
+        return { ...r, project_id: pid || "", funding };
       };
     },
   },
@@ -211,7 +224,7 @@ export const SHEETS: Record<string, SheetEntity> = {
       return (r: any) => {
         const code = r.project_code; delete r.project_code;
         if (r.asset_class === "산학협력단") { const pid = map[code]; if (!pid) return null; return { ...r, project_id: pid }; }
-        if (code && map[code]) r.project_id = map[code];
+        r.project_id = (code && map[code]) || "";   // 항상 보내 다시 올릴 때 연결이 풀리게
         return r;
       };
     },

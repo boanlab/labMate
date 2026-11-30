@@ -82,7 +82,7 @@ export default function BudgetPage() {
     try {
       for (const c of changed) {
         const b = allocOf(sel, c) as Budget;
-        await api.patch(`/funds/budgets/${b.id}`, { project_id: sel, category: c, allocated: allocated[c], spent: b.spent, reason });
+        await api.patch(`/funds/budgets/${b.id}`, { project_id: sel, category: c, allocated: allocated[c], reason });   // 집행액은 서버가 관리(보내지 않음)
       }
       setEditing(false); load();
     } catch (e) { setErr(apiError(e)); }

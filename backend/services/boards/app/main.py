@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from labmate_common.db import Base, engine
+from labmate_common.db import Base, engine, wait_for_db
 from labmate_common.migrate import rename_columns, rename_json_list_keys, add_columns
 
 from . import models  # noqa: F401
@@ -18,13 +18,16 @@ from labmate_common.dataadmin import make_data_admin_router
 from labmate_common.notifications import Notification, make_notifications_router  # noqa: F401
 from labmate_common.push import PushSubscription, make_push_router  # noqa: F401
 from .routers import router
+from labmate_common.events import OutboxEvent, run_relay, start_background  # noqa: F401 — create_all 대상
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    wait_for_db()                          # 첫 기동 때 postgres init 이 끝날 때까지
     Base.metadata.create_all(bind=engine)
     add_columns(engine, [
         ("posts", "min_role", "VARCHAR(20) DEFAULT ''"),   # 게시판 공개 범위(직급 이상 접근 제어)
+        ("approvals", "files", "JSON DEFAULT '[]'::json"),   # 결재 첨부
         # 작성/수정 이력 — 마지막 수정자·수정일(+회의록 작성일)
         ("notices", "updated_by", "VARCHAR(32) DEFAULT ''"), ("notices", "updated_at", "TIMESTAMPTZ DEFAULT now()"),
         ("posts", "updated_by", "VARCHAR(32) DEFAULT ''"), ("posts", "updated_at", "TIMESTAMPTZ DEFAULT now()"),
@@ -39,7 +42,10 @@ async def lifespan(app: FastAPI):
         ("notices", "targets", "target_user_ids"),
     ])
     rename_json_list_keys(engine, "meetings", "actions", {"task": "title", "who": "assignee_id"})
+    tasks = start_background(run_relay())      # 결재 상태 이벤트 outbox → Redis Stream
     yield
+    for t in tasks:
+        t.cancel()
 
 
 app = FastAPI(title="LabMate Boards Service", version="0.1.0", lifespan=lifespan)

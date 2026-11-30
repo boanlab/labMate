@@ -19,7 +19,7 @@ const ROLE_LABEL: Record<string, string> = {
 // 관리자(admin)는 대시보드·구성원·환경설정만 사용 — ALL 에서 admin 제외.
 const ALL = ["prof", "phd", "master", "under", "staff"];
 const EVERYONE = [...ALL, "admin"];
-// 행정(staff) 차단 모듈 — 프로젝트·전자결재·자원예약·게시판·회의록. 위임 학생은 본인 역할로 접근.
+// 행정(staff) 차단 모듈 — 프로젝트·자원예약·게시판·회의록. 위임 학생은 본인 역할로 접근.
 const NO_STAFF = ["prof", "phd", "master", "under"];
 // 근태 기록 대상 — 지도교수는 출퇴근을 찍지 않는다(관리자도 제외).
 const TRACKED = ["phd", "master", "under", "staff"];
@@ -48,7 +48,7 @@ const GROUPS: { title: string; items: MenuItem[] }[] = [
     { to: "/notices", label: "공지사항", icon: "bell", roles: ALL },
     { to: "/board", label: "게시판", icon: "chat", roles: NO_STAFF },
     { to: "/meetings", label: "회의록", icon: "clipboard", roles: NO_STAFF },
-    { to: "/approvals", label: "전자결재", icon: "doc", roles: NO_STAFF },
+    { to: "/approvals", label: "전자결재", icon: "doc", roles: ALL },   // 행정도 결재자
   ] },
   { title: "연구비", items: [
     { to: "/budget", label: "예산", icon: "wallet", roles: ["prof", "staff"] },
@@ -64,7 +64,7 @@ const GROUPS: { title: string; items: MenuItem[] }[] = [
   { title: "인사", items: [
     { to: "/attendance", label: "출퇴근", icon: "clock", roles: TRACKED },
     { to: "/leave", label: "휴가", icon: "sun", roles: ALL },
-    { to: "/att-admin", label: "근태 관리", icon: "clock", roles: ["prof"] },
+    { to: "/att-admin", label: "근태 관리", icon: "clock", roles: ["prof", "staff"] },
     { to: "/members", label: "구성원", icon: "users", roles: EVERYONE },
   ] },
   { title: "지도", items: [

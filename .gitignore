@@ -29,3 +29,7 @@ frontend/e2e/node_modules/
 frontend/e2e/shots/
 frontend/e2e/report.json
 frontend/e2e/package*.json
+
+# pip install 산출물
+build/
+*.egg-info/

@@ -38,7 +38,7 @@ import { ReactNode } from "react";
 const STUDENT5 = ["prof", "phd", "master", "under", "staff"];
 // 근태 기록 대상 — 지도교수는 출퇴근을 찍지 않는다(근태 관리는 지도교수 몫).
 const TRACKED = ["phd", "master", "under", "staff"];
-// 행정(staff) 차단 모듈 — 프로젝트·전자결재·자원예약·게시판·회의록·아카이브. 위임 학생은 본인 역할로 접근.
+// 행정(staff) 차단 모듈 — 프로젝트·자원예약·게시판·회의록. 위임 학생은 본인 역할로 접근.
 const NO_STAFF = ["prof", "phd", "master", "under"];
 function Protected({ children, roles, strict }: { children: ReactNode; roles?: string[]; strict?: boolean }) {
   const { me, loading } = useAuth();
@@ -80,13 +80,14 @@ function App() {
           <Route path="/admin" element={<Protected roles={["admin"]}><Admin /></Protected>} />
           <Route path="/audit" element={<Protected roles={["admin"]}><AuditLog /></Protected>} />
           <Route path="/attendance" element={<Protected roles={TRACKED}><Attendance /></Protected>} />
-          <Route path="/att-admin" element={<Protected roles={["prof"]}><AttendanceAdmin /></Protected>} />
+          <Route path="/att-admin" element={<Protected roles={["prof", "staff"]}><AttendanceAdmin /></Protected>} />
           <Route path="/leave" element={<Protected roles={STUDENT5}><Leave /></Protected>} />
           <Route path="/calendar" element={<Protected><CalendarPage /></Protected>} />
           <Route path="/notices" element={<Protected roles={STUDENT5}><Notices /></Protected>} />
           <Route path="/board" element={<Protected roles={NO_STAFF}><Board /></Protected>} />
           <Route path="/meetings" element={<Protected roles={NO_STAFF}><Meetings /></Protected>} />
-          <Route path="/approvals" element={<Protected roles={NO_STAFF}><Approvals /></Protected>} />
+          {/* 행정은 휴가·연구비 집행의 결재자이기도 하다 — 결재 화면은 열어 둔다 */}
+          <Route path="/approvals" element={<Protected roles={STUDENT5}><Approvals /></Protected>} />
           <Route path="/archive" element={<Protected roles={STUDENT5}><Archive /></Protected>} />
           <Route path="/assets" element={<Protected><Assets /></Protected>} />
           <Route path="/infra" element={<Protected><Infra /></Protected>} />

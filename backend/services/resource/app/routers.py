@@ -1,13 +1,15 @@
 """연구실 자원 라우터 — 자산·인프라·예약·자료실·LMS."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+import re
+from datetime import datetime, timedelta, timezone
 
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from labmate_common.audit import record
 from labmate_common.configstore import get_setting
 from labmate_common.db import get_db
 from labmate_common.deps import CurrentUser, get_current_user
@@ -15,6 +17,8 @@ from labmate_common.deps import CurrentUser, get_current_user
 from . import schemas
 from .masters import DEFAULTS
 from .models import Asset, Booking, Device, LibFile, Rack, Video
+
+KST = timezone(timedelta(hours=9))
 
 router = APIRouter()
 ASSET_ADMIN = ("prof", "staff", "admin")     # 자산·인프라 등록
@@ -48,7 +52,7 @@ def update_asset(aid: str, body: schemas.AssetIn, user: CurrentUser = Depends(ge
     a = db.get(Asset, aid)
     if not a:
         raise HTTPException(404, "자산 없음")
-    for k, v in body.model_dump().items():
+    for k, v in body.model_dump(exclude_unset=True).items():   # 보낸 필드만 — 시트 재업로드가 시트에 없는 항목을 지우지 않게
         setattr(a, k, v)
     db.commit(); db.refresh(a)
     return a
@@ -73,7 +77,7 @@ def list_devices(_: CurrentUser = Depends(get_current_user), db: Session = Depen
 def create_device(body: schemas.DeviceIn, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
     if not _has(user, ASSET_ADMIN):
         raise HTTPException(403, "장비 등록 권한이 없습니다")
-    max_u = int(get_setting(db, "rack_max_u", DEFAULTS["rack_max_u"]))
+    max_u = _rack_u(db, body.rack)          # 랙마다 높이가 다르다(수정 때와 같은 기준)
     top = body.pos + body.size - 1
     if body.pos < 1 or top > max_u:
         raise HTTPException(400, f"위치+크기가 랙 범위(1~{max_u}U)를 벗어납니다")
@@ -223,8 +227,41 @@ def _clash(db: Session, body: schemas.BookingIn, skip_id: str = "") -> str:
     return ""
 
 
+_HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+NO_BOOKING_ROLES = ("staff", "admin")      # 화면 /booking 과 같은 범위(행정·시스템관리자 차단)
+
+
+def _bookable(db: Session) -> set[str]:
+    """예약 가능한 자원 — 설정의 예약 자원 + 자산에서 '예약 대상'으로 표시한 장비(화면과 같은 목록)."""
+    names = set(get_setting(db, "booking_resources", DEFAULTS["booking_resources"]) or [])
+    names |= {a.name for a in db.scalars(select(Asset).where(Asset.bookable.is_(True)))}
+    return names
+
+
+def _validate_booking(db: Session, body: schemas.BookingIn, *, check_resource: bool) -> None:
+    """화면 검증을 서버에서도 한다 — API 로 직접 보내면 충돌 검사를 피해 갈 수 있었다.
+
+    시간은 둘 다 비우거나(종일) 둘 다 HH:MM 이고 끝이 시작보다 늦어야 한다. 시작만 있고 끝이
+    비어 있으면 _clash 의 문자열 비교("" <= "09:00")가 참이 되어 겹침을 놓친다.
+    """
+    if bool(body.start) != bool(body.end):
+        raise HTTPException(400, "시작·종료 시각을 함께 입력하거나 둘 다 비우세요")
+    if body.start:
+        if not (_HHMM.match(body.start) and _HHMM.match(body.end)):
+            raise HTTPException(400, "시각은 HH:MM 형식이어야 합니다")
+        if body.end <= body.start:
+            raise HTTPException(400, "종료 시각이 시작 시각보다 늦어야 합니다")
+    if check_resource and body.resource not in _bookable(db):
+        raise HTTPException(400, f"예약할 수 없는 자원입니다: {body.resource}")
+
+
 @router.post("/bookings", response_model=schemas.BookingOut, status_code=201)
 def create_booking(body: schemas.BookingIn, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    if user.role in NO_BOOKING_ROLES:
+        raise HTTPException(403, "자원예약 권한이 없습니다")
+    if body.date < datetime.now(KST).date():
+        raise HTTPException(400, "지난 날짜는 예약할 수 없습니다")
+    _validate_booking(db, body, check_resource=True)
     if (why := _clash(db, body)):
         raise HTTPException(400, why)
     bk = Booking(by_id=user.id, **body.model_dump())
@@ -243,11 +280,19 @@ def update_booking(bid: str, body: schemas.BookingIn, user: CurrentUser = Depend
     if not bk:
         raise HTTPException(404, "예약을 찾을 수 없습니다")
     if not _can_edit_booking(user, bk):
-        raise HTTPException(403, "본인 예약 또는 관리자만 수정할 수 있습니다")
+        raise HTTPException(403, "본인 예약 또는 지도교수만 수정할 수 있습니다")
+    today = datetime.now(KST).date()
+    if body.date != bk.date and body.date < today:
+        raise HTTPException(400, "예약을 지난 날짜로 옮길 수 없습니다")
+    if (bk.end_date or bk.date) < today and user.role != "prof":
+        raise HTTPException(409, "이미 끝난 예약은 고칠 수 없습니다")
+    _validate_booking(db, body, check_resource=body.resource != bk.resource)   # 기존 자원은 목록에서 빠졌어도 유지 허용
     if (why := _clash(db, body, skip_id=bid)):
         raise HTTPException(400, why)
     for k, v in body.model_dump().items():
         setattr(bk, k, v)
+    if bk.by_id != user.id:
+        record(db, user, "남의 예약 수정", bk.resource, f"{bk.date} {bk.start}~{bk.end} · 예약자 {bk.by_id}")
     db.commit(); db.refresh(bk)
     return bk
 
@@ -258,8 +303,11 @@ def delete_booking(bid: str, user: CurrentUser = Depends(get_current_user), db: 
     if not bk:
         return
     if not _can_edit_booking(user, bk):
-        raise HTTPException(403, "본인 예약 또는 관리자만 삭제할 수 있습니다")
-    db.delete(bk); db.commit()
+        raise HTTPException(403, "본인 예약 또는 지도교수만 삭제할 수 있습니다")
+    if bk.by_id != user.id:
+        record(db, user, "남의 예약 삭제", bk.resource, f"{bk.date} {bk.start}~{bk.end} · 예약자 {bk.by_id}")
+    bk.deleted_at = datetime.now(timezone.utc)     # 다른 데이터처럼 소프트삭제(이력 보존)
+    db.commit()
 
 
 # ── 자료실: 파일 ──

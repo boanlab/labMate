@@ -176,7 +176,9 @@ export default function Attendance() {
                 <td>{r.date}</td>
                 <td className="muted small">{r.requested_status} · {r.check_in || "—"}~{r.check_out || "—"}</td>
                 <td>{r.reason}</td>
-                <td><span className={"badge " + (REQB[r.status] || "s-mute")}>{r.status}</span>{r.decide_note && <span className="muted small"> · {r.decide_note}</span>}</td>
+                <td><span className={"badge " + (REQB[r.status] || "s-mute")}>{r.status}</span>{r.decide_note && <span className="muted small"> · {r.decide_note}</span>}
+                  {r.status === "대기" && <button className="btn ghost sm" data-testid={`att-req-withdraw-${r.id}`} style={{ marginLeft: 6 }}
+                    onClick={async () => { try { await api.delete(`/attendance/attendance/correct-requests/${r.id}`); load(); } catch (e) { setErr(apiError(e)); } }}>철회</button>}</td>
               </tr>
             ))}
             {!myReqs.length && <tr><td colSpan={4} className="muted">정정 요청 없음</td></tr>}

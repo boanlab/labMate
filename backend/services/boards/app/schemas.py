@@ -107,8 +107,20 @@ class ApprovalIn(BaseModel):
     deduct_account: str = ""
     content: str = ""
     source_ref: str = ""                                           # 외부 연결(예: leave:<id>)
+    files: list[dict] = Field(default_factory=list)                # 첨부 [{name,url}]
     draft: bool = False                                     # 임시저장 여부
     approver_ids: list[str] = Field(default_factory=list)   # 결재선
+
+
+class ResyncIn(BaseModel):
+    """재동기화 — 예전 문서의 결재자 역할표 {uid: {role, delegated}} (관리자 화면이 구성원 목록으로 채운다)."""
+    roles: dict[str, dict] = Field(default_factory=dict)
+
+
+class ReassignIn(BaseModel):
+    """결재자 변경(대결)."""
+    uid: str
+    comment: str = ""
 
 
 class ApprovalOut(BaseModel):
@@ -124,6 +136,7 @@ class ApprovalOut(BaseModel):
     content: str
     steps: list[dict]
     status: str
+    files: list[dict] = Field(default_factory=list)
     created_at: datetime | None = None
     model_config = {"from_attributes": True}
 

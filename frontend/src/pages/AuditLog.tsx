@@ -26,14 +26,22 @@ export default function AuditLog() {
     setBusy(true);
     try {
       const all: any[] = [];
+      // 기간은 서버에서 거른다 — 최근 몇 건만 받아 화면에서 거르면 옛 기간이 비어 보인다.
+      const qs = `${auditFrom ? `&date_from=${auditFrom}` : ""}${auditTo ? `&date_to=${auditTo}` : ""}`;
       for (const s of SERVICES) {
-        try { const r = await api.get(`/${s}/admin/audit?skip=0&limit=200`); all.push(...(r.data.items || [])); } catch { /* */ }
+        try {
+          for (let skip = 0; skip < 5000; skip += 500) {          // 서비스당 최대 5,000건
+            const r = await api.get(`/${s}/admin/audit?skip=${skip}&limit=500${qs}`);
+            all.push(...(r.data.items || []));
+            if (skip + 500 >= (r.data.total || 0)) break;
+          }
+        } catch { /* */ }
       }
       all.sort((a, b) => (b.at || "").localeCompare(a.at || ""));
       setAudit(all); setAuditPage(page);
     } finally { setBusy(false); }
   }
-  useEffect(() => { if (isAdmin) loadAudit(0); /* eslint-disable-next-line */ }, []);
+  useEffect(() => { if (isAdmin) loadAudit(0); /* eslint-disable-next-line */ }, [auditFrom, auditTo]);
 
   const fAudit = audit.filter((a) =>
     (!auditSvc || a.service === auditSvc) &&

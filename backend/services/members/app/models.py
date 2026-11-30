@@ -6,7 +6,7 @@ from datetime import datetime
 
 from datetime import date as date_t
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, String, Text, func
+from sqlalchemy import JSON, Boolean, Date, DateTime, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from labmate_common.db import Base
@@ -59,6 +59,9 @@ class User(OrgScoped, SoftDelete, Base):
     delegated_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     infra_manager: Mapped[bool] = mapped_column(Boolean, default=False)   # 인프라(자산·장비) 관리 위임
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # 토큰 버전 — refresh·다운로드 토큰에 실리고, 비밀번호 변경·초기화·비활성화 때 1 올려 그 전 토큰을 무효화.
+    # (발급 시각 비교는 JWT iat 가 초 단위라 같은 초에 발급된 옛 토큰을 못 가른다)
+    token_version: Mapped[int] = mapped_column(Integer, default=0)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
