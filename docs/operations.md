@@ -90,7 +90,7 @@ attendance·funds 는 consumer group(`attendance`·`funds`)으로 읽어 휴가�
 - Redis 가 잠시 죽어도 이벤트는 outbox 에 남았다가 살아나면 나갑니다.
 - 소비 측이 죽어 있어도 Stream 에 남았다가 기동하면 처리합니다(처리 후에만 ACK).
 - 반영까지 보통 1~2초 걸립니다.
-- 최종 승인은 지도교수·행정·위임만 할 수 있습니다(휴가·집행 연결 문서). 소비 측도 다시 확인합니다.
+- 최종 승인은 휴가는 지도교수·행정·위임, 연구비 집행은 지도교수·행정·관리자·위임만 할 수 있습니다. 소비 측도 다시 확인합니다.
 
 예전 버전(화면이 직접 넘기던 방식)에서 어긋난 상태는 **환경설정 › 데이터 백업·복구 › 전자결재 연동 재동기화**로
 한 번 맞추세요. 휴가·집행마다 가장 최근 결재 문서의 상태를 다시 보내며, 여러 번 눌러도 결과가 같습니다.
@@ -99,6 +99,21 @@ attendance·funds 는 consumer group(`attendance`·`funds`)으로 읽어 휴가�
 
 결재자가 부재하거나 결재 권한이 없는 사람이 결재선에 있어 문서가 멈췄으면, 문서를 열어 **결재자 변경**으로
 다른 사람에게 넘기세요(기안자·현재 결재자·지도교수).
+
+### 처리하지 못한 이벤트(dead-letter)
+
+소비 측이 같은 이벤트를 400번 넘게(약 20분) 처리하지 못하면 `<스트림>:dead:<그룹>` 으로 옮기고 다음 이벤트로 넘어갑니다.
+로그에 `dead-letter` 가 보이면 원인(DB 장애·데이터 오류)을 고친 뒤 다시 넣으세요.
+
+| 스트림 | 그룹(서비스) |
+|---|---|
+| `labmate:approvals` | `attendance`, `funds` |
+| `labmate:projects` | `funds-periods` |
+| `labmate:users` | `projects-push`, `boards-push`, `attendance-push` |
+
+```bash
+docker compose exec funds-service python -c "from labmate_common.events import redrive; print(redrive('labmate:approvals','funds'))"
+```
 
 ## 연차별 예산
 
