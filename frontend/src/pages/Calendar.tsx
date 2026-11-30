@@ -142,6 +142,18 @@ export default function Calendar() {
           });
         });
       } catch { /* optional */ }
+      // 과제 마일스톤 — 참여 과제(교수·행정·위임은 전체)의 미완료 마일스톤 마감
+      try {
+        const ms = (await api.get<any[]>("/projects/milestones")).data || [];
+        ms.forEach((m) => {
+          if (!m.due || m.done) return;
+          out.push({
+            id: `ms-${m.id}`, title: `◆ ${m.name}`, date: m.due, type: "마감", src: "milestone",
+            by_id: "", detail: `마일스톤 · ${m.project_code}`,
+            link: `${m.project_kind === "grant" ? "/grants" : "/projects"}?open=${m.project_id}`,
+          });
+        });
+      } catch { /* optional */ }
       try {
         const mts = (await api.get<any[]>("/boards/meetings")).data || [];
         mts.forEach((m) => (m.actions || []).forEach((a: any) => {

@@ -85,9 +85,17 @@ class MilestoneIn(BaseModel):
     done: bool = False
 
 
+class MilestonePatch(BaseModel):
+    name: str | None = None
+    due: date | None = None
+    done: bool | None = None
+
+
 class MilestoneOut(MilestoneIn):
     id: str
     project_id: str
+    project_kind: str = ""        # /milestones 에서만 채움 — 화면 링크용
+    project_code: str = ""
     model_config = {"from_attributes": True}
 
 

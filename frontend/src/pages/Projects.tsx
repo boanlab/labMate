@@ -13,6 +13,7 @@ import { useConfig, names } from "../api/config";
 import { FIXED_KINDS, seriesOf } from "../lib/pubClass";
 import HtmlEditor from "../ui/HtmlEditorLazy";
 import { useColumnResize, useTableSort } from "../ui/tableTools";
+import { Milestones } from "../components/Milestones";
 
 interface TFile { name: string; url: string; }
 
@@ -425,6 +426,11 @@ export default function Projects({ kind = "grant" }: { kind?: "grant" | "activit
               {goalBars(open).length ? <HBars bars={goalBars(open)} /> : <div className="muted">성과목표 미설정</div>}
             </Card>
           )}
+        </div>
+
+        {/* 마일스톤 — 세부 업무보다 굵은 일정 마디. 편집 범위는 세부 업무 추가와 같다(서버 _can_add_task) */}
+        <div style={{ marginBottom: 14 }}>
+          <Milestones projectId={open.id} start={open.start} end={open.end} canEdit={canTasks} />
         </div>
 
         <Card title="세부 업무" extra={

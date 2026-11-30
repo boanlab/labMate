@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from labmate_common.deps import CurrentUser
 from labmate_common.notifications import Derived
 
-from .models import Project, Task
+from .models import Milestone, Project, Task
 
 KST = timezone(timedelta(hours=9))
 # 과제 종료 알림을 받을 사람. 관리자는 /grants 화면에 들어갈 수 없어(App.tsx 의 라우트 권한)
@@ -20,6 +20,7 @@ KST = timezone(timedelta(hours=9))
 MANAGER = ("prof", "staff")
 NOTICE_DAYS = 60            # 이 일수 안으로 들어온 과제만 알린다
 TASK_DUE_DAYS = 7           # 마감이 이 일수 안으로 들어온 내 업무를 알린다
+MS_DUE_DAYS = 14            # 마일스톤은 조금 더 일찍
 
 
 def _parse(v) -> date | None:
@@ -49,6 +50,19 @@ def derive(user: CurrentUser, db: Session) -> list[Derived]:
         title = f"업무 마감 D-{left}" if left >= 0 else f"업무 마감 {-left}일 지남"
         out.append(Derived(id=f"td-{t.id}", kind="task", title=title,
                            body=t.title, link=f"{'/grants' if live[t.project_id] == 'grant' else '/projects'}?open={t.project_id}", ref_id=t.id))
+
+    # 내가 책임자·실무담당·참여자인 과제의 마일스톤 마감 — 과제 일정의 큰 마디라 업무보다 조금 일찍(14일) 알린다
+    for p in db.scalars(select(Project)):
+        if user.id not in (p.lead_id, p.pm_id) and user.id not in (p.members or []):
+            continue
+        for m in db.scalars(select(Milestone).where(Milestone.project_id == p.id, Milestone.done.is_(False),
+                                                    Milestone.due.isnot(None))):
+            left = (m.due - today).days
+            if left > MS_DUE_DAYS:
+                continue
+            title = f"마일스톤 D-{left}" if left >= 0 else f"마일스톤 {-left}일 지남"
+            out.append(Derived(id=f"ms-{m.id}", kind="project", title=title, body=f"{p.code} · {m.name}",
+                               link=f"{'/grants' if p.kind == 'grant' else '/projects'}?open={p.id}", ref_id=m.id))
 
     if user.role not in MANAGER and not user.delegated_admin:
         return out
