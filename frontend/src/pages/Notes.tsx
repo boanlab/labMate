@@ -80,8 +80,12 @@ export default function Notes() {
   // 서버 _note_can_edit 와 같은 기준(목록엔 볼 수 있는 노트만 옴). 확인(잠금)된 노트는 풀기 전까지 읽기 전용.
   const canEdit = (p: Note | null) => !!p && !!me && !p.locked_at && (p.owner_id === me.id || ["prof", "admin"].includes(me.role));
   const isOwner = (p: Note | null) => !!p && !!me && p.owner_id === me.id;   // 공유 대상·위치는 작성자만
-  const canLock = (p: Note | null) => !!p && !!me && !p.locked_at && (p.owner_id === me.id || me.role === "prof");
-  const canUnlock = (p: Note | null) => !!p && !!me && !!p.locked_at && (["prof", "admin"].includes(me.role) || p.locked_by === me.id);
+  // 작성자 '제출' → 지도교수 '확인'. 제출만 된 노트는 작성자가 풀 수 있고, 확인된 노트는 교수·관리자만 푼다
+  const submitted = (p: Note | null) => !!p?.locked_at && p.locked_by === p.owner_id;
+  const canLock = (p: Note | null) => !!p && !!me && (
+    (!p.locked_at && (p.owner_id === me.id || me.role === "prof")) ||
+    (submitted(p) && me.role === "prof" && p.owner_id !== me.id));
+  const canUnlock = (p: Note | null) => !!p && !!me && !!p.locked_at && (["prof", "admin"].includes(me.role) || (submitted(p) && p.owner_id === me.id));
   async function setLock(p: Note, lock: boolean) {
     if (lock && !await confirmDialog(`'${p.title}'을(를) 확인(잠금)할까요?\n잠기면 풀기 전까지 내용을 고치거나 지울 수 없습니다.`, { title: "연구노트 확인" })) return;
     try { const r = await api.post<Note>(`/projects/notes/${p.id}/lock?lock=${lock}`); setPages((ps) => ps.map((x) => x.id === p.id ? r.data : x)); }
@@ -110,7 +114,7 @@ export default function Notes() {
   async function patch(id: string, fields: Partial<Note>) {
     upLocal(id, fields);
     try { await api.patch(`/projects/notes/${id}`, fields); setSaved(new Date().toLocaleTimeString("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit" })); }
-    catch (e) { setErr(apiError(e)); }
+    catch (e) { setErr(apiError(e)); load(); }   // 거절되면(잠긴 노트 이동 등) 화면에 먼저 바꾼 것을 되돌린다
   }
   // 본문(HTML) 디바운스 자동저장
   const saveTimer = useRef<any>(null);
@@ -274,7 +278,7 @@ export default function Notes() {
                       })()}
                     </select>
                     <label>공유</label>
-                    <SharePicker value={cur.share_uids || []} all={users} excludeIds={[me?.id, cur.owner_id].filter(Boolean) as string[]} disabled={!editable || !isOwner(cur)}
+                    <SharePicker value={cur.share_uids || []} all={users} excludeIds={[me?.id, cur.owner_id].filter(Boolean) as string[]} disabled={!isOwner(cur)}
                       onChange={(uids) => patch(cur.id, { share_uids: uids })} />
                     <span className="note-tags">
                       {cur.tags.map((t, i) => <span key={i} className="badge s-info">#{t}{editable && <button onClick={() => patch(cur.id, { tags: cur.tags.filter((_, j) => j !== i) })} style={{ marginLeft: 3, border: "none", background: "none", cursor: "pointer", color: "inherit" }}>✕</button>}</span>)}
@@ -282,10 +286,10 @@ export default function Notes() {
                     </span>
                     <AuthorMeta by={cur.owner_id} updatedBy={cur.updated_by} createdAt={cur.created_at} updatedAt={cur.updated_at} nameOf={dirName} />
                     {cur.locked_at
-                      ? <span className="badge s-ok" data-testid="note-locked" title={`${dirName(cur.locked_by || "")} · ${(cur.locked_at || "").slice(0, 10)}`}>확인됨 · {dirName(cur.locked_by || "")} {(cur.locked_at || "").slice(0, 10)}</span>
+                      ? <span className={"badge " + (submitted(cur) ? "s-wait" : "s-ok")} data-testid="note-locked" title={`${dirName(cur.locked_by || "")} · ${(cur.locked_at || "").slice(0, 10)}`}>{submitted(cur) ? "제출됨" : "확인됨"} · {dirName(cur.locked_by || "")} {(cur.locked_at || "").slice(0, 10)}</span>
                       : null}
-                    {canLock(cur) && <button className="btn ghost sm" data-testid="note-lock" onClick={() => setLock(cur, true)}>{cur.owner_id === me?.id ? "제출(잠금)" : "확인(잠금)"}</button>}
-                    {canUnlock(cur) && <button className="btn ghost sm" data-testid="note-unlock" onClick={() => setLock(cur, false)}>잠금 해제</button>}
+                    {canLock(cur) && <button className="btn ghost sm" data-testid="note-lock" onClick={() => setLock(cur, true)}>{cur.owner_id === me?.id ? "제출(잠금)" : "확인"}</button>}
+                    {canUnlock(cur) && <button className="btn ghost sm" data-testid="note-unlock" onClick={() => setLock(cur, false)}>{submitted(cur) && cur.owner_id === me?.id ? "제출 취소" : "잠금 해제"}</button>}
                     {saved && <span className="muted small" style={{ marginLeft: "auto" }}>저장됨 {saved}</span>}
                   </div>
                   {editable && (

@@ -15,7 +15,8 @@ for (const route of ["/notices", "/members", "/board"]) {
   await uiLogin(page, PERSONAS.find((p) => p.key === "prof").email);
   await ctx.route("**/api/**", async (r) => {
     if (r.request().method() === "GET") await new Promise((res) => setTimeout(res, 1200));
-    await r.continue();
+    // 지연 중에 페이지가 이동·종료되면 요청이 이미 정리돼 continue 가 던진다 — 검증 실패가 아니므로 무시
+    await r.continue().catch(() => {});
   });
   await page.goto(BASE + route, { waitUntil: "domcontentloaded" });
   await page.waitForSelector(".appshell", { timeout: 20000 });

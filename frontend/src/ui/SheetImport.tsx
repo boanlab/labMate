@@ -9,12 +9,14 @@ export const CLEAR_MARK = "(삭제)";
 /** 기존 행 갱신용 병합 — 시트에 없는 정보를 지우지 않는다.
  *  · 빈 배열(예: 첨부 files:[])은 보내지 않는다 — 재업로드로 첨부가 사라지던 문제
  *  · 객체(meta·spec)는 기존 값 위에 시트의 '채워진' 칸만 덮는다 — 통합인건비 그룹(payroll_pool) 등 보존
+ *  · 빈 칸은 기존 값을 그대로 둔다(객체 안·밖 모두) — 이름·직급만 채워 올려도 연락처 등이 지워지지 않게
  *  · 칸에 (삭제) 를 넣으면 그 항목을 비운다(객체 안·밖 모두) */
 function mergeForUpdate(ex: any, rec: any): any {
   const out: any = { ...rec };
   for (const [k, v] of Object.entries(rec)) {
     const old = ex?.[k];
     if (v === CLEAR_MARK) out[k] = typeof old === "string" && !/^\d{4}-\d{2}-\d{2}/.test(old) ? "" : null;   // 날짜 등은 null
+    else if ((v === "" || v == null) && old !== undefined && old !== null && old !== "") delete out[k];   // 빈 칸은 그대로 둔다
     else if (Array.isArray(v) && v.length === 0 && Array.isArray(old) && old.length) delete out[k];
     else if (v && typeof v === "object" && !Array.isArray(v) && old && typeof old === "object" && !Array.isArray(old)) {
       const merged: Record<string, any> = { ...old };
@@ -180,7 +182,9 @@ export function SheetImport({ entity, onDone, onResult, testid = "sheet" }: { en
             if (ex && entity.patchBase) { await api.patch(`${entity.patchBase}${ex.id}`, mergeForUpdate(ex, rec)); updated++; }   // 매칭키 포함 전송(ProjectIn.code 등 필수 필드 보존)
             else {
               const prep = entity.prepareCreate ? entity.prepareCreate(rec) : { rec };
-              const cr = await api.post(entity.create, { ...prep.rec, ...(d.createDefaults || entity.createDefaults || {}) }); added++;
+              // 새로 만들 때 (삭제) 표시는 그냥 빈 값 — 지울 기존 값이 없다
+              const fresh = Object.fromEntries(Object.entries(prep.rec).map(([k, v]) => [k, v === CLEAR_MARK ? "" : v]));
+              const cr = await api.post(entity.create, { ...fresh, ...(d.createDefaults || entity.createDefaults || {}) }); added++;
               if (prep.note) notes.push(prep.note);
               if (keyOf && cr?.data?.id) byKey[recKey] = cr.data;   // 같은 파일 내 중복 방지
             }

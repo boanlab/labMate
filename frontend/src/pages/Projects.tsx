@@ -14,6 +14,7 @@ import { FIXED_KINDS, seriesOf } from "../lib/pubClass";
 import HtmlEditor from "../ui/HtmlEditorLazy";
 import { useColumnResize, useTableSort } from "../ui/tableTools";
 import { Milestones } from "../components/Milestones";
+import { safeFileUrl, safeLink } from "../lib/safeUrl";
 
 interface TFile { name: string; url: string; }
 
@@ -473,7 +474,8 @@ export default function Projects({ kind = "grant" }: { kind?: "grant" | "activit
           </div>
         </Card>
 
-        {canEdit && (
+        {/* 연구과제 삭제는 만들 수 있는 사람(교수·위임)만 — 서버와 같은 기준 */}
+        {canEdit && (!isGrant || canManageProject) && (
           <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 4 }}>
             <button data-testid="proj-detail-del" onClick={delDetail}
               style={{ background: "none", border: "none", color: "var(--bad-text)", fontSize: 11.5, padding: "2px 4px", textDecoration: "underline", opacity: 0.8 }}>{LABEL} 삭제</button>
@@ -506,7 +508,7 @@ export default function Projects({ kind = "grant" }: { kind?: "grant" | "activit
                 {taskOpen.link && (
                   <div style={{ marginTop: 14 }}>
                     <div className="muted small" style={{ marginBottom: 4 }}>링크</div>
-                    <a className="lnk small" href={taskOpen.link} target="_blank" rel="noreferrer">🔗 {taskOpen.link}</a>
+                    <a className="lnk small" href={safeLink(taskOpen.link)} target="_blank" rel="noreferrer">🔗 {taskOpen.link}</a>
                   </div>
                 )}
 
@@ -521,7 +523,7 @@ export default function Projects({ kind = "grant" }: { kind?: "grant" | "activit
                   <div style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--line2)" }}>
                     <div className="muted small" style={{ marginBottom: 6 }}>첨부파일 ({taskOpen.files.length})</div>
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                      {taskOpen.files.map((f, i) => <a key={i} className="badge s-info" href={f.url} target="_blank" rel="noreferrer" style={{ textDecoration: "none", padding: "5px 10px" }}>📎 {f.name}</a>)}
+                      {taskOpen.files.map((f, i) => <a key={i} className="badge s-info" href={safeFileUrl(f.url)} target="_blank" rel="noreferrer" style={{ textDecoration: "none", padding: "5px 10px" }}>📎 {f.name}</a>)}
                     </div>
                   </div>
                 )}
