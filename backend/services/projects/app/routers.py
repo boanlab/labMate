@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from labmate_common.config import settings
 from labmate_common.audit import record
+from labmate_common.events import PROJECT_STREAM, emit
 from labmate_common.uploads import save_uploads
 from labmate_common.db import get_db
 from labmate_common.deps import CurrentUser, get_current_user
@@ -112,6 +113,7 @@ def create_project(body: schemas.ProjectIn, user: CurrentUser = Depends(get_curr
     notify(db, recipients=_project_members(p), kind="project", title=f"{_label} 배정",
            body=f"{user.name}님이 '{p.name}' {_label}에 회원님을 참여자로 지정했습니다",
            link="/grants" if p.kind == "grant" else "/projects", actor=user, ref_id=p.id)
+    _emit_grant(db, p)
     db.commit()
     db.refresh(p)
     return p
@@ -128,6 +130,18 @@ def _check_assignee(p: Project, uid: str) -> None:
     """담당자는 과제 참여자여야 한다 — 아니면 담당자가 과제를 열 수 없어 업무만 떠 있게 된다."""
     if uid and uid not in _project_members(p):
         raise HTTPException(400, "담당자는 과제 참여자(책임자·실무담당·참여 연구원)여야 합니다 — 먼저 참여자로 추가하세요")
+
+
+def _emit_grant(db: Session, p: Project, deleted: bool = False) -> None:
+    """연구과제 기간을 funds 에 알린다(연차별 예산·집행 구간). 프로젝트(activity)는 예산이 없어 보내지 않는다."""
+    if p.kind != "grant":
+        return
+    m = p.meta or {}
+    emit(db, PROJECT_STREAM, {
+        "type": "grant", "org": p.org_id, "project_id": p.id, "deleted": deleted,
+        "start": p.start.isoformat() if p.start else "", "end": p.end.isoformat() if p.end else "",
+        "year_start": m.get("year_start") or "", "year_end": m.get("year_end") or "",
+    })
 
 
 def _in_project(user: CurrentUser, p: Project) -> bool:
@@ -160,6 +174,7 @@ def update_project(pid: str, body: schemas.ProjectIn, user: CurrentUser = Depend
            body=f"{user.name}님이 '{p.name}' {_label}에 회원님을 참여자로 지정했습니다", link=_link, actor=user, ref_id=p.id)
     notify(db, recipients=[u for u in before if u not in after], kind="project", title=f"{_label} 제외",
            body=f"{user.name}님이 '{p.name}' {_label}에서 회원님을 제외했습니다", link=_link, actor=user, ref_id=p.id)
+    _emit_grant(db, p)
     db.commit()
     db.refresh(p)
     return p
@@ -184,6 +199,7 @@ def delete_project(pid: str, user: CurrentUser = Depends(get_current_user), db: 
             t.deleted_at = now
         for m in db.scalars(select(Milestone).where(Milestone.project_id == p.id)):
             m.deleted_at = now
+        _emit_grant(db, p, deleted=True)
         db.commit()
 
 

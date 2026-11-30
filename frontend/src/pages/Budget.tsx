@@ -6,9 +6,11 @@ import { useAuth } from "../auth/AuthContext";
 import { PageHeader, Card, Chips, won, statusClass, Req, wonKo } from "../ui/kit";
 import { useColumnResize, useTableSort } from "../ui/tableTools";
 import { useConfig, names } from "../api/config";
+import { promptDialog } from "../ui/dialog";
 
 
-interface Budget { id: string; project_id: string; category: string; allocated: number; spent: number; }
+interface Budget { id: string; project_id: string; category: string; year_no: number; allocated: number; carry_in: number; carry_out: number; spent: number; }
+interface Period { year_no: number; start: string; end: string; current: boolean; }
 interface Project { id: string; code: string; name: string; agency: string; category: string; status: string; start: string | null; end: string | null; meta?: Record<string, any>; }
 const STD_FB = ["인건비", "학생인건비", "장비비", "재료비", "연구활동비", "연구수당", "간접비"];
 const FILTERS = ["진행 중", "예정", "완료", "전체"];
@@ -38,22 +40,37 @@ export default function BudgetPage() {
   const [allocated, setAlloc] = useState<Record<string, number>>({});
   const [reason, setReason] = useState("");
   const [filter, setFilter] = useState("진행 중");
+  // 협약 연차 — 예산은 과제·비목·연차별. 기본은 지금 연차(연차 구간을 모르면 0 = 연차 미지정)
+  const [periods, setPeriods] = useState<Period[]>([]);
+  const [yr, setYr] = useState<number | null>(null);
+  const canCarry = !!me && ["prof", "staff"].includes(me.role);
 
   async function load() {
     try {
-      let bg = (await api.get<Budget[]>("/funds/budgets")).data;
+      const bg = (await api.get<Budget[]>("/funds/budgets")).data;
       const pr = (await api.get<Project[]>("/projects/projects?kind=grant")).data.filter((p) => p.category !== "세미나");
       setProjects(pr);
-      // 표준 비목 누락 과제는 자동 생성(관리자)
-      if (isAdmin) {
-        const need = pr.filter((p) => { const cats = new Set(bg.filter((b) => b.project_id === p.id).map((b) => b.category)); return STD.some((c) => !cats.has(c)); });
-        if (need.length) { for (const p of need) await api.post(`/funds/budgets/ensure/${p.id}`); bg = (await api.get<Budget[]>("/funds/budgets")).data; }
-      }
       setBudgets(bg);
       setSel((s) => s || pr.filter((p) => grantAutoStatus(p) === "진행 중")[0]?.id || pr[0]?.id || "");
     } catch (e) { setErr(apiError(e)); }
   }
   useEffect(() => { load(); /* eslint-disable-next-line */ }, []);
+  // 과제를 고르면 연차 구간을 받고 지금 연차를 고른다
+  useEffect(() => {
+    if (!sel) { setPeriods([]); setYr(null); return; }
+    api.get<Period[]>(`/funds/budgets/periods?project_id=${sel}`).then((r) => {
+      setPeriods(r.data);
+      setYr((r.data.find((p) => p.current) || r.data[r.data.length - 1])?.year_no ?? 0);
+    }).catch(() => { setPeriods([]); setYr(0); });
+  }, [sel]);
+  // 고른 연차에 표준 비목이 없으면 0원으로 만든다(관리자)
+  useEffect(() => {
+    if (!isAdmin || !sel || yr === null) return;
+    const cats = new Set(budgets.filter((b) => b.project_id === sel && b.year_no === yr).map((b) => b.category));
+    if (STD.some((c) => !cats.has(c)))
+      api.post(`/funds/budgets/ensure/${sel}?year_no=${yr}`).then(load).catch(() => { /* */ });
+    // eslint-disable-next-line
+  }, [sel, yr, budgets.length]);
 
   const stat = (p: Project) => grantAutoStatus(p);
   const visProjects = projects.filter((p) => filter === "전체" || stat(p) === filter);
@@ -61,9 +78,27 @@ export default function BudgetPage() {
   const rowsOf = (pid: string) => budgets.filter((b) => b.project_id === pid);
   // 간접비는 편성액 전액을 집행으로 간주
   const spentOf = (b: { category: string; allocated: number; spent: number }) => (b.category === "간접비" ? b.allocated : b.spent);
+  // 위 요약은 과제 전체(모든 연차) — 이월은 연차 사이를 옮길 뿐이라 합계에서는 상쇄된다
   const totOf = (pid: string) => rowsOf(pid).reduce((a, b) => ({ allocated: a.allocated + b.allocated, spent: a.spent + spentOf(b) }), { allocated: 0, spent: 0 });
   const pctOf = (a: number, s: number) => (a ? Math.round((s / a) * 100) : 0);
-  const allocOf = (pid: string, category: string) => rowsOf(pid).find((b) => b.category === category) || { id: "", allocated: 0, spent: 0 };
+  // 아래 상세는 고른 연차만
+  const EMPTY_B = { id: "", year_no: 0, allocated: 0, carry_in: 0, carry_out: 0, spent: 0 };
+  const allocOf = (pid: string, category: string) => rowsOf(pid).find((b) => b.category === category && b.year_no === (yr ?? 0)) || { ...EMPTY_B, category };
+  const carryNet = (b: { carry_in: number; carry_out: number }) => (b.carry_in || 0) - (b.carry_out || 0);
+  const curPeriod = periods.find((p) => p.year_no === yr);
+  const hasNext = periods.some((p) => p.year_no === (yr ?? 0) + 1);
+  async function carry(c: string) {
+    const b = allocOf(sel, c);
+    const left = b.allocated + carryNet(b) - b.spent;
+    const v = await promptDialog(`${c} — ${yr}차에서 ${(yr ?? 0) + 1}차로 이월할 금액(원)\n지금 잔액 ${won(left)} · 이미 이월 ${won(b.carry_out)}\n음수를 넣으면 그만큼 이월을 취소합니다.`, left > 0 ? String(left) : "", { title: "다음 연차로 이월" });
+    if (v === null) return;
+    const amount = Number(v.replace(/[^0-9-]/g, ""));
+    if (!amount) return setErr("이월 금액을 입력하세요");
+    const why = await promptDialog("이월 사유(필수)", "", { title: "다음 연차로 이월" });
+    if (!why?.trim()) return setErr("이월 사유를 입력하세요");
+    try { await api.post("/funds/budgets/carryover", { project_id: sel, category: c, from_year: yr, amount, reason: why }); setErr(""); load(); }
+    catch (e) { setErr(apiError(e)); }
+  }
 
   const sumRef = useColumnResize("bg-summary");
   const detRef = useColumnResize("bg-detail");
@@ -140,10 +175,19 @@ export default function BudgetPage() {
             ? <span style={{ display: "flex", gap: 6 }}><button className="btn primary sm" data-testid="bg-save" onClick={saveEdit}>저장</button><button className="btn ghost sm" onClick={() => setEditing(false)}>취소</button></span>
             : <button className="btn primary sm" data-testid="bg-edit" onClick={startEdit}>예산 편성</button>)
         }>
+          {periods.length > 0 && (
+            <div className="bd" style={{ paddingBottom: 0 }}>
+              <Chips testid="bg-years" value={String(yr ?? 0)} onChange={(k) => { setYr(Number(k)); setEditing(false); }}
+                items={periods.map((p) => ({ key: String(p.year_no), label: `${p.year_no}차${p.current ? " · 지금" : ""}` }))} />
+              {curPeriod && <div className="muted small" style={{ marginTop: 6 }} data-testid="bg-year-range">{yr}차년도 {curPeriod.start} ~ {curPeriod.end}</div>}
+            </div>
+          )}
+          {!periods.length && <div className="bd muted small" style={{ paddingBottom: 0 }}>과제 기간이 없어 연차를 나누지 못했습니다 — 연구과제에 총 과제기간·해당 연도 기간을 넣으면 연차별로 나뉩니다.</div>}
           <table ref={detRef} className="tbl" data-testid="bg-detail-table">
             <thead><tr>
               <th {...detSort.th("cat")}>비목{detSort.mark("cat")}</th>
               <th {...detSort.th("alloc")} style={{ width: 180 }}>편성{detSort.mark("alloc")}</th>
+              <th {...detSort.th("carry", "hide-sm")} title="전 연차에서 받은 이월 − 다음 연차로 보낸 이월">이월{detSort.mark("carry")}</th>
               <th {...detSort.th("spent")}>집행{detSort.mark("spent")}</th>
               <th {...detSort.th("left")}>잔액{detSort.mark("left")}</th>
               <th {...detSort.th("pct")} style={{ width: 120 }}>집행률{detSort.mark("pct")}</th>
@@ -152,37 +196,49 @@ export default function BudgetPage() {
               {detSort.apply([...STD], {
                 cat: (c) => c,
                 alloc: (c) => (editing ? (allocated[c] || 0) : allocOf(sel, c).allocated),
+                carry: (c) => carryNet(allocOf(sel, c)),
                 spent: (c) => (c === "간접비" ? (editing ? (allocated[c] || 0) : allocOf(sel, c).allocated) : allocOf(sel, c).spent),
-                left: (c) => { const a = editing ? (allocated[c] || 0) : allocOf(sel, c).allocated; return a - (c === "간접비" ? a : allocOf(sel, c).spent); },
-                pct: (c) => { const a = editing ? (allocated[c] || 0) : allocOf(sel, c).allocated; return pctOf(a, c === "간접비" ? a : allocOf(sel, c).spent); },
+                left: (c) => { const b = allocOf(sel, c); const a = (editing ? (allocated[c] || 0) : b.allocated) + carryNet(b); return a - (c === "간접비" ? a : b.spent); },
+                pct: (c) => { const b = allocOf(sel, c); const a = (editing ? (allocated[c] || 0) : b.allocated) + carryNet(b); return pctOf(a, c === "간접비" ? a : b.spent); },
               }).map((c) => {
-                const b = allocOf(sel, c); const a = editing ? (allocated[c] || 0) : b.allocated; const sp = c === "간접비" ? a : b.spent; const r = pctOf(a, sp);
+                // 쓸 수 있는 돈 = 편성 + 이월(받음 − 보냄)
+                const b = allocOf(sel, c); const a0 = editing ? (allocated[c] || 0) : b.allocated; const a = a0 + carryNet(b);
+                const sp = c === "간접비" ? a : b.spent; const r = pctOf(a, sp);
                 return (
                   <tr key={c}>
                     <td><b>{c}</b>{c === "간접비" && <span className="muted small"> (집행 간주)</span>}</td>
                     <td>{editing
                       ? <><input data-testid={`bg-allocated-${c}`} inputMode="numeric" value={allocated[c] ? allocated[c].toLocaleString() : ""} onChange={(e) => setAlloc({ ...allocated, [c]: Number(e.target.value.replace(/[^0-9]/g, "")) })} placeholder="0" style={{ margin: 0, width: 150 }} />
                           {!!allocated[c] && <div className="muted small" data-testid={`bg-ko-${c}`}>{wonKo(allocated[c])}</div>}</>
-                      : won(a)}</td>
+                      : won(a0)}</td>
+                    <td className="hide-sm small" data-testid={`bg-carry-${c}`}>
+                      {b.carry_in ? <div title="전 연차에서 받음">+{won(b.carry_in)}</div> : null}
+                      {b.carry_out ? <div className="muted" title="다음 연차로 보냄">−{won(b.carry_out)}</div> : null}
+                      {!b.carry_in && !b.carry_out && <span className="muted">—</span>}
+                    </td>
                     <td>{won(sp)}</td>
-                    <td style={{ color: a - sp < 0 ? "var(--bad-text)" : "inherit" }}>{won(a - sp)}</td>
+                    <td style={{ color: a - sp < 0 ? "var(--bad-text)" : "inherit" }}>{won(a - sp)}
+                      {canCarry && !editing && hasNext && c !== "간접비" && (a - sp > 0 || b.carry_out > 0) &&
+                        <button className="btn ghost sm" data-testid={`bg-carry-btn-${c}`} style={{ marginLeft: 6 }} onClick={() => carry(c)}>이월</button>}</td>
                     <td><div className="bar" style={{ width: 70, display: "inline-block", verticalAlign: "middle" }}><i style={{ width: `${Math.min(r, 100)}%`, background: r > 90 ? "var(--bad)" : "var(--brand)" }} /></div> {r}%</td>
                   </tr>
                 );
               })}
               {(() => {
-                const ta = STD.reduce((a, c) => a + (editing ? (allocated[c] || 0) : allocOf(sel, c).allocated), 0);
+                const ta0 = STD.reduce((a, c) => a + (editing ? (allocated[c] || 0) : allocOf(sel, c).allocated), 0);   // 편성 합계
+                const tc = STD.reduce((a, c) => a + carryNet(allocOf(sel, c)), 0);                                      // 이월 합계
+                const ta = ta0 + tc;
                 const ts = STD.reduce((a, c) => a + (c === "간접비" ? (editing ? (allocated[c] || 0) : allocOf(sel, c).allocated) : allocOf(sel, c).spent), 0);
                 // 비목 편성 합계 vs 과제의 해당 연도 연구비 — 편성 화면에서 즉시 대조.
                 const yearBudget = Number(String(proj?.meta?.budget_year ?? "").replace(/[^0-9]/g, "")) || 0;
-                const gap = yearBudget ? ta - yearBudget : 0;
+                const gap = yearBudget ? ta0 - yearBudget : 0;   // 해당 연도 연구비와는 편성 합계(이월 제외)로 대조
                 return (<>
-                  <tr style={{ fontWeight: 700, background: "var(--soft)" }}><td>합계</td><td>{won(ta)}{!!ta && <div className="muted small" style={{ fontWeight: 400 }}>{wonKo(ta)}</div>}</td><td>{won(ts)}</td><td>{won(ta - ts)}</td><td>{pctOf(ta, ts)}%</td></tr>
+                  <tr style={{ fontWeight: 700, background: "var(--soft)" }}><td>합계</td><td>{won(ta0)}{!!ta0 && <div className="muted small" style={{ fontWeight: 400 }}>{wonKo(ta0)}</div>}</td><td className="hide-sm">{tc ? (tc > 0 ? "+" : "−") + won(Math.abs(tc)) : "—"}</td><td>{won(ts)}</td><td>{won(ta - ts)}</td><td>{pctOf(ta, ts)}%</td></tr>
                   {!!yearBudget && (
                     <tr data-testid="bg-year-check">
-                      <td className="muted small">해당 연도 연구비</td>
+                      <td className="muted small">{curPeriod?.current ? "해당 연도 연구비" : "해당 연도 연구비(지금 연차 기준)"}</td>
                       <td className="muted small">{won(yearBudget)}</td>
-                      <td colSpan={3} className="small">
+                      <td colSpan={4} className="small">
                         {gap === 0
                           ? <span className="badge s-ok">편성 합계와 일치</span>
                           : <span className={"badge " + (gap > 0 ? "s-bad" : "s-wait")}>
@@ -198,7 +254,7 @@ export default function BudgetPage() {
           {editing && (
             <div className="bd" style={{ display: "flex", gap: 8, alignItems: "center" }}>
               <label style={{ margin: 0 }}>변경 사유<Req/></label>
-              <input data-testid="bg-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="예: 1차년도 예산 편성" style={{ margin: 0, flex: 1 }} />
+              <input data-testid="bg-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder={`예: ${yr || 1}차년도 예산 편성`} style={{ margin: 0, flex: 1 }} />
             </div>
           )}
         </Card>

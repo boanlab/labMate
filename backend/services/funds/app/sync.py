@@ -75,9 +75,9 @@ def on_approval(db: Session, ev: dict) -> None:
         log.warning("집행 %s: 최종 결재자 권한 없음(%s) — 승인 반영 안 함", ref, decider)
         return
     if e.status == "승인":                          # 승인 해제(승인취소·반려 등) → 집행액 복원
-        _apply_budget_spend(db, e.project_id, e.category, -e.amount)
+        _apply_budget_spend(db, e.project_id, e.category, -e.amount, e.year_no)
     if target == "승인":                            # 새 승인 → 집행액 증가
-        _apply_budget_spend(db, e.project_id, e.category, e.amount)
+        _apply_budget_spend(db, e.project_id, e.category, e.amount, e.year_no)
     before, e.status = e.status, target
     actor = CurrentUser(id=(decider or {}).get("id") or e.by_id, role=(decider or {}).get("role", ""),
                         name=(decider or {}).get("name") or "전자결재", org=ev.get("org") or "lab1")

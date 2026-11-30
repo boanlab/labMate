@@ -92,7 +92,7 @@ export default function Payroll() {
     try {
       setUsers((await api.get<User[]>("/members/users")).data);
       setProjects((await api.get<Project[]>("/projects/projects?kind=grant")).data.filter((p) => p.category !== "세미나"));
-      if (isAdmin) setBudgets((await api.get<Budget[]>("/funds/budgets")).data);   // 예산은 관리자만
+      if (isAdmin) setBudgets((await api.get<Budget[]>("/funds/budgets?current=true")).data);   // 예산은 관리자만
     } catch (e) { setErr(apiError(e)); }
   }
   async function loadPlan() {

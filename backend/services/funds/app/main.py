@@ -18,7 +18,7 @@ from labmate_common.audit import make_audit_router
 from labmate_common.tenancy import OrgMiddleware
 from labmate_common.dataadmin import make_data_admin_router
 from .routers import router
-from labmate_common.events import APPROVAL_STREAM, run_consumer, start_background
+from labmate_common.events import APPROVAL_STREAM, PROJECT_STREAM, run_consumer, start_background
 
 
 @asynccontextmanager
@@ -40,9 +40,17 @@ async def lifespan(app: FastAPI):
     add_columns(engine, [
         ("expenses", "approval_id", "VARCHAR(32) DEFAULT ''"),   # 연결 결재 문서
         ("expenses", "approval_seq", "INTEGER DEFAULT 0"),       # 마지막 반영 이벤트 순번
+        # 연차별 예산(0 = 연차 미지정 — 과제 기간 이벤트가 오면 periods.on_project 가 자리 잡아 준다)
+        ("budgets", "year_no", "INTEGER DEFAULT 0"),
+        ("budgets", "carry_in", "INTEGER DEFAULT 0"),
+        ("budgets", "carry_out", "INTEGER DEFAULT 0"),
+        ("budget_logs", "year_no", "INTEGER DEFAULT 0"),
+        ("expenses", "year_no", "INTEGER DEFAULT 0"),
     ])
     from .sync import on_approval
-    tasks = start_background(run_consumer(APPROVAL_STREAM, "funds", on_approval))   # 전자결재 → 연구비 집행
+    from .periods import on_project
+    tasks = start_background(run_consumer(APPROVAL_STREAM, "funds", on_approval),   # 전자결재 → 연구비 집행
+                             run_consumer(PROJECT_STREAM, "funds-periods", on_project))   # 과제 기간 → 연차 구간
     yield
     for t in tasks:
         t.cancel()

@@ -16,12 +16,26 @@ def _uuid() -> str:
 
 
 class Budget(OrgScoped, SoftDelete, Base):
+    """과제 · 비목 · 연차별 예산. 잔액 = 편성 + 이월받음 − 이월보냄 − 집행."""
     __tablename__ = "budgets"
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
     project_id: Mapped[str] = mapped_column(String(32), index=True)
     category: Mapped[str] = mapped_column(String(40))           # 비목
+    year_no: Mapped[int] = mapped_column(Integer, default=0, index=True)   # 협약 연차(1,2,…) · 0 = 연차 미지정(예전 데이터)
     allocated: Mapped[int] = mapped_column(Integer, default=0)  # 편성액
+    carry_in: Mapped[int] = mapped_column(Integer, default=0)   # 전 연차에서 이월받은 금액
+    carry_out: Mapped[int] = mapped_column(Integer, default=0)  # 다음 연차로 이월한 금액
     spent: Mapped[int] = mapped_column(Integer, default=0)  # 집행액
+
+
+class GrantPeriod(OrgScoped, Base):
+    """연구과제 연차 구간 — projects 이벤트로 채운다(periods.py)."""
+    __tablename__ = "grant_periods"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    project_id: Mapped[str] = mapped_column(String(32), index=True)
+    year_no: Mapped[int] = mapped_column(Integer)
+    start: Mapped[date] = mapped_column(Date)
+    end: Mapped[date] = mapped_column(Date)
 
 
 class Expense(OrgScoped, SoftDelete, Base):
@@ -39,6 +53,7 @@ class Expense(OrgScoped, SoftDelete, Base):
     status: Mapped[str] = mapped_column(String(20), default="작성중")  # 작성중/상신/승인/지급/반려
     body: Mapped[str] = mapped_column(Text, default="")
     files: Mapped[list] = mapped_column(JSON, default=list)   # 증빙 첨부 [{name,url}]
+    year_no: Mapped[int] = mapped_column(Integer, default=0)   # 집행일이 속한 연차(예산 차감 대상)
     # 연결된 전자결재 문서와 마지막으로 반영한 이벤트 순번(app/sync.py) — 늦게 온 옛 이벤트를 버린다
     approval_id: Mapped[str] = mapped_column(String(32), default="")
     approval_seq: Mapped[int] = mapped_column(Integer, default=0)
@@ -52,6 +67,7 @@ class BudgetLog(OrgScoped, SoftDelete, Base):
     budget_id: Mapped[str] = mapped_column(String(32), index=True)
     project_id: Mapped[str] = mapped_column(String(32))
     category: Mapped[str] = mapped_column(String(40))
+    year_no: Mapped[int] = mapped_column(Integer, default=0)
     before: Mapped[int] = mapped_column(Integer, default=0)
     after: Mapped[int] = mapped_column(Integer, default=0)
     reason: Mapped[str] = mapped_column(String(200), default="")

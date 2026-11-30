@@ -104,9 +104,10 @@ export const SHEETS: Record<string, SheetEntity> = {
   },
   budget: {
     label: "예산 편성", create: "/funds/budgets/set", required: ["code", "category", "allocated"],
-    cols: [["code", "관리코드"], ["category", "비목"], ["allocated", "편성액"]],
-    example: ["2025-0001", "학생인건비", "30000000"],
-    intFields: ["allocated"],
+    // 연차를 비우면 지금 연차로 들어간다(서버가 정함)
+    cols: [["code", "관리코드"], ["year_no", "연차"], ["category", "비목"], ["allocated", "편성액"]],
+    example: ["2025-0001", "1", "학생인건비", "30000000"],
+    intFields: ["allocated", "year_no"],
     exportList: "/funds/budgets",
     exportResolve: async (rows) => {   // project_id → 관리코드
       const grants = (await api.get<any[]>("/projects/projects?kind=grant")).data;
@@ -116,7 +117,7 @@ export const SHEETS: Record<string, SheetEntity> = {
     resolver: async () => {
       const grants = (await api.get<any[]>("/projects/projects?kind=grant")).data;
       const map = Object.fromEntries(grants.map((g) => [g.code, g.id]));
-      return (r: any) => { const pid = map[r.code]; if (!pid) return null; return { project_id: pid, category: r.category, allocated: r.allocated, reason: "시트 일괄 편성" }; };
+      return (r: any) => { const pid = map[r.code]; if (!pid) return null; return { project_id: pid, category: r.category, allocated: r.allocated, year_no: r.year_no || null, reason: "시트 일괄 편성" }; };
     },
   },
   payroll: {
