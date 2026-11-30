@@ -107,7 +107,7 @@ export default function Expenses() {
       if (pr.length && !form.project_id) setForm((f) => ({ ...f, project_id: pr[0].id }));
       setUsers((await api.get<any[]>("/members/users")).data);
       // 집행 등록 시 '이 비목에 얼마 남았는지'를 그 자리에서 보여주기 위해 예산도 함께 받는다
-      api.get<{ project_id: string; category: string; allocated: number; spent: number }[]>("/funds/budgets")
+      api.get<{ project_id: string; category: string; allocated: number; spent: number }[]>("/funds/budgets?current=true")
         .then((r) => setBudgets(r.data)).catch(() => {});
     } catch (e) { setErr(apiError(e)); } finally { setLoaded(true); }
   }

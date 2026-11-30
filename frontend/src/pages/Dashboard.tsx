@@ -153,7 +153,7 @@ export default function Dashboard() {
     api.get("/projects/tasks").then((r) => setAllTasks(r.data)).catch(() => {});
     api.get("/boards/notices").then((r) => setNotices(r.data)).catch(() => {});
     api.get("/projects/publications").then((r) => setPubs(r.data)).catch(() => {});
-    if (canBudget) api.get("/funds/budgets").then((r) => setBudgets(r.data)).catch(() => {});
+    if (canBudget) api.get("/funds/budgets?current=true").then((r) => setBudgets(r.data)).catch(() => {});
     api.get("/attendance/attendance/today").then((r) => setAtt(r.data)).catch(() => {});
     api.get("/boards/events").then((r) => setEvents(r.data)).catch(() => {});
     api.get("/boards/approvals/mine").then((r) => setMyAppr(r.data)).catch(() => {});

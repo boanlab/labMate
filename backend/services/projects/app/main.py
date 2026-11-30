@@ -19,7 +19,7 @@ from labmate_common.dataadmin import make_data_admin_router
 from labmate_common.notifications import Notification, make_notifications_router  # noqa: F401
 from labmate_common.push import PushSubscription, make_push_router, on_user_event  # noqa: F401
 from .routers import router
-from labmate_common.events import USER_STREAM, run_consumer, start_background
+from labmate_common.events import USER_STREAM, OutboxEvent, run_consumer, run_relay, start_background  # noqa: F401 — create_all 대상
 
 
 @asynccontextmanager
@@ -41,10 +41,25 @@ async def lifespan(app: FastAPI):
         ("publications", "sub", "index_type"),
     ])
     _migrate_goal_keys(engine)
-    tasks = start_background(run_consumer(USER_STREAM, "projects-push", on_user_event))   # 퇴실자 푸시 구독 정리
+    _snapshot_grants()
+    tasks = start_background(run_consumer(USER_STREAM, "projects-push", on_user_event),   # 퇴실자 푸시 구독 정리
+                             run_relay())                                                 # 연구과제 기간 → funds
     yield
     for t in tasks:
         t.cancel()
+
+
+def _snapshot_grants() -> None:
+    """기동 때 모든 연구과제 기간을 한 번 보낸다 — funds 가 연차 구간을 처음 갖추거나, 예전에 놓친 변경을 맞춘다.
+    소비 측은 '지금 이 기간'으로 덮어쓰므로 여러 번 와도 결과가 같다."""
+    from labmate_common.db import SessionLocal
+    from sqlalchemy import select as _select
+    from .models import Project
+    from .routers import _emit_grant
+    with SessionLocal() as db:
+        for p in db.scalars(_select(Project).where(Project.kind == "grant").execution_options(skip_org=True)):
+            _emit_grant(db, p)
+        db.commit()
 
 
 def _migrate_goal_keys(engine) -> None:

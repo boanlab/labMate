@@ -9,6 +9,7 @@ class BudgetSetIn(BaseModel):
     project_id: str
     category: str
     allocated: int = 0
+    year_no: int | None = None       # 비우면 지금 연차
     reason: str = ""
 
 
@@ -32,7 +33,10 @@ class BudgetOut(BaseModel):
     id: str
     project_id: str
     category: str
+    year_no: int = 0
     allocated: int
+    carry_in: int = 0
+    carry_out: int = 0
     spent: int
     model_config = {"from_attributes": True}
 
@@ -42,6 +46,7 @@ class BudgetLogOut(BaseModel):
     budget_id: str
     project_id: str
     category: str
+    year_no: int = 0
     before: int
     after: int
     reason: str
@@ -66,6 +71,7 @@ class ExpenseOut(ExpenseIn):
     id: str
     by_id: str
     status: str
+    year_no: int = 0                 # 집행일이 속한 연차
     approval_id: str = ""            # 연결된 전자결재 문서
     model_config = {"from_attributes": True}
 
@@ -112,3 +118,20 @@ class YearMatrixSaveIn(BaseModel):
     project_id: str
     rows: list[YearMatrixRow]
     grade_rates: dict[str, int] = Field(default_factory=dict)   # 더는 쓰지 않음(단가는 서버 설정) — 구버전 화면 호환
+
+
+class PeriodOut(BaseModel):
+    year_no: int
+    start: date
+    end: date
+    current: bool = False
+    model_config = {"from_attributes": True}
+
+
+class CarryoverIn(BaseModel):
+    """연차 이월 — from_year 의 잔액에서 amount 를 다음 연차로. 음수면 이월 취소(되돌리기)."""
+    project_id: str
+    category: str
+    from_year: int
+    amount: int
+    reason: str = ""
