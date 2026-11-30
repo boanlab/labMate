@@ -1,6 +1,7 @@
 // 시트(XLSX) 업로드 엔티티 레지스트리 — 관리자 환경설정 '시트 가져오기'에서 사용.
 import { api } from "../api/client";
 import type { SheetEntity, SheetDef } from "./SheetImport";
+import { CLEAR_MARK } from "./SheetImport";
 import { randomTempPassword } from "../lib/password";
 
 const ROLE_FROM_KO: Record<string, string> = {
@@ -205,11 +206,13 @@ export const SHEETS: Record<string, SheetEntity> = {
         const funding = (!raw || /^[-–—]+$/.test(raw)) ? "" : raw;   // '-'·빈값 = 사사 없음(모든 계열 공통)
         // project_id 는 항상 보낸다 — 다시 올릴 때 사사를 비우거나 바꾸면 옛 과제 연결이 풀리도록
         // (수정은 보낸 항목만 바꾸므로, 안 보내면 옛 연결이 남아 옛 과제 목표에 계속 잡혔다)
-        if (pubFamily(r.kind) === "기타") return { ...r, funding, project_id: "" };
-        if (!funding) return { ...r, funding: "", project_id: "" };
+        // 빈 칸 = 그대로 둠(갱신 시 기존 사사·과제 연결 유지), (삭제)·미등록 코드 = 연결 해제
+        if (raw === CLEAR_MARK || /^[-–—]+$/.test(raw)) return { ...r, funding: CLEAR_MARK, project_id: CLEAR_MARK };   // '-' = 사사 없음
+        if (pubFamily(r.kind) === "기타") return { ...r, funding, project_id: CLEAR_MARK };
+        if (!funding) { const { project_id: _p, ...rest } = r; return { ...rest, funding: "" }; }
         // 다중 사사(쉼표/세미콜론) 중 등록된 과제만 연결, 미등록 코드는 문구만 유지
         const pid = funding.split(/[,;]/).map((s) => map[s.trim()]).find(Boolean);
-        return { ...r, project_id: pid || "", funding };
+        return { ...r, project_id: pid || CLEAR_MARK, funding };
       };
     },
   },
@@ -225,7 +228,8 @@ export const SHEETS: Record<string, SheetEntity> = {
       return (r: any) => {
         const code = r.project_code; delete r.project_code;
         if (r.asset_class === "산학협력단") { const pid = map[code]; if (!pid) return null; return { ...r, project_id: pid }; }
-        r.project_id = (code && map[code]) || "";   // 항상 보내 다시 올릴 때 연결이 풀리게
+        // 빈 칸 = 그대로 둠, (삭제)·없는 코드 = 연결 해제
+        if (code) r.project_id = (code !== CLEAR_MARK && map[code]) || CLEAR_MARK;
         return r;
       };
     },

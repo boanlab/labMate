@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import date
 from pydantic import BaseModel, Field
+from labmate_common.uploads import SafeLink  # 첨부는 /uploads/… 만, 링크는 http(s)·앱 경로만
 
 
 class AssetIn(BaseModel):
@@ -104,7 +105,7 @@ class VideoIn(BaseModel):
     plat: str = "유튜브"
     cat: str = "교육"
     title: str
-    link: str = ""
+    link: SafeLink = ""
     dur: str = ""
     desc: str = ""
 

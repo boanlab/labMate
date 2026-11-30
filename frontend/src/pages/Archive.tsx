@@ -5,6 +5,7 @@ import { useAuth } from "../auth/AuthContext";
 import { PageHeader, AuthorMeta, ATTACH_ACCEPT } from "../ui/kit";
 import { confirmDialog } from "../ui/dialog";
 import HtmlEditor from "../ui/HtmlEditorLazy";
+import { safeFileUrl } from "../lib/safeUrl";
 
 interface TFile { name: string; url: string; }
 interface Doc { id: string; parent_id: string; sort: number; title: string; icon: string; content: string; tags: string[]; files: TFile[]; owner_id: string; updated_by?: string; created_at?: string; updated_at?: string; }
@@ -169,7 +170,7 @@ export default function Archive() {
                   {edit && <label className="btn ghost sm" style={{ marginLeft: 8 }}>+ 파일<input type="file" multiple accept={ATTACH_ACCEPT} data-testid="arch-file-input" style={{ display: "none" }} onChange={(e) => { if (e.target.files?.length) uploadFiles(cur, e.target.files); e.target.value = ""; }} /></label>}
                 </div>
                 <div className="arch-files-list">
-                  {(cur.files || []).map((f, i) => <span key={i} className="badge s-info arch-file"><a href={f.url} target="_blank" rel="noreferrer" style={{ color: "inherit", textDecoration: "none" }}>📎 {f.name}</a>{edit && <button onClick={() => patch(cur.id, { files: cur.files.filter((_, j) => j !== i) })} style={{ marginLeft: 4, border: "none", background: "none", cursor: "pointer", color: "inherit" }}>✕</button>}</span>)}
+                  {(cur.files || []).map((f, i) => <span key={i} className="badge s-info arch-file"><a href={safeFileUrl(f.url)} target="_blank" rel="noreferrer" style={{ color: "inherit", textDecoration: "none" }}>📎 {f.name}</a>{edit && <button onClick={() => patch(cur.id, { files: cur.files.filter((_, j) => j !== i) })} style={{ marginLeft: 4, border: "none", background: "none", cursor: "pointer", color: "inherit" }}>✕</button>}</span>)}
                   {!(cur.files?.length) && <span className="muted small">첨부 없음</span>}
                 </div>
               </div>

@@ -28,6 +28,13 @@ class Budget(OrgScoped, SoftDelete, Base):
     spent: Mapped[int] = mapped_column(Integer, default=0)  # 집행액
 
 
+class GrantSync(OrgScoped, Base):
+    """과제별 마지막으로 반영한 기간 이벤트 순번 — 재시도로 늦게 온 옛 기간이 새 기간을 덮지 않게."""
+    __tablename__ = "grant_sync"
+    project_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    seq: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class GrantPeriod(OrgScoped, Base):
     """연구과제 연차 구간 — projects 이벤트로 채운다(periods.py)."""
     __tablename__ = "grant_periods"

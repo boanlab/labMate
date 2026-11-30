@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from sqlalchemy import select
 
-from labmate_common.config import settings
+from labmate_common.config import PUBLIC_DEFAULTS, settings
 from labmate_common.db import Base, SessionLocal, engine
 from labmate_common.security import hash_password
 
@@ -22,7 +22,9 @@ def ensure_admin() -> bool:
             email=settings.admin_email, name=ADMIN_NAME, role="admin",
             position="관리자", grade="",
             password_hash=hash_password(settings.admin_password),
-            must_change_password=False, delegated_admin=False, org_id="lab1",
+            # 공개된 예시 비밀번호로 만들었으면 첫 로그인 때 바꾸게 한다
+            must_change_password=settings.admin_password in PUBLIC_DEFAULTS["admin_password"],
+            delegated_admin=False, org_id="lab1",
         ))
         db.commit()
         print(f"[seed] 관리자 계정 생성: {settings.admin_email}")
@@ -49,6 +51,11 @@ def reset_admin() -> None:
         u.must_change_password = True                     # 복구 후 바로 바꾸게 한다
         u.token_version = (u.token_version or 0) + 1
         db.commit()
+        try:                                              # 잠긴 뒤 복구하는 경우가 많다 — 계정 잠금도 푼다
+            import redis
+            redis.from_url(settings.redis_url).delete("auth:fail:id:" + u.email.lower())
+        except Exception:  # noqa: BLE001
+            pass
         print(f"[seed] 관리자 복구: {settings.admin_email} (첫 로그인 시 비밀번호 변경)")
     finally:
         db.close()

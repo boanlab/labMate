@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from datetime import date as _date          # 필드명이 date 인 스키마에서 타입을 가리지 않게
 from pydantic import BaseModel, Field
+from labmate_common.uploads import SafeFiles, SafeFilesOpt, SafeLink  # 첨부는 /uploads/… 만, 링크는 http(s)·앱 경로만
 
 
 class ProjectIn(BaseModel):
@@ -37,8 +38,8 @@ class TaskIn(BaseModel):
     due: date | None = None
     done_date: date | None = None   # 실제 마감일(완료 처리일)
     body: str = ""
-    link: str = ""
-    files: list[dict] = Field(default_factory=list)
+    link: SafeLink = ""
+    files: SafeFiles = Field(default_factory=list)
 
 
 class TaskOut(TaskIn):
@@ -112,7 +113,7 @@ class PublicationIn(BaseModel):
     pub_date: date | None = None
     abstract: str = ""
     meta: dict = Field(default_factory=dict)
-    files: list[dict] = Field(default_factory=list)
+    files: SafeFiles = Field(default_factory=list)
 
 
 class PublicationOut(PublicationIn):
@@ -167,7 +168,7 @@ class ArchiveIn(BaseModel):
     icon: str = "📄"
     content: str = ""
     tags: list[str] = Field(default_factory=list)
-    files: list[dict] = Field(default_factory=list)
+    files: SafeFiles = Field(default_factory=list)
     sort: float | None = None
 
 
@@ -177,7 +178,7 @@ class ArchivePatch(BaseModel):
     icon: str | None = None
     content: str | None = None
     tags: list[str] | None = None
-    files: list[dict] | None = None
+    files: SafeFilesOpt = None
     sort: float | None = None
 
 
@@ -189,7 +190,7 @@ class ArchiveOut(BaseModel):
     icon: str
     content: str
     tags: list[str]
-    files: list[dict]
+    files: SafeFiles
     owner_id: str
     updated_by: str = ""
     created_at: datetime | None = None

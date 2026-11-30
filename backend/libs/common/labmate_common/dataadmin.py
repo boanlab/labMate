@@ -42,6 +42,23 @@ def _coerce(table, row: dict) -> dict:
     return out
 
 
+def _resync_sequences(db: Session, tables) -> None:
+    """자동 증가 기본키의 시퀀스를 복구된 최댓값으로 맞춘다(Postgres).
+
+    복구는 id 값을 그대로 넣는데 시퀀스는 그대로라, 새 서버나 make reset 뒤 복구하면 다음 삽입이
+    이미 있는 id 를 받아 기본키 충돌이 난다(로그인마다 쓰는 감사로그·이벤트 outbox 가 500).
+    """
+    if db.get_bind().dialect.name != "postgresql":
+        return
+    from sqlalchemy import text
+    for t in tables:
+        for c in t.primary_key.columns:
+            if c.autoincrement is True or (c.autoincrement == "auto" and str(c.type).upper() in ("INTEGER", "BIGINT")):
+                db.execute(text(
+                    f"SELECT setval(pg_get_serial_sequence(:t, :c), COALESCE((SELECT MAX(\"{c.name}\") FROM \"{t.name}\"), 0) + 1, false)"
+                ), {"t": t.name, "c": c.name})
+
+
 def make_data_admin_router(service_name: str, after_import=None) -> APIRouter:
     """after_import(db): 복구 직후 같은 트랜잭션에서 돌릴 보정(예: members 는 세션 무효화)."""
     r = APIRouter(prefix="/admin/data", tags=["admin-data"])
@@ -74,6 +91,7 @@ def make_data_admin_router(service_name: str, after_import=None) -> APIRouter:
                 rows = tables.get(t.name)
                 if rows:
                     db.execute(t.insert(), [_coerce(t, row) for row in rows])
+            _resync_sequences(db, [t for t in Base.metadata.sorted_tables if t.name in tables])
             if after_import:
                 after_import(db)
             record(db, _, "데이터 복구", service_name, f"{sum(len(v) for v in tables.values())}건")

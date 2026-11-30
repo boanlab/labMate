@@ -28,8 +28,10 @@ make up        # 이미지 pull → 기동 → 게이트웨이 갱신
 make dev-up    # 소스에서 빌드해 기동(개발)
 ```
 
-**http://localhost:8080** 접속 후 `admin@example.com` / `labmate-admin-1234` 로 로그인합니다.
-관리자 계정은 첫 배포 때 `.env` 값으로 자동 생성되며, 로그인 후 비밀번호를 바꾸세요.
+**http://localhost:8080** 접속 후 관리자 계정으로 로그인합니다.
+처음 `make up`·`make dev-up` 을 하면 `.env` 가 만들어지면서 `JWT_SECRET`·`POSTGRES_PASSWORD`·`ADMIN_PASSWORD` 가
+무작위로 채워지고, 관리자 이메일·비밀번호가 화면에 한 번 출력됩니다(`.env` 의 `ADMIN_EMAIL`·`ADMIN_PASSWORD`).
+`ENV=production` 에서는 공개된 예시 값으로 기동하지 않습니다.
 
 ## 구성
 

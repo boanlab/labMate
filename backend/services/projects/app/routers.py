@@ -164,6 +164,9 @@ def update_project(pid: str, body: schemas.ProjectIn, user: CurrentUser = Depend
         raise HTTPException(404, "과제 없음")
     if not _can_edit_pj(user, p):
         raise HTTPException(403, "수정 권한이 없습니다")
+    if body.kind != p.kind and "kind" in body.model_fields_set:
+        # 프로젝트 → 연구과제로 바꾸면 '연구과제는 교수·위임만 만든다'를 우회하고, 반대는 예산 연차 구간이 남는다
+        raise HTTPException(400, "연구과제·프로젝트 구분은 바꿀 수 없습니다 — 새로 만드세요")
     before = set(_project_members(p))
     for k, v in body.model_dump(exclude_unset=True).items():       # 보낸 필드만 갱신(미입력 필드 보존)
         setattr(p, k, v)
@@ -185,6 +188,9 @@ def delete_project(pid: str, user: CurrentUser = Depends(get_current_user), db: 
     p = db.get(Project, pid)
     if p and not _can_edit_pj(user, p):
         raise HTTPException(403, "삭제 권한이 없습니다")
+    if p and p.kind == "grant" and not _can_manage_project(user):
+        # 연구과제 삭제는 만들 수 있는 사람(교수·위임)만 — 실무담당 학생이 과제·업무·예산 연차를 통째로 지우지 못하게
+        raise HTTPException(403, "연구과제 삭제는 지도교수·위임 연구원만 할 수 있습니다")
     if p:
         _label = "연구과제" if p.kind == "grant" else "프로젝트"
         notify(db, recipients=_project_members(p), kind="project", title=f"{_label} 삭제",
@@ -490,7 +496,7 @@ def update_note(nid: str, body: schemas.NotePagePatch, user: CurrentUser = Depen
     if not _note_can_edit(user, p):
         raise HTTPException(403, "수정 권한이 없습니다")
     data = body.model_dump(exclude_unset=True)
-    if p.locked_at and set(data) - {"sort"}:
+    if p.locked_at and set(data) - {"sort", "share_uids"}:   # 공유 대상은 내용이 아니라 잠겨도 바꿀 수 있다(확인받으려면 공유해야 함)
         raise HTTPException(409, "확인(잠금)된 노트입니다 — 잠금을 푼 뒤 고치세요")
     if p.owner_id != user.id and ({"share_uids", "parent_id"} & set(data)):
         # 공유받은 교수가 학생 노트를 다른 사람에게 다시 공유하거나 옮기지 못하게
@@ -556,17 +562,30 @@ def lock_note(nid: str, lock: bool = True, user: CurrentUser = Depends(get_curre
     if lock:
         if not (p.owner_id == user.id or user.role == "prof"):
             raise HTTPException(403, "작성자나 지도교수만 확인(잠금)할 수 있습니다")
+        now = datetime.now(timezone.utc)
         if not p.locked_at:
-            p.locked_by, p.locked_at = user.id, datetime.now(timezone.utc)
-            record(db, user, "연구노트 확인", p.title, f"작성자 {p.owner_id}")
-            if p.owner_id != user.id:
+            p.locked_by, p.locked_at = user.id, now
+            if user.id == p.owner_id:         # 작성자 제출 — 공유받은 사람(지도교수 등)에게 알린다
+                record(db, user, "연구노트 제출", p.title, "")
+                notify(db, recipients=[u for u in (p.share_uids or []) if u != user.id], kind="note", title="연구노트 제출",
+                       body=f"{user.name}님이 연구노트 '{p.title}'을(를) 제출했습니다 — 확인해 주세요", link="/notes", actor=user, ref_id=p.id)
+            else:
+                record(db, user, "연구노트 확인", p.title, f"작성자 {p.owner_id}")
                 notify(db, recipients=[p.owner_id], kind="note", title="연구노트 확인",
                        body=f"{user.name}님이 연구노트 '{p.title}'을(를) 확인했습니다", link="/notes", actor=user, ref_id=p.id)
+        elif user.role == "prof" and p.locked_by == p.owner_id and user.id != p.owner_id:
+            # 학생이 제출해 잠긴 노트를 지도교수가 확인 — 확인자로 바꿔 기록한다(이후 학생은 혼자 풀 수 없다)
+            p.locked_by, p.locked_at = user.id, now
+            record(db, user, "연구노트 확인", p.title, f"작성자 {p.owner_id}(제출본)")
+            notify(db, recipients=[p.owner_id], kind="note", title="연구노트 확인",
+                   body=f"{user.name}님이 제출한 연구노트 '{p.title}'을(를) 확인했습니다", link="/notes", actor=user, ref_id=p.id)
     else:
-        if not (user.role in ("prof", "admin") or p.locked_by == user.id):
-            raise HTTPException(403, "지도교수·관리자 또는 잠근 사람만 잠금을 풀 수 있습니다")
+        # 해제: 지도교수·관리자는 언제나, 작성자는 '제출'만 하고 아직 확인받지 않은 자기 노트만
+        own_submit = p.locked_by == user.id == p.owner_id
+        if not (user.role in ("prof", "admin") or own_submit):
+            raise HTTPException(403, "확인된 노트는 지도교수·관리자만 잠금을 풀 수 있습니다")
         if p.locked_at:
-            record(db, user, "연구노트 확인 해제", p.title, f"작성자 {p.owner_id}")
+            record(db, user, "연구노트 확인 해제" if not own_submit else "연구노트 제출 취소", p.title, f"작성자 {p.owner_id}")
             p.locked_by, p.locked_at = "", None
     db.commit(); db.refresh(p)
     return p

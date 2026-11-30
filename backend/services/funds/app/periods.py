@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from .models import Budget, Expense, GrantPeriod, Payslip
+from .models import Budget, Expense, GrantPeriod, GrantSync, Payslip
 
 STUDENT_PAYROLL_CAT = "학생인건비"
 COUNTED = ("집행", "승인", "지급")          # 예산에 반영된 집행 상태
@@ -49,7 +49,11 @@ def compute_periods(start: date | None, end: date | None, year_start: date | Non
             break
         anchor = prev
     bounds = [start] + ([anchor] if anchor > start else [])
+    # 해당 연도 종료일이 있으면 그 연차의 끝으로 쓴다(6개월짜리 연차 등) — 다음 연차는 그 다음 날부터 1년씩
     cur = anchor
+    if year_start and anchor == year_start and year_end and year_start <= year_end < end:
+        cur = year_end + timedelta(days=1)
+        bounds.append(cur)
     while True:
         cur = _add_years(cur, 1)
         if cur > end:
@@ -83,36 +87,69 @@ def current_year(db: Session, project_id: str) -> int:
 
 
 def on_project(db: Session, ev: dict) -> None:
-    """projects 이벤트 소비 — 연차 구간을 '지금 이 기간'으로 덮어쓰고, 연차가 없던 예산·집행을 자리 잡아 준다."""
+    """projects 이벤트 소비 — 연차 구간을 '지금 이 기간'으로 덮어쓰고, 예산·집행을 새 구간에 맞춘다.
+
+    · 연차 미지정(year_no=0) 예전 데이터: 편성은 지금 연차로, 집행은 집행일 연차로
+    · 기간이 바뀌어 연차 경계가 달라지면: 예산 행은 옛 연차 시작일이 속한 새 연차로 옮기고(같은 곳으로
+      모이면 합침), 집행은 집행일로 다시 정한 뒤, 집행액을 실제 기록으로 다시 계산한다.
+      연차 번호는 순번이라 경계 하나만 생겨도 뒤가 모두 밀리기 때문이다.
+    """
     if ev.get("type") != "grant" or not ev.get("project_id"):
         return
     pid = ev["project_id"]
+    seq = int(ev.get("seq") or 0)
+    sync = db.get(GrantSync, pid)
+    if sync and seq and seq <= sync.seq:
+        return                               # 재시도로 늦게 온 옛 기간 이벤트
+    if not sync:
+        sync = GrantSync(project_id=pid, seq=0)
+        db.add(sync)
+    sync.seq = max(sync.seq or 0, seq)
+    old = {p.year_no: (p.start, p.end) for p in periods_of(db, pid)}
     db.execute(delete(GrantPeriod).where(GrantPeriod.project_id == pid))
     if ev.get("deleted"):
         return
     d = lambda k: date.fromisoformat(ev[k]) if ev.get(k) else None    # noqa: E731
-    for no, s, e in compute_periods(d("start"), d("end"), d("year_start"), d("year_end")):
+    new = compute_periods(d("start"), d("end"), d("year_start"), d("year_end"))
+    for no, s, e in new:
         db.add(GrantPeriod(project_id=pid, year_no=no, start=s, end=e))
     db.flush()
-    # 연차를 넣기 전에 쌓인 데이터(year_no=0) — 예산은 지금 연차로, 집행은 집행일이 속한 연차로 옮긴다
     cur = current_year(db, pid)
     if not cur:
         return
-    legacy = list(db.scalars(select(Budget).where(Budget.project_id == pid, Budget.year_no == 0)))
-    for b in legacy:
-        clash = db.scalar(select(Budget).where(Budget.project_id == pid, Budget.category == b.category, Budget.year_no == cur))
-        if clash:                           # 같은 연차·비목이 이미 있으면 합친다
-            clash.allocated += b.allocated; clash.spent += b.spent
-            clash.carry_in += b.carry_in; clash.carry_out += b.carry_out
+    changed = bool(old) and old != {no: (s, e) for no, s, e in new}
+    # 예산 행의 새 연차 — 연차 미지정은 지금 연차, 옛 연차는 그 시작일이 속한 새 연차
+    target = {0: cur}
+    if changed:
+        target.update({no: year_of(db, pid, s) for no, (s, _e) in old.items()})
+    rows = list(db.scalars(select(Budget).where(Budget.project_id == pid)))
+    moved = False
+    keep: dict[tuple[str, int], Budget] = {}
+    for b in sorted(rows, key=lambda r: (r.year_no != target.get(r.year_no, r.year_no), r.year_no)):
+        ny = target.get(b.year_no, b.year_no)
+        k = (b.category, ny)
+        if k in keep:                        # 같은 새 연차·비목으로 모이면 합친다
+            t = keep[k]
+            t.allocated += b.allocated; t.carry_in += b.carry_in; t.carry_out += b.carry_out
             b.deleted_at = datetime.now(timezone.utc)
+            moved = True
         else:
-            b.year_no = cur
-    for e in db.scalars(select(Expense).where(Expense.project_id == pid, Expense.year_no == 0)):
-        e.year_no = year_of(db, pid, e.claim_date or (e.created_at.date() if e.created_at else None))
-    if legacy:
+            if b.year_no != ny:
+                b.year_no = ny
+                moved = True
+            keep[k] = b
+    exp_q = select(Expense).where(Expense.project_id == pid)
+    if not changed:
+        exp_q = exp_q.where(Expense.year_no == 0)
+    for e in db.scalars(exp_q):
+        ny = year_of(db, pid, e.claim_date or (e.created_at.date() if e.created_at else None))
+        if e.year_no != ny:
+            e.year_no = ny
+            moved = True
+    if moved or changed:
         db.flush()
-        recompute_spent(db, pid)            # 예전 통합 집행액을 실제 집행·지급 기록으로 연차별로 다시 나눈다
-    log.info("과제 %s 연차 구간 갱신 — 지금 %d차", pid, cur)
+        recompute_spent(db, pid)            # 집행액을 실제 집행·지급 기록으로 연차별로 다시 나눈다
+    log.info("과제 %s 연차 구간 갱신 — 지금 %d차%s", pid, cur, " (경계 변경 → 재배치)" if changed else "")
 
 
 def recompute_spent(db: Session, pid: str) -> None:

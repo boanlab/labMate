@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from pydantic import BaseModel, Field
+from labmate_common.uploads import SafeFiles, SafeLink  # 첨부는 /uploads/… 만, 링크는 http(s)·앱 경로만
 
 
 # ── 공지 ──
@@ -10,8 +11,8 @@ class NoticeIn(BaseModel):
     body: str = ""
     required: bool = False
     due: date | None = None
-    link: str = ""
-    files: list[dict] = Field(default_factory=list)
+    link: SafeLink = ""
+    files: SafeFiles = Field(default_factory=list)
     target_user_ids: list[str] = Field(default_factory=list)   # 확인 대상 (비면 전체)
     notify_uids: list[str] = Field(default_factory=list)       # 알림 발송 대상(전체 공지 시 프론트가 전 구성원 id 전달; 저장 안 함)
     base_updated_at: datetime | None = None                    # 낙관적 잠금 — 클라이언트가 불러온 시점(저장 안 함)
@@ -33,8 +34,8 @@ class PostIn(BaseModel):
     cat: str = "정보공유"
     title: str
     body: str = ""
-    link: str = ""
-    files: list[dict] = Field(default_factory=list)
+    link: SafeLink = ""
+    files: SafeFiles = Field(default_factory=list)
     min_role: str = ""   # 공개 범위(최소 직급): ''=전체 / under·master·phd·prof 이상만 열람
     base_updated_at: datetime | None = None                    # 낙관적 잠금 — 클라이언트가 불러온 시점(저장 안 함)
 
@@ -87,7 +88,7 @@ class EventIn(BaseModel):
     scope: str = "개인"
     attendees: list[str] = Field(default_factory=list)
     detail: str = ""
-    link: str = ""                  # 관련 링크
+    link: SafeLink = ""                  # 관련 링크
     repeat: str = "없음"            # 없음/매주/격주/매월
     until: date | None = None       # 반복 종료일
 
@@ -107,7 +108,7 @@ class ApprovalIn(BaseModel):
     deduct_account: str = ""
     content: str = ""
     source_ref: str = ""                                           # 외부 연결(예: leave:<id>)
-    files: list[dict] = Field(default_factory=list)                # 첨부 [{name,url}]
+    files: SafeFiles = Field(default_factory=list)                # 첨부 [{name,url}]
     draft: bool = False                                     # 임시저장 여부
     approver_ids: list[str] = Field(default_factory=list)   # 결재선
 
@@ -136,7 +137,7 @@ class ApprovalOut(BaseModel):
     content: str
     steps: list[dict]
     status: str
-    files: list[dict] = Field(default_factory=list)
+    files: SafeFiles = Field(default_factory=list)
     created_at: datetime | None = None
     model_config = {"from_attributes": True}
 

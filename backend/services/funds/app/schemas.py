@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import date
 
 from pydantic import BaseModel, Field
+from labmate_common.uploads import SafeFiles  # 첨부는 /uploads/… 만, 링크는 http(s)·앱 경로만
 
 
 class BudgetSetIn(BaseModel):
@@ -64,7 +65,7 @@ class ExpenseIn(BaseModel):
     evidence: str = ""
     evidence_checked: list[str] = Field(default_factory=list)
     body: str = ""
-    files: list[dict] = Field(default_factory=list)
+    files: SafeFiles = Field(default_factory=list)
 
 
 class ExpenseOut(ExpenseIn):

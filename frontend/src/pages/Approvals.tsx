@@ -13,6 +13,7 @@ import { MentorButton } from "../ui/Mentor";
 import { useColumnResize, useTableSort } from "../ui/tableTools";
 import { printDoc } from "../ui/pdf";
 import { todayKST, dateKST } from "../lib/date";
+import { safeFileUrl } from "../lib/safeUrl";
 
 interface Step { uid: string; decision: string | null; at: string; comment?: string; }
 interface TFile { name: string; url: string; }
@@ -467,7 +468,7 @@ export default function Approvals() {
               <div style={{ borderTop: "1px solid var(--line)", paddingTop: 12, lineHeight: 1.7 }} dangerouslySetInnerHTML={{ __html: richHtml(viewing.content) || "<span class='muted'>본문 없음</span>" }} />
               {!!viewing.files?.length && (
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }} data-testid="v-files">
-                  {viewing.files.map((f, i) => <a key={i} className="badge s-info" href={f.url} target="_blank" rel="noreferrer" style={{ textDecoration: "none", padding: "5px 10px" }}>📎 {f.name}</a>)}
+                  {viewing.files.map((f, i) => <a key={i} className="badge s-info" href={safeFileUrl(f.url)} target="_blank" rel="noreferrer" style={{ textDecoration: "none", padding: "5px 10px" }}>📎 {f.name}</a>)}
                 </div>
               )}
             </div>

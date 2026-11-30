@@ -10,6 +10,7 @@ import { todayKST } from "../lib/date";
 import { usePref } from "../api/prefs";
 import HtmlEditor from "../ui/HtmlEditorLazy";
 import { MentorButton } from "../ui/Mentor";
+import { safeLink } from "../lib/safeUrl";
 
 interface Item { id: string; title: string; date: string; time?: string; type: string; scope?: string; detail?: string; link?: string; attendees?: string[]; start?: string; end?: string; src: string; recurring?: boolean; by_id?: string; }
 const SCOPES = ["개인", "전체 구성원", "구성원 선택"];
@@ -387,7 +388,7 @@ export default function Calendar() {
                       </div>}
                     </div>
                     {e.detail && <div className="small" style={{ marginTop: 10, lineHeight: 1.6, color: "var(--ink)" }} dangerouslySetInnerHTML={{ __html: richHtml(e.detail) }} />}
-                    {e.link && <div style={{ marginTop: 10 }}><a className="btn ghost sm" href={e.link} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>🔗 링크 열기</a></div>}
+                    {e.link && <div style={{ marginTop: 10 }}><a className="btn ghost sm" href={safeLink(e.link)} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>🔗 링크 열기</a></div>}
                   </div>
                 );
               })}
