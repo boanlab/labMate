@@ -116,10 +116,15 @@ def create_project(body: schemas.ProjectIn, user: CurrentUser = Depends(get_curr
     return p
 
 
+def _in_project(user: CurrentUser, p: Project) -> bool:
+    """과제 내용을 볼 수 있는가 — 목록(/projects)과 같은 기준."""
+    return _is_work_admin(user) or user.id in _project_members(p)
+
+
 @router.get("/projects/{pid}", response_model=schemas.ProjectOut)
-def get_project(pid: str, _: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+def get_project(pid: str, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
     p = db.get(Project, pid)
-    if not p:
+    if not p or not _in_project(user, p):
         raise HTTPException(404, "과제 없음")
     return p
 
@@ -162,7 +167,10 @@ def delete_project(pid: str, user: CurrentUser = Depends(get_current_user), db: 
 
 # ── 세부업무 ──
 @router.get("/projects/{pid}/tasks", response_model=list[schemas.TaskOut])
-def list_tasks(pid: str, _: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_tasks(pid: str, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    p = db.get(Project, pid)
+    if not p or not _in_project(user, p):
+        raise HTTPException(404, "과제 없음")
     return list(db.scalars(select(Task).where(Task.project_id == pid)))
 
 
@@ -227,14 +235,21 @@ def delete_task(tid: str, user: CurrentUser = Depends(get_current_user), db: Ses
 
 
 @router.get("/tasks", response_model=list[schemas.TaskOut])
-def list_all_tasks(_: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
-    """대시보드용 — 연구실 전체 세부 업무(소속 org 범위)."""
-    return list(db.scalars(select(Task).order_by(Task.due)))
+def list_all_tasks(user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    """대시보드용 세부 업무. 교수·행정·위임은 연구실 전체, 그 외는 참여 과제 업무 + 본인 담당·작성 업무."""
+    rows = list(db.scalars(select(Task).order_by(Task.due)))
+    if _is_work_admin(user):
+        return rows
+    mine = {p.id for p in db.scalars(select(Project)) if user.id in _project_members(p)}
+    return [t for t in rows if t.project_id in mine or user.id in (t.assignee_id, t.by_id)]
 
 
 # ── 마일스톤 ──
 @router.get("/projects/{pid}/milestones", response_model=list[schemas.MilestoneOut])
-def list_ms(pid: str, _: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_ms(pid: str, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    p = db.get(Project, pid)
+    if not p or not _in_project(user, p):
+        raise HTTPException(404, "과제 없음")
     return list(db.scalars(select(Milestone).where(Milestone.project_id == pid)))
 
 
@@ -336,7 +351,8 @@ def _note_visible(user: CurrentUser, p: NotePage) -> bool:
 
 
 def _note_can_edit(user: CurrentUser, p: NotePage) -> bool:
-    return p.owner_id == user.id or user.role in ("prof", "admin") or bool(user.delegated_admin)
+    """소유자, 또는 그 노트를 볼 수 있는(공유받은) 교수·관리자. 위임 학생은 남의 노트를 고치지 못한다."""
+    return p.owner_id == user.id or (user.role in ("prof", "admin") and _note_visible(user, p))
 
 
 @router.get("/notes", response_model=list[schemas.NotePageOut])
@@ -497,8 +513,8 @@ def _docs_zip(pages, with_files: bool) -> io.BytesIO:
 
 @router.get("/notes/export")
 def export_notes(user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
-    """연구실 전체 연구노트 → ZIP. 교수·행정·위임·관리자."""
-    if not _is_work_admin(user):
+    """연구실 전체 연구노트 → ZIP. 교수·관리자만(비공개 노트까지 담기므로 행정·위임 학생 제외)."""
+    if user.role not in ("prof", "admin"):
         raise HTTPException(403, "권한이 없습니다")
     buf = _docs_zip(list(db.scalars(select(NotePage).order_by(NotePage.sort))), with_files=False)
     return StreamingResponse(buf, media_type="application/zip", headers={"Content-Disposition": "attachment; filename=labmate-notes.zip"})

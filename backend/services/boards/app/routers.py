@@ -222,11 +222,17 @@ def get_post(pid: str, user: CurrentUser = Depends(get_current_user), db: Sessio
     return p
 
 
+def _visible_post(user: CurrentUser, pid: str, db: Session) -> Post:
+    """댓글 API 도 글 공개범위를 따른다 — 응답에 본문·댓글 전체가 담기므로."""
+    p = db.get(Post, pid)
+    if not p or not _can_see_post(user, p):
+        raise HTTPException(404, "글 없음")
+    return p
+
+
 @router.post("/posts/{pid}/comments", response_model=schemas.PostOut)
 def add_comment(pid: str, body: schemas.CommentIn, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
-    p = db.get(Post, pid)
-    if not p:
-        raise HTTPException(404, "글 없음")
+    p = _visible_post(user, pid, db)
     import uuid
     # 댓글은 본문 편집이 아니다 — 누가 댓글을 달았다고 다른 사람의 본문 수정이 막히면 안 된다.
     keep = p.updated_at
@@ -244,9 +250,7 @@ def add_comment(pid: str, body: schemas.CommentIn, user: CurrentUser = Depends(g
 
 @router.patch("/posts/{pid}/comments/{cid}", response_model=schemas.PostOut)
 def edit_comment(pid: str, cid: str, body: schemas.CommentIn, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
-    p = db.get(Post, pid)
-    if not p:
-        raise HTTPException(404, "글 없음")
+    p = _visible_post(user, pid, db)
     new, found = [], False
     for c in p.comments:
         if c.get("id") == cid:
@@ -266,9 +270,7 @@ def edit_comment(pid: str, cid: str, body: schemas.CommentIn, user: CurrentUser 
 
 @router.delete("/posts/{pid}/comments/{cid}", response_model=schemas.PostOut)
 def delete_comment(pid: str, cid: str, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
-    p = db.get(Post, pid)
-    if not p:
-        raise HTTPException(404, "글 없음")
+    p = _visible_post(user, pid, db)
     target = next((c for c in p.comments if c.get("id") == cid), None)
     if not target:
         raise HTTPException(404, "댓글 없음")

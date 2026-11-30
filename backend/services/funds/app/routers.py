@@ -103,11 +103,13 @@ def update_budget(bid: str, body: schemas.BudgetIn, user: CurrentUser = Depends(
 
 
 @router.get("/budgets/logs", response_model=list[schemas.BudgetLogOut])
-def budget_logs(_: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+def budget_logs(user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    if not _fin_admin(user):
+        raise HTTPException(403, "예산 조회 권한이 없습니다")
     return list(db.scalars(select(BudgetLog).order_by(BudgetLog.at.desc())))
 
 
-# ── 연구비집행(청구): 누구나 본인 청구 가능 ──
+# ── 연구비집행: 교수·행정·위임만 등록(화면 /expenses 와 같은 범위) ──
 @router.get("/expenses", response_model=list[schemas.ExpenseOut])
 def list_expenses(user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
     q = select(Expense).order_by(Expense.created_at.desc())
@@ -127,7 +129,10 @@ def create_expense(body: schemas.ExpenseIn, user: CurrentUser = Depends(get_curr
     """집행 내역 등록.
 
     결재 사용 시 '작성중'(예산 차감은 승인 시점), 미사용 시 등록 즉시 '집행'.
+    등록 권한이 없으면 결재 미사용 설정에서 학생이 API 로 바로 예산을 차감할 수 있으므로 막는다.
     """
+    if not _fin_admin(user):
+        raise HTTPException(403, "연구비 집행 등록 권한이 없습니다")
     approval = _approval_on(db)
     e = Expense(by_id=user.id, status="작성중" if approval else "집행", **body.model_dump())
     db.add(e); db.flush()
@@ -247,8 +252,15 @@ def list_payslips(month: str | None = None, year: str | None = None, user: Curre
 
 
 @router.get("/participations", response_model=list[schemas.ParticipationIn])
-def list_parts(month: str, _: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
-    return list(db.scalars(select(Participation).where(Participation.month == month)))
+def list_parts(month: str, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    return _own_parts(user, select(Participation).where(Participation.month == month), db)
+
+
+def _own_parts(user: CurrentUser, q, db: Session) -> list:
+    """참여율은 단가와 곱하면 곧 남의 인건비 — 관리 권한이 없으면 본인 것만."""
+    if not _fin_admin(user):
+        q = q.where(Participation.uid == user.id)
+    return list(db.scalars(q))
 
 
 @router.post("/payroll/matrix")
@@ -275,16 +287,16 @@ def save_matrix(body: schemas.MatrixSaveIn, user: CurrentUser = Depends(get_curr
 
 
 @router.get("/participations/year", response_model=list[schemas.ParticipationIn])
-def list_parts_year(year: str, project_id: str = "", _: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_parts_year(year: str, project_id: str = "", user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
     q = select(Participation).where(Participation.month.like(f"{year}-%"))
     if project_id:
         q = q.where(Participation.project_id == project_id)
-    return list(db.scalars(q))
+    return _own_parts(user, q, db)
 
 
 @router.get("/participations/all", response_model=list[schemas.ParticipationIn])
-def list_parts_all(_: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
-    return list(db.scalars(select(Participation)))
+def list_parts_all(user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    return _own_parts(user, select(Participation), db)
 
 
 @router.post("/participations/set")

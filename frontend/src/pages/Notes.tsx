@@ -77,7 +77,7 @@ export default function Notes() {
   }, []);
 
   const cur = pages.find((p) => p.id === sel) || null;
-  const canEdit = (p: Note | null) => !!p && !!me && (p.owner_id === me.id || ["prof", "admin"].includes(me.role) || !!me.delegated_admin);
+  const canEdit = (p: Note | null) => !!p && !!me && (p.owner_id === me.id || ["prof", "admin"].includes(me.role));   // 서버 _note_can_edit 와 같은 기준(목록엔 볼 수 있는 노트만 옴)
 
   // 과제·프로젝트 연결 후보 — 본인 관련(책임자·담당자·참여) + 진행중. 이미 연결된 것은 필터 제외돼도 유지.
   const today = todayKST();

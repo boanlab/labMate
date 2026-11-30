@@ -494,6 +494,9 @@ async def compare(body: dict, user: CurrentUser = Depends(require_roles("admin")
     import asyncio
     import time
 
+    cap = float(cfg(db, "ai_monthly_cost_cap_usd") or 0)       # 비교도 사용량에 잡히므로 월 상한을 따른다
+    if cap and _month_cost(db) >= cap:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, f"이번 달 AI 사용 한도(${cap:g})를 다 썼습니다.")
     ids = [m for m in (body.get("models") or []) if isinstance(m, str)][:4]
     if not ids:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "비교할 모델을 1개 이상 골라 주세요.")
@@ -547,6 +550,8 @@ async def weekly_review(body: dict, user: CurrentUser = Depends(get_current_user
 
 
 # ── 상시 대화 ──
+CHAT_TURNS_MAX = 10      # 프롬프트에 싣는 최근 대화 수(prompts.chat_messages 와 같은 값)
+CHAT_MSG_MAX = 4000      # 메시지 하나 길이 상한(글자)
 @router.post("/chat")
 async def mentor_chat(body: dict, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
     """대화 기록은 서버에 남기지 않는다 — 화면이 들고 있다가 매번 보낸다."""
@@ -554,9 +559,17 @@ async def mentor_chat(body: dict, user: CurrentUser = Depends(get_current_user),
         raise HTTPException(status.HTTP_403_FORBIDDEN, "이 기능은 관리자가 꺼 두었습니다.")
     if user.role not in (cfg(db, "ai_roles") or []):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "이 계정은 AI 멘토를 사용할 수 없습니다.")
-    history = [h for h in (body.get("history") or []) if isinstance(h, dict) and h.get("content")]
-    if not history:
+    # 대화 기록은 화면이 보내므로 그대로 믿지 않는다 — role 에 "system" 을 넣으면 지도교수 지침·
+    # 규칙을 덮는 지시를 끼워 넣을 수 있고, 길이 제한이 없으면 한 번에 비용을 크게 쓸 수 있다.
+    history = [
+        {"role": h["role"], "content": h["content"][:CHAT_MSG_MAX]}
+        for h in (body.get("history") or [])[-CHAT_TURNS_MAX:]
+        if isinstance(h, dict) and h.get("role") in ("user", "assistant")
+        and isinstance(h.get("content"), str) and h["content"].strip()
+    ]
+    if not history or history[-1]["role"] != "user":
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "질문을 입력해 주세요.")
-    text = await _ask(db, chat_messages(user.name, str(body.get("screen") or ""), history, _principles(db)),
+    screen = str(body.get("screen") or "")[:80]
+    text = await _ask(db, chat_messages(user.name, screen, history, _principles(db)),
                       user, "chat", max_tokens=budget(db, "chat"))
     return {"text": text}
