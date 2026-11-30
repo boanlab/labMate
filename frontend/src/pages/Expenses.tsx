@@ -76,11 +76,13 @@ export default function Expenses() {
   const [loaded, setLoaded] = useState(false);   // 첫 조회 완료 여부 — "없음"과 "불러오는 중"을 구분
   // 상신: 서버에 상신 가능 여부(증빙 등)만 확인받고 결재 문서를 만든다. 문서가 '진행'이 되면
   // 서버(funds)가 이 건을 '상신'으로 바꾸고, 이후 승인·반려·회수·승인취소도 서버가 따라 맞춘다.
+  const [submitting, setSubmitting] = useState("");   // 상신 중인 건 — 중복 클릭으로 결재 문서가 둘 생기지 않게
   async function submitExpense(x: Exp) {
+    if (submitting) return;
     if (!x.files?.length && x.amount > 0) { setErr("증빙 파일을 첨부해야 상신할 수 있습니다 — [수정]에서 첨부하세요"); return; }
     const approver = pickApprover(users, me?.id);
     if (!approver) { setErr("결재할 사람을 찾지 못했습니다 — 지도교수·행정 계정이 필요합니다"); return; }
-    setErr("");
+    setErr(""); setSubmitting(x.id);
     try {
       await api.post(`/funds/expenses/${x.id}/submit`);          // 확인만(상태 변경 없음)
       await api.post("/boards/approvals", {
@@ -88,11 +90,12 @@ export default function Expenses() {
         title: `연구비 집행 · ${x.title} (${x.amount.toLocaleString()}원)`,
         content: `<p>과제 ${code(x.project_id)} · ${x.category}${x.subcategory ? " · " + x.subcategory : ""}</p><p>집행일자 ${x.claim_date || "-"}</p>`,
         project_id: x.project_id,
+        amount: x.amount,                                         // 서버가 결재 금액과 집행 금액을 대조한다
         approver_ids: [approver.id],
         source_ref: `expense:${x.id}`,
       });
-      setTimeout(load, 1500);                                     // 상태 반영은 서버 이벤트로 곧 따라온다
-    } catch (e) { setErr(apiError(e)); }
+      setTimeout(() => { load(); setSubmitting(""); }, 1500);   // 상태 반영은 서버 이벤트로 곧 따라온다
+    } catch (e) { setErr(apiError(e)); setSubmitting(""); }
   }
 
   async function load() {
@@ -301,7 +304,7 @@ const EMPTY = { project_id: projects[0]?.id || "", category: "인건비", subcat
                 {approvalOn && <td><span className={"badge " + (EXP_BADGE[x.status] || "s-mute")} data-testid={`e-status-${x.id}`}>{x.status}</span></td>}
                 <td style={{ whiteSpace: "nowrap" }}>
                   {approvalOn && x.by_id === me?.id && ["작성중", "반려"].includes(x.status)
-                    && <><button className="btn primary sm" data-testid={`e-submit-${x.id}`} onClick={() => submitExpense(x)}>상신</button>{" "}</>}
+                    && <><button className="btn primary sm" data-testid={`e-submit-${x.id}`} disabled={!!submitting} onClick={() => submitExpense(x)}>{submitting === x.id ? "상신 중…" : "상신"}</button>{" "}</>}
                   {(x.by_id === me?.id || isAdmin) && <button className="btn ghost sm" data-testid={`e-edit-${x.id}`} onClick={() => editExpense(x)}>수정</button>}
                 </td>
               </tr>

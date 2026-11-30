@@ -111,6 +111,17 @@ class ApprovalIn(BaseModel):
     approver_ids: list[str] = Field(default_factory=list)   # 결재선
 
 
+class ResyncIn(BaseModel):
+    """재동기화 — 예전 문서의 결재자 역할표 {uid: {role, delegated}} (관리자 화면이 구성원 목록으로 채운다)."""
+    roles: dict[str, dict] = Field(default_factory=dict)
+
+
+class ReassignIn(BaseModel):
+    """결재자 변경(대결)."""
+    uid: str
+    comment: str = ""
+
+
 class ApprovalOut(BaseModel):
     id: str
     doc_no: str

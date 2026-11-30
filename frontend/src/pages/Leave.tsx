@@ -63,7 +63,9 @@ export default function Leave() {
   // 신청 전 잔여 일수 미리보기 — 서버도 초과를 막지만(409) 제출 전에 알려 준다.
   const curRule = ruleOf(form.type);
   const deducts = curRule.deduct !== false;
-  const remain = bal ? bal.granted - bal.used : null;
+  // 대기 중인 신청도 잔여에서 뺀다(서버와 같은 기준)
+  const pendingDays = mine.filter((l) => l.status === "대기" && ruleOf(l.type).deduct !== false).reduce((a, l) => a + l.days, 0);
+  const remain = bal ? bal.granted - bal.used - pendingDays : null;
   const after = remain === null ? null : remain - (deducts ? Number(form.days) || 0 : 0);
 
   async function apply(e: React.FormEvent) {
@@ -100,7 +102,16 @@ export default function Leave() {
     if (!await confirmDialog(`${l.type} ${l.start_date}~${l.end_date} 휴가를 취소할까요?${l.status === "승인" ? "\n승인된 휴가라 연차 잔여가 복원됩니다." : ""}`, { title: "휴가 취소" })) return;
     try {
       await api.post(`/attendance/leaves/${l.id}/cancel`);
-      if (l.status === "대기" && l.approval_id) await api.post(`/boards/approvals/${l.approval_id}/recall`, {}).catch(() => {});
+      // 결재 문서도 거둔다 — 연결 정보(approval_id)가 아직 안 왔을 수도 있으니 내 상신함에서 찾는다
+      if (l.status === "대기") {
+        const mine = (await api.get<any[]>("/boards/approvals/mine").catch(() => ({ data: [] as any[] }))).data;
+        const doc = mine.find((d) => d.source_ref === `leave:${l.id}` && (d.status === "진행" || d.status === "임시저장"));
+        if (doc) {
+          const started = (doc.steps || []).some((s: any) => s.decision);
+          if (started) setErr("휴가는 취소했지만 결재가 이미 진행 중이라 결재 문서는 회수하지 못했습니다 — 결재자에게 반려를 요청하세요");
+          else await api.post(`/boards/approvals/${doc.id}/recall`, {}).catch(() => {});
+        }
+      }
       load();
     } catch (e) { setErr(apiError(e)); }
   }
@@ -161,7 +172,7 @@ export default function Leave() {
           </tr></thead>
           <tbody>
             {mineView.map((l) => <tr key={l.id}><td>{l.type}</td><td>{l.start_date}~{l.end_date}</td><td>{l.days}일</td><td className="muted hide-sm">{l.reason}</td><td className="muted small hide-sm">{dateKST(l.created_at) || "—"}</td><td><span className={"badge " + (SB[l.status] || "s-mute")}>{l.status}</span></td><td className="muted hide-sm">{l.status === "승인" || l.status === "반려" ? uname(l.approver_id || "") : "—"}</td>
-              <td>{(l.status === "대기" || l.status === "승인") && <button className="btn ghost sm" data-testid={`leave-cancel-${l.id}`} onClick={() => cancelLeave(l)}>취소</button>}</td></tr>)}
+              <td>{(l.status === "대기" || (l.status === "승인" && l.start_date > today)) && <button className="btn ghost sm" data-testid={`leave-cancel-${l.id}`} onClick={() => cancelLeave(l)}>취소</button>}</td></tr>)}
             {!shownMine.length && <tr><td colSpan={8} className="muted">{!loaded ? "불러오는 중…" : (from || to) ? "해당 기간 신청 내역 없음" : "신청 내역이 없습니다"}</td></tr>}
           </tbody>
         </table>

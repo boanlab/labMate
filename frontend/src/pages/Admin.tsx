@@ -550,6 +550,20 @@ export default function Admin() {
             </Card>
           )}
           {isAdmin && (
+            <Card title="전자결재 연동 재동기화" testid="approval-resync">
+              <div className="muted small" style={{ marginBottom: 12 }}>휴가·연구비 집행이 결재 결과와 어긋나 있으면 각 건의 <b>가장 최근 결재 문서</b> 상태를 다시 보내 맞춥니다. 여러 번 눌러도 결과는 같습니다.</div>
+              <button className="btn ghost" data-testid="approval-resync-run" onClick={async () => {
+                try {
+                  // 예전 문서에는 결재자 역할 기록이 없어 구성원 역할표를 함께 보낸다
+                  const us = (await api.get<any[]>("/members/users")).data || [];
+                  const roles = Object.fromEntries(us.map((u) => [u.id, { role: u.role, delegated: !!u.delegated_admin }]));
+                  const r = await api.post<{ detail: string }>("/boards/approvals/resync", { roles });
+                  setSheetResult({ label: "전자결재 연동", msg: r.data.detail, errors: [] });
+                } catch (e) { setSheetResult({ label: "전자결재 연동", msg: apiError(e), errors: [] }); }
+              }}>재동기화 실행</button>
+            </Card>
+          )}
+          {isAdmin && (
             <Card title="문서 내보내기 (ZIP)" testid="docs-export">
               <div className="muted small" style={{ marginBottom: 12 }}>연구노트·아카이브는 트리 문서라 시트 대신 <b>ZIP</b>으로 내보냅니다. (트리=폴더, 페이지=HTML, 아카이브는 첨부파일 포함)</div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>

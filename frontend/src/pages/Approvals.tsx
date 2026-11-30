@@ -288,6 +288,17 @@ export default function Approvals() {
   const vMyTurn = !!viewing && viewing.status === "진행" && vIdx >= 0 && viewing.steps[vIdx]?.uid === me?.id;
   const vUndoIdx = viewing ? viewing.steps.findIndex((s) => s.uid === me?.id && !!s.decision) : -1;
   const vCanUndo = !!viewing && vUndoIdx >= 0 && !viewing.steps.slice(vUndoIdx + 1).some((s) => !!s.decision);
+  // 결재자 변경(대결) — 기안자·지금 차례인 결재자·지도교수. 부재·권한 없는 결재자로 멈춘 문서를 넘긴다.
+  const vCanReassign = !!viewing && viewing.status === "진행" && vIdx >= 0
+    && (viewing.by_id === me?.id || viewing.steps[vIdx]?.uid === me?.id || me?.role === "prof");
+  const [reassignTo, setReassignTo] = useState("");
+  async function reassign(a: Appr) {
+    if (!reassignTo) return;
+    try {
+      const upd = (await api.post<Appr>(`/boards/approvals/${a.id}/reassign`, { uid: reassignTo })).data;
+      setViewing((v) => (v && v.id === a.id ? upd : v)); setReassignTo(""); load();
+    } catch (e) { setErr(apiError(e)); }
+  }
   const ACC = {
     doc_no: (a: Appr) => a.doc_no, type: (a: Appr) => a.type, title: (a: Appr) => a.title,
     by: (a: Appr) => uname(a.by_id), created: (a: Appr) => a.created_at, status: (a: Appr) => a.status,
@@ -433,6 +444,16 @@ export default function Approvals() {
               </div>
               <div style={{ borderTop: "1px solid var(--line)", paddingTop: 12, lineHeight: 1.7 }} dangerouslySetInnerHTML={{ __html: richHtml(viewing.content) || "<span class='muted'>본문 없음</span>" }} />
             </div>
+            {vCanReassign && (
+              <div className="modal-f" style={{ gap: 6, alignItems: "center" }}>
+                <span className="muted small">결재자 변경</span>
+                <select data-testid="v-reassign-to" value={reassignTo} onChange={(e) => setReassignTo(e.target.value)} aria-label="새 결재자">
+                  <option value="">— 넘길 사람 —</option>
+                  {approverPool.filter((u) => u.id !== viewing.by_id && !viewing.steps.some((s) => s.uid === u.id)).map((u) => <option key={u.id} value={u.id}>{u.name} ({urole(u.id)})</option>)}
+                </select>
+                <button className="btn ghost sm" data-testid="v-reassign" disabled={!reassignTo} onClick={() => reassign(viewing)}>넘기기</button>
+              </div>
+            )}
             {(vMyTurn || vCanUndo) && (
               <div className="modal-f" style={{ justifyContent: "space-between", alignItems: "center" }}>
                 <span style={{ display: "flex", gap: 6 }}>

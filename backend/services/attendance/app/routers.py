@@ -310,8 +310,11 @@ def apply_leave(body: schemas.LeaveIn, user: CurrentUser = Depends(get_current_u
     # 연차 차감형이면 잔여 확인
     if rule.get("deduct", True):
         bal = _ensure_balance(db, user.id)
-        if bal.used + days > bal.granted:
-            raise HTTPException(409, f"잔여 연차({bal.granted - bal.used}일)를 초과합니다")
+        # 대기 중인 신청도 잔여에서 뺀다 — 빼지 않으면 대기 건을 여러 개 쌓아 잔여를 넘길 수 있다
+        pending = sum(x.days for x in existing if x.status == "대기" and _leave_rule(db, x.type).get("deduct", True))
+        if bal.used + pending + days > bal.granted:
+            left = bal.granted - bal.used - pending
+            raise HTTPException(409, f"잔여 연차({left:g}일, 대기 {pending:g}일 제외)를 초과합니다")
     data = body.model_dump()
     data["days"] = days
     lv = Leave(uid=user.id, status="대기", approver_id="", **data)
@@ -325,16 +328,30 @@ def apply_leave(body: schemas.LeaveIn, user: CurrentUser = Depends(get_current_u
 
 @router.post("/leaves/{lid}/cancel", response_model=schemas.LeaveOut)
 def cancel_leave(lid: str, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
-    """본인 휴가 취소 — 승인분은 차감 복원."""
+    """휴가 취소 — 승인분은 차감 복원.
+
+    본인은 대기 중인 휴가와, 아직 시작하지 않은 승인 휴가만 취소할 수 있다(다녀온 휴가를 취소해
+    연차를 돌려받지 못하게). 이미 시작·종료된 승인 휴가는 지도교수·행정이 정정한다.
+    """
     lv = db.get(Leave, lid)
     if not lv:
         raise HTTPException(404, "휴가 없음")
-    if lv.uid != user.id and not _hr_admin(user):
+    hr = _hr_admin(user) and lv.uid != user.id
+    if lv.uid != user.id and not hr:
         raise HTTPException(403, "취소 권한이 없습니다")
+    if lv.status not in ("대기", "승인"):
+        raise HTTPException(409, f"{lv.status} 상태의 휴가는 취소할 수 없습니다")
+    if not hr and lv.status == "승인" and lv.start_date <= _today():
+        raise HTTPException(409, "이미 시작한 휴가는 직접 취소할 수 없습니다 — 지도교수·행정에게 정정을 요청하세요")
     if lv.status == "승인" and _leave_rule(db, lv.type).get("deduct", True):
         bal = _ensure_balance(db, lv.uid)
         bal.used = max(0, bal.used - lv.days)
-    lv.status = "취소"
+    before, lv.status = lv.status, "취소"
+    record(db, user, "휴가 취소", lv.type, f"{lv.start_date}~{lv.end_date} ({lv.days}일, {before}→취소)")
+    if hr:
+        notify(db, recipients=[lv.uid], kind="leave", title="휴가 취소",
+               body=f"{user.name}님이 {lv.type}({lv.start_date}~{lv.end_date})를 취소했습니다", link="/leave",
+               actor=user, ref_id=lv.id)
     db.commit(); db.refresh(lv)
     return lv
 

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from labmate_common.audit import record
@@ -40,6 +41,11 @@ def _authorized(decider: dict | None, lv: Leave) -> bool:
     return decider.get("id") != lv.uid or role == "prof"
 
 
+def _overlaps_other(db: Session, lv: Leave) -> bool:
+    others = db.scalars(select(Leave).where(Leave.uid == lv.uid, Leave.id != lv.id, Leave.status.in_(("대기", "승인"))))
+    return any(not (lv.end_date < o.start_date or lv.start_date > o.end_date) for o in others)
+
+
 def on_approval(db: Session, ev: dict) -> None:
     kind, _, ref = (ev.get("source_ref") or "").partition(":")
     if kind != "leave" or not ref:
@@ -51,15 +57,19 @@ def on_approval(db: Session, ev: dict) -> None:
         log.warning("휴가 %s: 기안자(%s)가 신청자가 아니라 무시", ref, ev.get("drafter_id"))
         return
     seq, aid = int(ev.get("seq") or 0), ev.get("approval_id", "")
+    if seq and seq <= (lv.approval_seq or 0):        # seq 는 전역 단조 증가 — 문서가 달라도 옛 이벤트는 버린다
+        return
     if lv.approval_id and lv.approval_id != aid:
         # 다른 문서 — 새로 올린 문서(진행)가 대기·반려 휴가를 다시 가져가는 경우만 받는다
         if not (ev.get("status") == "진행" and lv.status in ("대기", "반려")):
             return
-    elif seq and seq <= (lv.approval_seq or 0):
-        return
     target = TARGET.get(ev.get("status", ""))
     decider = ev.get("decider")
     change = bool(target) and lv.status != "취소" and target != lv.status
+    if change and lv.status == "반려" and target in ("대기", "승인") and _overlaps_other(db, lv):
+        # 반려된 뒤 같은 기간으로 새로 신청한 휴가가 있으면, 옛 신청을 되살려 같은 날을 두 번 쓰지 않는다
+        log.warning("휴가 %s: 같은 기간의 다른 신청이 있어 반려 건을 되살리지 않음", ref)
+        change = False
     if change and target == "승인" and not _authorized(decider, lv):
         log.warning("휴가 %s: 최종 결재자 권한 없음(%s) — 승인 반영 안 함", ref, decider)
         change = False

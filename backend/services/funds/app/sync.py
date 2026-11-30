@@ -23,7 +23,7 @@ from labmate_common.audit import record
 from labmate_common.deps import CurrentUser
 
 from .models import Expense
-from .routers import FINANCE_ADMIN, _apply_budget_spend
+from .routers import FINANCE_ADMIN, _apply_budget_spend, _approval_on
 
 log = logging.getLogger("labmate.funds.sync")
 
@@ -44,15 +44,27 @@ def on_approval(db: Session, ev: dict) -> None:
     if e.by_id != ev.get("drafter_id"):
         log.warning("집행 %s: 기안자(%s)가 청구자가 아니라 무시", ref, ev.get("drafter_id"))
         return
+    if not _approval_on(db):
+        # 결재를 끈 뒤에는 집행이 등록·수정 즉시 반영된다. 남은 결재 문서 결과까지 반영하면 이중 차감된다.
+        log.warning("집행 %s: 결재 미사용 설정이라 결재 이벤트(%s)를 반영하지 않음", ref, ev.get("status"))
+        return
     seq, aid = int(ev.get("seq") or 0), ev.get("approval_id", "")
+    if seq and seq <= (e.approval_seq or 0):        # seq 는 전역 단조 증가 — 문서가 달라도 옛 이벤트는 버린다
+        return
     if e.approval_id and e.approval_id != aid:
         # 다른 문서 — 고친 뒤 새로 올린 문서(진행)가 작성중·반려 건을 가져가는 경우만 받는다
         if not (ev.get("status") == "진행" and e.status in ("작성중", "반려")):
             return
-    elif seq and seq <= (e.approval_seq or 0):
+    target = TARGET.get(ev.get("status", ""))
+    amount = ev.get("amount")
+    # 금액 0 은 "적지 않음"으로 본다 — 이 버전 전에 만든 문서는 금액 칸이 비어 있다(제목에만 있음)
+    if target in ("상신", "승인") and amount and int(amount) != e.amount:
+        # 결재자가 본 금액과 지금 집행 금액이 다르면 반영하지 않는다(반려 후 금액을 바꾼 경우 등)
+        log.warning("집행 %s: 결재 문서 금액(%s)과 집행 금액(%s)이 달라 반영하지 않음", ref, amount, e.amount)
+        record(db, CurrentUser(id=e.by_id, role="", name="전자결재", org=ev.get("org") or "lab1"),
+               "청구 결재 불일치", e.title, f"문서 {amount:,}원 ≠ 집행 {e.amount:,}원 · 결재문서 {aid}")
         return
     e.approval_id, e.approval_seq = aid, seq
-    target = TARGET.get(ev.get("status", ""))
     if not target or target == e.status:
         return
     if e.status == "지급":
