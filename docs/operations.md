@@ -4,7 +4,10 @@
 
 ## 환경설정 (.env)
 
-`make up` 이 `.env` 가 없으면 `.env.example` 을 복사해 만듭니다. 운영 시 반드시 값을 바꾸세요.
+`make up`·`make dev-up` 은 `.env` 가 없으면 `.env.example` 을 복사하면서 `JWT_SECRET`·`POSTGRES_PASSWORD`·
+`ADMIN_PASSWORD` 를 **무작위 값으로 채우고** 관리자 계정을 한 번 출력합니다.
+`ENV=production` 인데 `JWT_SECRET`·`ADMIN_PASSWORD` 가 공개된 예시 값이면 서비스가 기동하지 않습니다.
+관리자를 예시 비밀번호로 만들었으면 첫 로그인 때 변경을 강제합니다.
 
 ```ini
 ENV=development
@@ -13,7 +16,7 @@ POSTGRES_USER=labmate
 POSTGRES_PASSWORD=change-me        # 강력한 값으로 변경
 JWT_SECRET=change-me               # openssl rand -hex 32
 ADMIN_EMAIL=admin@example.com      # 첫 배포 자동 관리자 시드
-ADMIN_PASSWORD=labmate-admin-1234
+ADMIN_PASSWORD=(무작위)             # make env 가 채움
 
 VAPID_PUBLIC_KEY=                  # Web Push(선택). 미설정 시 인앱 알림만
 VAPID_PRIVATE_KEY=                 # 공개키=uncompressed point, 개인키=raw 32B scalar (base64url)

@@ -150,7 +150,7 @@ export default function AttendanceAdmin() {
     return (
       <div data-testid="page-att-admin">
         <div className="page-head"><div><div className="crumb">인사 › 근태 관리</div><h1>근태 관리</h1></div></div>
-        <div className="card"><div className="bd muted">교수만 접근할 수 있습니다.</div></div>
+        <div className="card"><div className="bd muted">지도교수·행정(위임 포함)만 접근할 수 있습니다.</div></div>
       </div>
     );
   }
@@ -268,7 +268,7 @@ export default function AttendanceAdmin() {
           <tbody>
             {members.map((u) => { const b = bals.find((x) => x.uid === u.id); return (
               <tr key={u.id}><td>{u.name}</td><td>{b ? b.granted : "—"}</td><td>{b ? b.used : "—"}</td><td>{b ? b.granted - b.used : "—"}</td>
-                <td><button className="btn ghost sm" data-testid={`aa-bal-${u.id}`} onClick={() => editBalance(u)}>조정</button></td></tr>
+                <td>{(u.id !== me?.id || me?.role === "prof") && <button className="btn ghost sm" data-testid={`aa-bal-${u.id}`} onClick={() => editBalance(u)}>조정</button>}</td></tr>
             ); })}
           </tbody>
         </table>

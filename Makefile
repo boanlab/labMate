@@ -24,8 +24,13 @@ help: ## 사용 가능한 명령 목록
 	  | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
 
 .PHONY: env
-env: ## .env 없으면 .env.example 에서 생성
-	@test -f .env || (cp .env.example .env && echo ".env 생성됨 — 비밀번호/시크릿을 수정하세요")
+env: ## .env 없으면 .env.example 에서 생성(시크릿·비밀번호는 무작위로 채움)
+	@test -f .env || ( \
+	  cp .env.example .env && \
+	  rnd() { head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n'; } && \
+	  sed -i "s|^JWT_SECRET=.*|JWT_SECRET=$$(rnd)|; s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$$(rnd)|; s|^ADMIN_PASSWORD=.*|ADMIN_PASSWORD=$$(rnd | cut -c1-16)|" .env && \
+	  echo ".env 생성됨 — JWT_SECRET·POSTGRES_PASSWORD·ADMIN_PASSWORD 를 무작위로 채웠습니다" && \
+	  echo "  관리자: $$(grep '^ADMIN_EMAIL=' .env | cut -d= -f2) / $$(grep '^ADMIN_PASSWORD=' .env | cut -d= -f2-)" )
 
 ## ─── 빌드/배포 ───
 .PHONY: build

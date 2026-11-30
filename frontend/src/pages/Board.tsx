@@ -13,6 +13,7 @@ import HtmlEditor from "../ui/HtmlEditorLazy";
 import { richHtml } from "../ui/richHtml";
 import { dateKST } from "../lib/date";
 import { useConfig } from "../api/config";
+import { safeFileUrl, safeLink } from "../lib/safeUrl";
 
 interface TFile { name: string; url: string; }
 interface Post { id: string; cat: string; title: string; body: string; link: string; by_id: string; views: number; comments: any[]; files?: TFile[]; created_at?: string; updated_by?: string; updated_at?: string; min_role?: string; }
@@ -162,14 +163,14 @@ export default function Board() {
             {open.min_role ? <tr><th>공개 범위</th><td><span className="badge s-wait">🔒 {minRoleLabel(open.min_role)}</span></td></tr> : null}
             <tr><th>조회</th><td>{open.views}</td></tr>
             <tr><th>작성·수정</th><td><AuthorMeta by={open.by_id} updatedBy={open.updated_by} createdAt={open.created_at} updatedAt={open.updated_at} nameOf={uname} className="" /></td></tr>
-            {open.link && <tr><th>링크</th><td><a className="lnk" href={open.link} target="_blank" rel="noreferrer">🔗 {open.link}</a></td></tr>}
+            {open.link && <tr><th>링크</th><td><a className="lnk" href={safeLink(open.link)} target="_blank" rel="noreferrer">🔗 {open.link}</a></td></tr>}
           </tbody></table>
           <div style={{ lineHeight: 1.7, minHeight: 60 }} dangerouslySetInnerHTML={{ __html: richHtml(open.body) || "<span class='muted'>본문 없음</span>" }} />
           {!!(open.files && open.files.length) && (
             <div style={{ marginTop: 12 }}>
               <div className="muted small" style={{ marginBottom: 4 }}>첨부파일</div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                {open.files.map((f, i) => <a key={i} className="badge s-info" href={f.url} target="_blank" rel="noreferrer" style={{ textDecoration: "none", padding: "5px 10px" }}>📎 {f.name}</a>)}
+                {open.files.map((f, i) => <a key={i} className="badge s-info" href={safeFileUrl(f.url)} target="_blank" rel="noreferrer" style={{ textDecoration: "none", padding: "5px 10px" }}>📎 {f.name}</a>)}
               </div>
             </div>
           )}

@@ -356,6 +356,8 @@ def set_balance(uid: str, body: schemas.BalanceSetIn, user: CurrentUser = Depend
         raise HTTPException(403, "권한이 없습니다")
     if not body.reason.strip():
         raise HTTPException(400, "조정 사유를 입력하세요")
+    if uid == user.id and user.role != "prof":
+        raise HTTPException(403, "본인 연차는 직접 조정할 수 없습니다 — 지도교수에게 요청하세요")
     b = _ensure_balance(db, uid)
     before = f"부여 {b.granted} · 사용 {b.used:g}"
     if body.granted is not None:

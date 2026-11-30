@@ -8,6 +8,10 @@
 """
 from __future__ import annotations
 
+from typing import Annotated
+
+from pydantic import AfterValidator
+
 import os
 import re
 import unicodedata
@@ -117,3 +121,34 @@ async def save_uploads(
                 os.remove(p)
         raise
     return out
+
+
+# ── 첨부·링크 값 검증 ──
+# 첨부(files[].url)와 링크(link)는 화면이 그대로 <a href> 에 넣는다. 검사하지 않으면 API 로
+# `javascript:` 나 외부 피싱 주소를 '첨부'처럼 꾸며 올릴 수 있다. 저장할 때도, 내보낼 때도(옛 데이터)
+# 안전한 값만 남긴다 — 첨부는 우리가 저장한 /uploads/… 만, 링크는 http(s) 와 앱 안 경로만.
+def _safe_url(u: object) -> bool:
+    return isinstance(u, str) and u.startswith("/uploads/") and ".." not in u and "\\" not in u
+
+
+def clean_files(v: list | None) -> list | None:
+    if v is None:
+        return None
+    out = []
+    for f in v:
+        if isinstance(f, dict) and _safe_url(f.get("url")):
+            out.append({**f, "name": str(f.get("name") or "file")[:200]})
+    return out
+
+
+def clean_link(v: str | None) -> str:
+    s = (v or "").strip()
+    low = s.lower()
+    if low.startswith(("http://", "https://")) or (s.startswith("/") and not s.startswith("//")):
+        return s[:500]
+    return ""
+
+
+SafeFiles = Annotated[list[dict], AfterValidator(clean_files)]
+SafeFilesOpt = Annotated[list[dict] | None, AfterValidator(clean_files)]
+SafeLink = Annotated[str, AfterValidator(clean_link)]

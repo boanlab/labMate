@@ -13,6 +13,7 @@ import { useColumnResize, useTableSort } from "../ui/tableTools";
 import { MentorNudge, collectSignals } from "../components/MentorNudge";
 import { WeeklyReview, collectWeekFacts } from "../components/WeeklyReview";
 import { sortMembers } from "./Members";
+import { safeLink } from "../lib/safeUrl";
 
 
 interface Project { id: string; code: string; name: string; agency: string; status: string; goals: Record<string, number>; start: string | null; end: string | null; lead_id: string; pm_id: string; members: string[]; meta?: Record<string, any>; }
@@ -557,7 +558,7 @@ export default function Dashboard() {
                 {selEv.type && <tr><th>유형</th><td>{selEv.type}</td></tr>}
                 {selEv.repeat && selEv.repeat !== "없음" && <tr><th>반복</th><td>{selEv.repeat}{selEv.until ? ` (~${selEv.until})` : ""}</td></tr>}
                 {selEv.attendees?.length ? <tr><th>참석</th><td>{selEv.attendees.map((uid: string) => dirName(uid)).join(", ")}</td></tr> : null}
-                {selEv.link && <tr><th>링크</th><td><a className="lnk" href={selEv.link} target="_blank" rel="noreferrer">{selEv.link}</a></td></tr>}
+                {selEv.link && <tr><th>링크</th><td><a className="lnk" href={safeLink(selEv.link)} target="_blank" rel="noreferrer">{selEv.link}</a></td></tr>}
               </tbody></table>
               {selEv.detail && <div style={{ marginTop: 10, lineHeight: 1.7 }} dangerouslySetInnerHTML={{ __html: richHtml(selEv.detail) }} />}
             </div>

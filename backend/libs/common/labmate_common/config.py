@@ -40,4 +40,19 @@ class Settings(BaseSettings):
         return self.env.lower() in ("production", "prod")
 
 
+# 저장소에 공개된 예시·기본값 — 이대로 운영하면 누구나 토큰을 위조하거나 관리자로 로그인할 수 있다
+PUBLIC_DEFAULTS = {
+    "jwt_secret": {"dev-insecure-secret-change-me", "change-me-to-a-long-random-secret"},
+    "admin_password": {"labmate-admin-1234"},
+}
+
+
+def insecure_settings(s: Settings) -> list[str]:
+    return [k for k, vals in PUBLIC_DEFAULTS.items() if getattr(s, k) in vals]
+
+
 settings = Settings()
+
+if settings.is_prod and (_bad := insecure_settings(settings)):
+    # 운영(ENV=production)에서 공개값으로 기동하지 않는다 — make env 가 무작위 값을 넣어 준다
+    raise RuntimeError(f"ENV=production 인데 공개된 기본값을 쓰고 있습니다: {', '.join(_bad).upper()} — .env 에서 바꾸세요")

@@ -9,6 +9,7 @@ import { useConfig, names } from "../api/config";
 import { Chips, formSnapshot, confirmDiscard, wonKo, won, ATTACH_ACCEPT } from "../ui/kit";
 import { useColumnResize, useTableSort } from "../ui/tableTools";
 import { pickApprover } from "../lib/approver";
+import { safeFileUrl } from "../lib/safeUrl";
 
 
 interface TFile { name: string; url: string; }
@@ -301,7 +302,7 @@ const EMPTY = { project_id: projects[0]?.id || "", category: "인건비", subcat
                 <td className="ell" title={x.title}>{x.title}</td>
                 {isAdmin && <td className="muted hide-sm">{uname(x.by_id)}</td>}
                 <td>{x.amount.toLocaleString()}원</td>
-                <td className="small hide-sm">{x.files?.length ? x.files.map((f, i) => <a key={i} href={f.url} target="_blank" rel="noreferrer" title={f.name} style={{ marginRight: 6 }}>📎{x.files!.length > 1 ? i + 1 : ""}</a>) : <span className="muted">—</span>}</td>
+                <td className="small hide-sm">{x.files?.length ? x.files.map((f, i) => <a key={i} href={safeFileUrl(f.url)} target="_blank" rel="noreferrer" title={f.name} style={{ marginRight: 6 }}>📎{x.files!.length > 1 ? i + 1 : ""}</a>) : <span className="muted">—</span>}</td>
                 {approvalOn && <td><span className={"badge " + (EXP_BADGE[x.status] || "s-mute")} data-testid={`e-status-${x.id}`}>{x.status}</span></td>}
                 <td style={{ whiteSpace: "nowrap" }}>
                   {approvalOn && x.by_id === me?.id && ["작성중", "반려"].includes(x.status)

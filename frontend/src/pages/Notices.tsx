@@ -12,6 +12,7 @@ import { htmlToPlain, plainToHtml, stripHtml } from "../ui/html";
 import HtmlEditor from "../ui/HtmlEditorLazy";
 import { PageHeader, Card, AuthorMeta, Req, formSnapshot, confirmDiscard, ATTACH_ACCEPT } from "../ui/kit";
 import { useColumnResize, useTableSort } from "../ui/tableTools";
+import { safeFileUrl, safeLink } from "../lib/safeUrl";
 
 interface TFile { name: string; url: string; }
 interface Notice { id: string; title: string; body: string; by_id: string; required: boolean; due: string | null; acked_user_ids: string[]; link?: string; files?: TFile[]; target_user_ids?: string[]; updated_by?: string; created_at?: string; updated_at?: string; }
@@ -146,12 +147,12 @@ export default function Notices() {
             <tr><th>대상</th><td>{(open.target_user_ids && open.target_user_ids.length) ? `선택 ${open.target_user_ids.length}명 · ${open.target_user_ids.map(uname).join(", ")}` : "전체 연구원"}</td></tr>
           </tbody></table>
           <div style={{ lineHeight: 1.7 }} dangerouslySetInnerHTML={{ __html: richHtml(open.body) || "<span class='muted'>내용 없음</span>" }} />
-          {open.link && <div style={{ marginTop: 12 }}><a className="lnk small" href={open.link} target="_blank" rel="noreferrer">🔗 {open.link}</a></div>}
+          {open.link && <div style={{ marginTop: 12 }}><a className="lnk small" href={safeLink(open.link)} target="_blank" rel="noreferrer">🔗 {open.link}</a></div>}
           {!!(open.files && open.files.length) && (
             <div style={{ marginTop: 12 }}>
               <div className="muted small" style={{ marginBottom: 4 }}>첨부파일</div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                {open.files.map((f, i) => <a key={i} className="badge s-info" href={f.url} target="_blank" rel="noreferrer" style={{ textDecoration: "none", padding: "5px 10px" }}>📎 {f.name}</a>)}
+                {open.files.map((f, i) => <a key={i} className="badge s-info" href={safeFileUrl(f.url)} target="_blank" rel="noreferrer" style={{ textDecoration: "none", padding: "5px 10px" }}>📎 {f.name}</a>)}
               </div>
             </div>
           )}
