@@ -79,7 +79,11 @@ export default function Payroll() {
   const nameOf = useDirectory();
   // 재직 기간 밖 월은 잠금
   const active = (u: User, mm: string) => { const ym = `${year}-${mm}`; if (u.join_date && ym < u.join_date.slice(0, 7)) return false; if (u.exit_date && ym > u.exit_date.slice(0, 7)) return false; return true; };
-  const stuBudget = (projId: string) => budgets.find((b) => b.project_id === projId && b.category === "학생인건비") || { allocated: 0, spent: 0 };
+  // 지금 연차 학생인건비 — 쓸 수 있는 돈(편성 + 이월받음 − 이월보냄)을 allocated 로 본다
+  const stuBudget = (projId: string) => {
+    const b: any = budgets.find((x) => x.project_id === projId && x.category === "학생인건비");
+    return b ? { allocated: b.allocated + (b.carry_in || 0) - (b.carry_out || 0), spent: b.spent } : { allocated: 0, spent: 0 };
+  };
   // 기간 판정은 해당 연도 기간 기준(미입력 시 총 과제기간 폴백)
   const projPeriod = (p: Project): [string, string] => { const m = p.meta || {}; return (m.year_start || m.year_end) ? [m.year_start || "", m.year_end || ""] : [p.start || "", p.end || ""]; };
   // 과제 기간이 선택 연도를 포함하는지 / 특정 월이 과제 기간 내인지

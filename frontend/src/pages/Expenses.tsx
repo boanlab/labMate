@@ -69,7 +69,8 @@ export default function Expenses() {
 
   // 지금 고른 과제·비목의 잔액 — 초과 집행을 등록 전에 알아챌 수 있게 한다
   const curBudget = budgets.find((b) => b.project_id === form.project_id && b.category === form.category);
-  const remain = curBudget ? curBudget.allocated - curBudget.spent : null;
+  // 잔액 = 편성 + 이월받음 − 이월보냄 − 집행(지금 연차 기준 — 서버는 집행일 연차로 다시 검사한다)
+  const remain = curBudget ? curBudget.allocated + ((curBudget as any).carry_in || 0) - ((curBudget as any).carry_out || 0) - curBudget.spent : null;
   const afterRemain = remain === null ? null : remain - (form.amount || 0);
 
   const tableRef = useColumnResize("expenses");
@@ -108,7 +109,7 @@ export default function Expenses() {
       if (pr.length && !form.project_id) setForm((f) => ({ ...f, project_id: pr[0].id }));
       setUsers((await api.get<any[]>("/members/users")).data);
       // 집행 등록 시 '이 비목에 얼마 남았는지'를 그 자리에서 보여주기 위해 예산도 함께 받는다
-      api.get<{ project_id: string; category: string; allocated: number; spent: number }[]>("/funds/budgets?current=true")
+      api.get<{ project_id: string; category: string; allocated: number; carry_in?: number; carry_out?: number; spent: number }[]>("/funds/budgets?current=true")
         .then((r) => setBudgets(r.data)).catch(() => {});
     } catch (e) { setErr(apiError(e)); } finally { setLoaded(true); }
   }
