@@ -146,8 +146,10 @@ export default function Calendar() {
       // 과제 마일스톤 — 참여 과제(교수·행정·위임은 전체)의 미완료 마일스톤 마감
       try {
         const ms = (await api.get<any[]>("/projects/milestones")).data || [];
+        const canOpenProjects = !["staff", "admin"].includes(me?.role || "");   // 행정·관리자는 /projects 화면을 못 연다
         ms.forEach((m) => {
           if (!m.due || m.done) return;
+          if (m.project_kind !== "grant" && !canOpenProjects) return;
           out.push({
             id: `ms-${m.id}`, title: `◆ ${m.name}`, date: m.due, type: "마감", src: "milestone",
             by_id: "", detail: `마일스톤 · ${m.project_code}`,

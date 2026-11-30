@@ -51,18 +51,21 @@ def derive(user: CurrentUser, db: Session) -> list[Derived]:
         out.append(Derived(id=f"td-{t.id}", kind="task", title=title,
                            body=t.title, link=f"{'/grants' if live[t.project_id] == 'grant' else '/projects'}?open={t.project_id}", ref_id=t.id))
 
-    # 내가 책임자·실무담당·참여자인 과제의 마일스톤 마감 — 과제 일정의 큰 마디라 업무보다 조금 일찍(14일) 알린다
-    for p in db.scalars(select(Project)):
-        if user.id not in (p.lead_id, p.pm_id) and user.id not in (p.members or []):
+    # 내가 책임자·실무담당·참여자인 과제의 마일스톤 마감 — 과제 일정의 큰 마디라 업무보다 조금 일찍(14일) 알린다.
+    # 내가 참여하는, 아직 끝나지 않은 과제만(끝난 과제의 미완료 마일스톤을 계속 '지남'으로 알리지 않게).
+    # 마일스톤은 한 번에 읽는다(과제마다 따로 조회하던 N+1 제거)
+    mine = {p.id: p for p in db.scalars(select(Project))
+            if (user.id in (p.lead_id, p.pm_id) or user.id in (p.members or [])) and not (p.end and p.end < today)}
+    ms_rows = list(db.scalars(select(Milestone).where(Milestone.project_id.in_(list(mine)), Milestone.done.is_(False),
+                                                      Milestone.due.isnot(None)))) if mine else []
+    for m in ms_rows:
+        p = mine[m.project_id]
+        left = (m.due - today).days
+        if left > MS_DUE_DAYS:
             continue
-        for m in db.scalars(select(Milestone).where(Milestone.project_id == p.id, Milestone.done.is_(False),
-                                                    Milestone.due.isnot(None))):
-            left = (m.due - today).days
-            if left > MS_DUE_DAYS:
-                continue
-            title = f"마일스톤 D-{left}" if left >= 0 else f"마일스톤 {-left}일 지남"
-            out.append(Derived(id=f"ms-{m.id}", kind="project", title=title, body=f"{p.code} · {m.name}",
-                               link=f"{'/grants' if p.kind == 'grant' else '/projects'}?open={p.id}", ref_id=m.id))
+        title = f"마일스톤 D-{left}" if left >= 0 else f"마일스톤 {-left}일 지남"
+        out.append(Derived(id=f"ms-{m.id}", kind="project", title=title, body=f"{p.code} · {m.name}",
+                           link=f"{'/grants' if p.kind == 'grant' else '/projects'}?open={p.id}", ref_id=m.id))
 
     if user.role not in MANAGER and not user.delegated_admin:
         return out

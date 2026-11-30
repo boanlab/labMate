@@ -92,6 +92,10 @@ def make_data_admin_router(service_name: str, after_import=None) -> APIRouter:
                 if rows:
                     db.execute(t.insert(), [_coerce(t, row) for row in rows])
             _resync_sequences(db, [t for t in Base.metadata.sorted_tables if t.name in tables])
+            if "event_outbox" in tables:
+                # 백업 시점의 미발송 이벤트를 복구 뒤 다시 내보내지 않는다(옛 상태가 지금을 덮지 않게)
+                from sqlalchemy import text as _t
+                db.execute(_t("UPDATE event_outbox SET sent = true"))
             if after_import:
                 after_import(db)
             record(db, _, "데이터 복구", service_name, f"{sum(len(v) for v in tables.values())}건")

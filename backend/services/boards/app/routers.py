@@ -155,9 +155,10 @@ def update_notice(nid: str, body: schemas.NoticeIn, user: CurrentUser = Depends(
     notify(db, recipients=[u for u in after if u not in before], kind="notice", title="새 공지",
            body=f"{user.name}님이 공지 '{n.title}'의 확인 대상으로 회원님을 지정했습니다", link=f"/notices?open={n.id}",
            actor=user, ref_id=n.id)
-    notify(db, recipients=[u for u in before if u not in after], kind="notice", title="공지 대상 제외",
-           body=f"{user.name}님이 공지 '{n.title}' 확인 대상에서 회원님을 제외했습니다", link="/notices",
-           actor=user, ref_id=n.id)
+    if after:   # '전체'로 바꾸면(대상 없음 = 모두) 기존 대상은 빠진 게 아니라 그대로 대상이다
+        notify(db, recipients=[u for u in before if u not in after], kind="notice", title="공지 대상 제외",
+               body=f"{user.name}님이 공지 '{n.title}' 확인 대상에서 회원님을 제외했습니다", link="/notices",
+               actor=user, ref_id=n.id)
     db.commit(); db.refresh(n)
     return n
 
@@ -677,7 +678,13 @@ def update_approval(aid: str, body: schemas.ApprovalIn, user: CurrentUser = Depe
     if body.draft:
         a.status = "임시저장"
     elif a.status == "진행" and a.steps and (a.steps[0].get("uid") != first_before or content_changed):
-        _notify_current_approver(db, a, user)   # 진행 중 결재선·내용 변경 — 지금 결재자에게 다시 알린다
+        # 진행 중 결재선·내용 변경 — 지금 결재자에게 다시 알리고, 결재 요청을 받았다가 빠진 사람에게도 알린다
+        # (아직 아무도 결재하지 않은 상태라 요청을 받은 사람은 첫 결재자뿐이다)
+        _notify_current_approver(db, a, user)
+        if first_before and first_before not in {x.get("uid") for x in a.steps}:
+            notify(db, recipients=[first_before], kind="approval", title="결재선 변경",
+                   body=f"{user.name}님이 '{a.title}' 결재선에서 회원님을 뺐습니다(결재하지 않아도 됩니다)",
+                   link="/approvals", actor=user, ref_id=a.id)
     elif a.status == "임시저장":            # 임시저장 → 상신
         if not a.steps:
             raise HTTPException(400, "결재선에 최소 1명의 결재자를 지정하세요")
@@ -828,6 +835,12 @@ def delete_approval(aid: str, user: CurrentUser = Depends(get_current_user), db:
         raise HTTPException(403, "본인 기안만 삭제할 수 있습니다")
     if any(s.get("decision") for s in a.steps):
         raise HTTPException(409, "이미 결재가 시작되어 삭제할 수 없습니다")
+    idx = _current_index(a.steps)
+    if a.status == "진행" and idx is not None:   # 결재 요청을 받았던 사람에게 더는 할 일이 없다고 알린다
+        notify(db, recipients=[a.steps[idx].get("uid")], kind="approval", title="결재 문서 삭제",
+               body=f"{user.name}님이 '{a.title}' 문서를 삭제했습니다(결재하지 않아도 됩니다)", link="/approvals",
+               actor=user, ref_id=a.id)
+    record(db, user, "결재 문서 삭제", a.doc_no, a.title)
     a.deleted_at = datetime.now(timezone.utc)
     _emit_state(db, a, status="삭제")
     db.commit()
@@ -842,12 +855,13 @@ def resync_linked(body: schemas.ResyncIn | None = None, _: CurrentUser = Depends
       — 관리자가 직접 실행하는 정리 작업이라 이 표를 믿는다. 없으면 소비 측이 승인을 새로 반영하지 않는다.
     소비 측은 같은 상태가 다시 와도 결과가 같다(멱등).
     """
-    latest: dict[str, Approval] = {}
+    # (연결 대상, 기안자)마다 최신 문서 — 남이 같은 대상에 건 문서가 정상 문서를 가리지 않게(소비 측은 기안자≠신청자를 무시)
+    latest: dict[tuple[str, str], Approval] = {}
     rows = db.scalars(select(Approval).where(Approval.source_ref != "").order_by(Approval.created_at)
                       .execution_options(include_deleted=True))
     for a in rows:
         if _linked_kind(a):
-            latest[a.source_ref] = a                       # 생성 순으로 덮어 마지막(최신)만 남긴다
+            latest[(a.source_ref, a.by_id)] = a            # 생성 순으로 덮어 마지막(최신)만 남긴다
     for a in latest.values():
         st = "삭제" if a.deleted_at else a.status
         decider = _final_decider_of(a) if st == "승인" else None
@@ -858,6 +872,7 @@ def resync_linked(body: schemas.ResyncIn | None = None, _: CurrentUser = Depends
             "org": a.org_id, "approval_id": a.id, "source_ref": a.source_ref, "status": st,
             "drafter_id": a.by_id, "amount": a.amount, "decider": decider, "resync": True,
         })
+    record(db, _, "전자결재 연동 재동기화", "", f"{len(latest)}건")
     db.commit()
     return {"detail": f"연동 문서 {len(latest)}건의 상태를 다시 보냈습니다"}
 

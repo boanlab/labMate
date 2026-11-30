@@ -133,12 +133,13 @@ export default function Meetings() {
     const actions = form.actions.map((a) => ({ ...a }));
     // 관련 과제가 있으면 신규 액션을 세부 업무(예정)로 등록하고 task_id 연결
     const notLinked: string[] = [];
+    const created: string[] = [];   // 이번 저장에서 새로 만든 업무 — 회의록 저장이 실패하면 되돌린다
     if (form.project_id) {
       for (const a of actions) {
         if (!a.task_id && a.title.trim()) {
           try {
             const r = await api.post<any>(`/projects/projects/${form.project_id}/tasks`, { title: a.title, assignee_id: a.assignee_id || "", due: a.due || null, status: "예정" });
-            a.task_id = r.data.id;
+            a.task_id = r.data.id; created.push(r.data.id);
           } catch (e) { notLinked.push(`'${a.title}' — ${apiError(e)}`); }   // 연결 못 한 액션은 회의록에서 직접 체크
         }
       }
@@ -149,7 +150,11 @@ export default function Meetings() {
       else await api.post("/boards/meetings", payload);
       setEditing(null); load();
       if (notLinked.length) setErr(`회의록은 저장했지만 세부업무로 넘기지 못한 액션이 있습니다(회의록에서 직접 완료 체크): ${notLinked.join(" · ")}`);
-    } catch (e) { setErr(apiError(e)); }
+    } catch (e) {
+      // 회의록이 저장되지 않았으면(동시 수정 409 등) 방금 만든 업무를 지운다 — 다시 저장할 때 업무가 중복으로 생기지 않게
+      await Promise.all(created.map((id) => api.delete(`/projects/tasks/${id}`).catch(() => { /* */ })));
+      setErr(apiError(e));
+    }
   }
   async function del(m: Meeting) {
     if (!await confirmDialog("회의록을 삭제할까요?")) return;

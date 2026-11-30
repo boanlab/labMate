@@ -79,8 +79,10 @@ export function Milestones({ projectId, start, end, canEdit }: { projectId: stri
                 onChange={() => patch(m, { done: !m.done })} style={{ width: "auto", margin: 0 }} />
               <span style={{ flex: 1, minWidth: 120, textDecoration: m.done ? "line-through" : "none", color: m.done ? "var(--sub)" : "inherit" }}>{m.name}</span>
               {canEdit
-                ? <input type="date" aria-label={`${m.name} 마감일`} data-testid={`ms-due-${m.id}`} value={m.due || ""} min={start || undefined} max={end || undefined}
-                    onChange={(e) => patch(m, { due: e.target.value || null })} style={{ width: "auto", margin: 0 }} />
+                ? <input type="date" aria-label={`${m.name} 마감일`} data-testid={`ms-due-${m.id}`} defaultValue={m.due || ""} key={`${m.id}-${m.due}`}
+                    min={start || undefined} max={end || undefined}
+                    // 칸을 벗어날 때 저장 — 키보드로 연도를 치는 중간값(0002…)이 서버로 가지 않게
+                    onBlur={(e) => { const v = e.target.value || null; if (v !== (m.due || null)) patch(m, { due: v }); }} style={{ width: "auto", margin: 0 }} />
                 : <span className="muted small">{m.due || "—"}</span>}
               <DueBadge m={m} today={today} />
               {canEdit && <>

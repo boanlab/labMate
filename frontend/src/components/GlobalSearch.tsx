@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, silent } from "../api/client";
 import { Icon } from "../ui/icons";
+import { useAuth } from "../auth/AuthContext";
 
 /**
  * 전역 검색(Ctrl/Cmd+K) — 10개 모듈을 이름으로 한 번에 찾는다.
@@ -23,6 +24,7 @@ const GROUPS = [
 ];
 
 export function GlobalSearch() {
+  const { me } = useAuth();
   const nav = useNavigate();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -46,7 +48,13 @@ export function GlobalSearch() {
     setCursor(0);
     inputRef.current?.focus();
     if (rows) return;
-    Promise.all(GROUPS.map((g) =>
+    // 내 역할로 열 수 없는 화면의 결과는 찾지 않는다(App.tsx 라우트 권한과 같은 기준) — 누르면 '접근 권한 없음'만 보였다
+    const r = me?.role || "";
+    const staffLike = r === "staff";
+    const blocked = new Set<string>(
+      r === "admin" ? ["공지", "게시글", "회의록", "연구과제", "프로젝트", "세부업무", "연구노트", "실적"]
+      : staffLike ? ["게시글", "회의록", "프로젝트", "연구노트"] : []);
+    Promise.all(GROUPS.filter((g) => !blocked.has(g.g)).map((g) =>
       api.get<any[]>(g.url, silent).then((r) => (r.data || []).map((x) => ({
         group: g.g, title: String(g.t(x) || ""), sub: String(g.s(x) || ""), to: g.to(x),
       }))).catch(() => [] as Hit[])))

@@ -84,11 +84,12 @@ function normalizeDateCells(wb: XLSX.WorkBook) {
   }
 }
 
-export function SheetImport({ entity, onDone, onResult, testid = "sheet" }: { entity: SheetEntity; onDone?: () => void; onResult?: (r: { label: string; msg: string; errors: string[] }) => void; testid?: string }) {
+export function SheetImport({ entity, onDone, onResult, testid = "sheet" }: { entity: SheetEntity; onDone?: () => void; onResult?: (r: { label: string; msg: string; errors: string[]; notes?: string[] }) => void; testid?: string }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [errors, setErrors] = useState<string[]>([]);
+  const [notes, setNotes] = useState<string[]>([]);   // 발급 정보(임시 비밀번호 등) — 실패와 따로
   const fileRef = useRef<HTMLInputElement>(null);
 
   async function defs(): Promise<SheetDef[]> {
@@ -193,10 +194,10 @@ export function SheetImport({ entity, onDone, onResult, testid = "sheet" }: { en
       }
       const summary = `완료 — 추가 ${added}건, 수정 ${updated}건${errs.length ? `, 오류 ${errs.length}건` : ""}.`
         + (notes.length ? " 아래 발급 정보는 지금만 보이니 전달하세요." : "");
-      const lines = [...notes, ...errs];
       setMsg(summary);
-      setErrors(lines);
-      onResult?.({ label: entity.label, msg: summary, errors: lines });
+      setErrors(errs);
+      setNotes(notes);
+      onResult?.({ label: entity.label, msg: summary, errors: errs, notes });
       if (added + updated > 0) onDone?.();
     } catch (e) { const m = apiError(e); setMsg(m); onResult?.({ label: entity.label, msg: m, errors: [] }); }
     finally { setBusy(false); if (fileRef.current) fileRef.current.value = ""; }
@@ -222,6 +223,11 @@ export function SheetImport({ entity, onDone, onResult, testid = "sheet" }: { en
                   style={{ minWidth: 0, maxWidth: "100%" }} onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); }} />
               </div>
               {msg && <div className="io" style={{ marginTop: 10 }} data-testid={`${testid}-msg`}>{msg}</div>}
+              {!!notes.length && (
+                <div className="io" style={{ marginTop: 8, maxHeight: 200, overflow: "auto" }} data-testid={`${testid}-notes`}>
+                  {notes.map((e, i) => <div key={i} className="small">{e}</div>)}
+                </div>
+              )}
               {!!errors.length && (
                 <div className="form-err" style={{ marginTop: 8, maxHeight: 160, overflow: "auto" }}>
                   {errors.slice(0, 50).map((e, i) => <div key={i} className="small">{e}</div>)}

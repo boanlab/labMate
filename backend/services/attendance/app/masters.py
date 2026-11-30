@@ -10,6 +10,8 @@ DEFAULTS: dict[str, Any] = {
         {"name": "반차", "deduct": True, "fraction": 0.5},
         {"name": "병가", "deduct": False, "fraction": 1.0},
         {"name": "공가", "deduct": False, "fraction": 1.0},
+        {"name": "학회", "deduct": False, "fraction": 1.0},   # 화면 기본 목록과 맞춤(설정이 비어도 차감되지 않게)
+        {"name": "출장", "deduct": False, "fraction": 1.0},
     ],
     # 연 부여 연차 기본 일수
     "annual_leave_default": 15,
