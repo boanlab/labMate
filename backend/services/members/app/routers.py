@@ -11,6 +11,7 @@ from labmate_common.config import settings
 from labmate_common.db import get_db
 from labmate_common.audit import record
 from labmate_common.deps import CurrentUser, get_current_user, get_current_user_pending
+from labmate_common.events import USER_STREAM, emit
 from labmate_common.security import (
     create_access_token,
     create_download_token,
@@ -421,6 +422,7 @@ def update_user(user_id: str, body: schemas.UserUpdate, actor: CurrentUser = Dep
         from datetime import date as _date
         if data["active"] is False:
             _revoke_sessions(user)
+            emit(db, USER_STREAM, {"type": "deactivated", "user_id": user.id, "org": user.org_id})   # 푸시 구독 정리
             if not user.exit_date:
                 user.exit_date = _date.today()
         elif data["active"] is True:
@@ -459,6 +461,7 @@ def delete_user(user_id: str, actor: CurrentUser = Depends(_require_manage), db:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "본인 계정은 삭제할 수 없습니다")
     _guard_target(actor, user)
     record(db, actor, "구성원 삭제", user.name, user.email)
+    emit(db, USER_STREAM, {"type": "deleted", "user_id": user.id, "org": user.org_id})
     db.delete(user)
     db.commit()
 

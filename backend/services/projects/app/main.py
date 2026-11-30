@@ -17,8 +17,9 @@ from labmate_common.audit import make_audit_router
 from labmate_common.tenancy import OrgMiddleware
 from labmate_common.dataadmin import make_data_admin_router
 from labmate_common.notifications import Notification, make_notifications_router  # noqa: F401
-from labmate_common.push import PushSubscription, make_push_router  # noqa: F401
+from labmate_common.push import PushSubscription, make_push_router, on_user_event  # noqa: F401
 from .routers import router
+from labmate_common.events import USER_STREAM, run_consumer, start_background
 
 
 @asynccontextmanager
@@ -40,7 +41,10 @@ async def lifespan(app: FastAPI):
         ("publications", "sub", "index_type"),
     ])
     _migrate_goal_keys(engine)
+    tasks = start_background(run_consumer(USER_STREAM, "projects-push", on_user_event))   # 퇴실자 푸시 구독 정리
     yield
+    for t in tasks:
+        t.cancel()
 
 
 def _migrate_goal_keys(engine) -> None:

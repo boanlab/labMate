@@ -36,6 +36,7 @@ from .tenancy import current_org
 log = logging.getLogger("labmate.events")
 
 APPROVAL_STREAM = "labmate:approvals"
+USER_STREAM = "labmate:users"   # 구성원 비활성화·삭제 → 다른 서비스가 그 사람 데이터(푸시 구독 등)를 정리
 MAX_DELIVERIES = 20             # 이만큼 거듭 실패하면 dead-letter 로 옮기고 넘어간다(무한 재시도 방지)
 STREAM_MAXLEN = 50_000          # 대략값(~) — 오래된 이벤트는 잘라 낸다(소비 측은 desired state 라 문제없음)
 

@@ -15,6 +15,7 @@ from labmate_common.tenancy import OrgMiddleware
 from labmate_common.dataadmin import make_data_admin_router
 from .models import UserPref  # noqa: F401 — create_all 대상 등록
 from .routers import router
+from labmate_common.events import OutboxEvent, run_relay, start_background  # noqa: F401 — create_all 대상
 
 
 @asynccontextmanager
@@ -36,7 +37,10 @@ async def lifespan(app: FastAPI):
     ])
     from .seed import ensure_admin                     # 첫 배포 자동 관리자 시드(.env)
     ensure_admin()
+    tasks = start_background(run_relay())      # 구성원 이벤트 outbox → Redis Stream
     yield
+    for t in tasks:
+        t.cancel()
 
 
 app = FastAPI(title="LabMate Members Service", version="0.1.0", lifespan=lifespan)

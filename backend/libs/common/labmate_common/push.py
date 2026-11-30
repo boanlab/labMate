@@ -84,6 +84,16 @@ def push_to_users(db: Session, user_ids: list[str], *, title: str, body: str, ur
     threading.Thread(target=_dispatch, args=(subs, payload), daemon=True).start()
 
 
+def on_user_event(db: Session, ev: dict) -> None:
+    """구성원 이벤트(members → labmate:users) 소비 — 비활성화·삭제된 사람의 이 서비스 푸시 구독을 지운다.
+
+    로그아웃은 그 기기의 구독만 지운다. 퇴실 처리된 사람의 다른 기기·공용 PC 구독이 남아 결재·휴가 알림이
+    계속 가던 문제. 다시 활성화되면 다음 로그인 때 화면이 구독을 새로 등록한다.
+    """
+    if ev.get("type") in ("deactivated", "deleted") and ev.get("user_id"):
+        db.execute(delete(PushSubscription).where(PushSubscription.user_id == ev["user_id"]))
+
+
 # ── 구독 API ──
 class SubKeys(BaseModel):
     p256dh: str = ""
