@@ -12,6 +12,7 @@ dependencies = [
     "pyjwt>=2.9",
     "bcrypt>=4.1",
     "python-multipart>=0.0.9",
+    "redis>=5.0",                # events(서비스 간 이벤트) — Redis Streams
 ]
 
 [build-system]

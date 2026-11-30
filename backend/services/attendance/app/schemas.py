@@ -81,6 +81,7 @@ class LeaveOut(LeaveIn):
     uid: str
     status: str
     approver_id: str
+    approval_id: str = ""            # 연결된 전자결재 문서
     created_at: datetime | None = None
     model_config = {"from_attributes": True}
 

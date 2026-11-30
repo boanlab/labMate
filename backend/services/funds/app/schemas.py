@@ -66,6 +66,7 @@ class ExpenseOut(ExpenseIn):
     id: str
     by_id: str
     status: str
+    approval_id: str = ""            # 연결된 전자결재 문서
     model_config = {"from_attributes": True}
 
 

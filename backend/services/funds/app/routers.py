@@ -144,6 +144,13 @@ def create_expense(body: schemas.ExpenseIn, user: CurrentUser = Depends(get_curr
     return e
 
 
+def _guard_in_approval(db: Session, e: Expense, what: str) -> None:
+    """결재가 걸려 있는 동안은 고치지 못한다 — 고치면 결재 문서와 내용·상태가 어긋난다."""
+    if _approval_on(db) and e.status in ("상신", "승인", "지급"):
+        how = "전자결재에서 회수한 뒤" if e.status == "상신" else "결재자가 승인취소·반려한 뒤"
+        raise HTTPException(409, f"결재 중이거나 승인된 건은 {what}할 수 없습니다 — {how} {what}하세요")
+
+
 @router.put("/expenses/{eid}", response_model=schemas.ExpenseOut)
 def update_expense(eid: str, body: schemas.ExpenseIn, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
     e = db.get(Expense, eid)
@@ -151,6 +158,7 @@ def update_expense(eid: str, body: schemas.ExpenseIn, user: CurrentUser = Depend
         raise HTTPException(404, "집행 내역 없음")
     if e.by_id != user.id and not _fin_admin(user):
         raise HTTPException(403, "수정 권한이 없습니다")
+    _guard_in_approval(db, e, "수정")
     counted = e.status in ("집행", "승인", "지급")                       # 예산에 이미 반영된 상태인가
     if counted:
         _apply_budget_spend(db, e.project_id, e.category, -e.amount)    # 기존 집행액 되돌림
@@ -172,6 +180,7 @@ def delete_expense(eid: str, user: CurrentUser = Depends(get_current_user), db: 
         raise HTTPException(404, "집행 내역 없음")
     if e.by_id != user.id and not _fin_admin(user):
         raise HTTPException(403, "삭제 권한이 없습니다")
+    _guard_in_approval(db, e, "삭제")
     if e.status in ("집행", "승인", "지급"):                             # 예산에 반영된 건만 되돌린다
         _apply_budget_spend(db, e.project_id, e.category, -e.amount)
     e.deleted_at = datetime.now(timezone.utc)
@@ -180,16 +189,19 @@ def delete_expense(eid: str, user: CurrentUser = Depends(get_current_user), db: 
 
 @router.post("/expenses/{eid}/submit", response_model=schemas.ExpenseOut)
 def submit_expense(eid: str, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    """상신 가능 여부만 확인한다(상태는 바꾸지 않는다).
+
+    화면은 이 확인을 통과하면 전자결재 문서를 만들고, 문서가 '진행'이 되면 app/sync.py 가
+    이 건을 '상신'으로 바꾼다. 상태를 여기서 먼저 바꾸면 결재 문서 생성이 실패했을 때
+    문서 없는 '상신'으로 고착된다.
+    """
     e = db.get(Expense, eid)
     if not e or e.by_id != user.id:
         raise HTTPException(404, "청구 없음")
     if e.status not in ("작성중", "반려"):
         raise HTTPException(409, "작성중이거나 반려된 건만 상신할 수 있습니다")
-    # 증빙 미첨부 시 상신 차단
-    if e.amount > 0 and not e.files:
+    if e.amount > 0 and not e.files:              # 증빙 미첨부 시 상신 차단
         raise HTTPException(400, "증빙 파일을 첨부해야 상신할 수 있습니다")
-    e.status = "상신"
-    db.commit(); db.refresh(e)
     return e
 
 
@@ -202,27 +214,8 @@ def _apply_budget_spend(db: Session, project_id: str, category: str, delta: int)
     b.spent = max(0, (b.spent or 0) + delta)
 
 
-@router.post("/expenses/{eid}/decide", response_model=schemas.ExpenseOut)
-def decide_expense(eid: str, decision: str, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
-    if not _fin_admin(user):
-        raise HTTPException(403, "승인 권한이 없습니다")
-    e = db.get(Expense, eid)
-    if not e:
-        raise HTTPException(404, "청구 없음")
-    if e.status not in ("상신", "승인"):
-        raise HTTPException(409, "상신 상태의 청구만 처리할 수 있습니다")
-    was_approved = e.status == "승인"
-    if decision == "승인":
-        if not was_approved:                        # 승인 시 예산 집행액 증가
-            _apply_budget_spend(db, e.project_id, e.category, e.amount)
-        e.status = "승인"
-    else:
-        if was_approved:                            # 승인 취소 시 집행액 복원
-            _apply_budget_spend(db, e.project_id, e.category, -e.amount)
-        e.status = "반려"
-    record(db, user, f"청구 {decision}", e.title, f"{e.amount:,}원")
-    db.commit(); db.refresh(e)
-    return e
+# 결재 승인·반려·회수는 전자결재 문서 상태를 따른다 — app/sync.py 가 결재 이벤트를 받아 반영한다.
+# (예전 /expenses/{id}/decide 는 결재 화면이 직접 부르고 실패를 삼켜 상태가 어긋났다)
 
 
 @router.post("/expenses/{eid}/pay", response_model=schemas.ExpenseOut)

@@ -78,6 +78,24 @@ make restore FILE=data/backups/labmate_<시각>.tar.gz   # 현재 데이터를 �
 **범위가 한 곳에서 다릅니다** — mentor 서비스는 화면 백업에 들어가지 않습니다(OpenRouter 키가 백업
 파일로 새지 않도록). CLI `make backup` 은 `pg_dumpall` 이라 포함되며, 키는 암호화된 상태입니다.
 
+## 서비스 간 연동(전자결재 → 휴가·연구비 집행)
+
+서비스는 서로 직접 호출하지 않습니다. 전자결재 문서 상태가 바뀌면 boards 가 같은 DB 트랜잭션에
+이벤트를 남기고(`event_outbox`), 백그라운드 relay 가 Redis Stream `labmate:approvals` 로 옮깁니다.
+attendance·funds 는 consumer group(`attendance`·`funds`)으로 읽어 휴가·집행 상태를 맞춥니다.
+
+- Redis 가 잠시 죽어도 이벤트는 outbox 에 남았다가 살아나면 나갑니다.
+- 소비 측이 죽어 있어도 Stream 에 남았다가 기동하면 처리합니다(처리 후에만 ACK).
+- 반영까지 보통 1~2초 걸립니다.
+- 최종 승인은 지도교수·행정·위임만 할 수 있습니다(휴가·집행 연결 문서). 소비 측도 다시 확인합니다.
+
+예전 버전(화면이 직접 넘기던 방식)에서 어긋난 상태는 관리자 토큰으로 한 번 재동기화하세요.
+같은 상태를 다시 보내는 것이라 여러 번 해도 결과가 같습니다.
+
+```bash
+curl -X POST -H "Authorization: Bearer <관리자 access 토큰>" http://localhost:8080/api/boards/approvals/resync
+```
+
 ## 트러블슈팅
 
 | 증상 | 조치 |
@@ -86,3 +104,4 @@ make restore FILE=data/backups/labmate_<시각>.tar.gz   # 현재 데이터를 �
 | 로그인 안 됨 / 관리자 없음 | `make seed` (`.env` 기반, 멱등) |
 | 포트 충돌 | `.env` 의 `GATEWAY_PORT` 변경 후 `make up` |
 | 완전 초기화 | 데이터만 `make reset` · DB 파일까지 `make purge` |
+| 결재했는데 휴가·집행 상태가 안 바뀜 | `docker compose logs boards-service attendance-service funds-service` 에서 `event` 경고 확인 · Redis 동작 확인 · 위 재동기화 |

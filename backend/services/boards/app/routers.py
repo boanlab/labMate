@@ -16,6 +16,7 @@ from labmate_common.audit import record
 from labmate_common.deps import CurrentUser, get_current_user, require_roles
 from labmate_common.uploads import IMAGE_EXT
 from labmate_common.notifications import notify
+from labmate_common.events import APPROVAL_STREAM, emit
 
 from . import schemas
 from .masters import DEFAULTS
@@ -545,6 +546,42 @@ def _make_doc_no(db: Session, doc_type: str) -> str:
     return f"{head}{seq:03d}"
 
 
+# ── 연동 문서(휴가·연구비 집행) ──
+# 결재 결과를 휴가·집행에 넘기는 일은 서버가 한다. 문서 상태가 바뀔 때마다 "지금 이 상태"를
+# 이벤트로 남기면(outbox → Redis Stream) attendance·funds 가 받아 자기 데이터에 맞춘다.
+# 예전에는 결재 화면이 결과를 직접 넘기고 실패를 삼켜서 회수·삭제·승인취소가 반영되지 않았다.
+LINKED_FINAL_APPROVER = {
+    "leave": ("prof", "staff"),             # 휴가: 지도교수·행정(+위임) — attendance HR_ADMIN
+    "expense": ("prof", "staff", "admin"),  # 연구비 집행: 교수·행정·관리자(+위임) — funds FINANCE_ADMIN
+}
+
+
+def _linked_kind(a: Approval) -> str:
+    kind = (a.source_ref or "").split(":", 1)[0]
+    return kind if kind in LINKED_FINAL_APPROVER else ""
+
+
+def _emit_state(db: Session, a: Approval, decider: CurrentUser | None = None, status: str | None = None) -> None:
+    """연동 문서면 현재 상태를 이벤트로 남긴다(같은 트랜잭션)."""
+    if not _linked_kind(a):
+        return
+    emit(db, APPROVAL_STREAM, {
+        "org": a.org_id, "approval_id": a.id, "source_ref": a.source_ref,
+        "status": status or a.status, "drafter_id": a.by_id,
+        "decider": ({"id": decider.id, "name": decider.name, "role": decider.role,
+                     "delegated": bool(decider.delegated_admin)} if decider else None),
+    })
+
+
+def _final_decider_of(a: Approval) -> dict | None:
+    """재동기화용 — 최종 결재자(마지막 단계). 역할 기록이 없는 옛 문서는 role 이 비어 있어
+    소비 측이 새로 승인 처리하지 않는다(이미 승인된 것은 그대로 둔다)."""
+    last = a.steps[-1] if a.steps else None
+    if not (last and last.get("decision")):
+        return None
+    return {"id": last.get("uid"), "name": "", "role": last.get("role", ""), "delegated": bool(last.get("delegated"))}
+
+
 @router.post("/approvals", response_model=schemas.ApprovalOut, status_code=201)
 def create_approval(body: schemas.ApprovalIn, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
     ids, seen, steps = [uid for uid in body.approver_ids if uid and uid != user.id], set(), []
@@ -563,6 +600,7 @@ def create_approval(body: schemas.ApprovalIn, user: CurrentUser = Depends(get_cu
     db.add(a); db.flush()
     if a.status == "진행":
         _notify_current_approver(db, a, user)
+    _emit_state(db, a)
     db.commit(); db.refresh(a)
     return a
 
@@ -589,6 +627,7 @@ def update_approval(aid: str, body: schemas.ApprovalIn, user: CurrentUser = Depe
         a.status = "진행"
         a.doc_no = a.doc_no or _make_doc_no(db, body.type)
         _notify_current_approver(db, a, user)
+    _emit_state(db, a)
     db.commit(); db.refresh(a)
     return a
 
@@ -617,8 +656,16 @@ def decide_approval(aid: str, body: schemas.DecideIn, user: CurrentUser = Depend
         raise HTTPException(403, "결재 차례가 아닙니다")
     if body.decision == "반려" and not body.comment.strip():
         raise HTTPException(400, "반려 시 사유를 입력하세요")
+    kind = _linked_kind(a)
+    is_final = all(s.get("decision") == "승인" for i, s in enumerate(a.steps) if i != idx)
+    if kind and body.decision == "승인" and is_final:
+        allowed = LINKED_FINAL_APPROVER[kind]
+        if not (user.role in allowed or user.delegated_admin):
+            raise HTTPException(403, "이 문서는 지도교수·행정(위임 포함)만 최종 승인할 수 있습니다")
     new_line = [dict(s) for s in a.steps]
-    new_line[idx] = {**new_line[idx], "decision": body.decision, "at": _today(), "comment": body.comment}
+    # 결재 당시 역할도 남긴다 — 재동기화 때 최종 승인 권한을 다시 확인할 수 있게
+    new_line[idx] = {**new_line[idx], "decision": body.decision, "at": _today(), "comment": body.comment,
+                     "role": user.role, "delegated": bool(user.delegated_admin)}
     a.steps = new_line
     if body.decision == "반려":
         a.status = "반려"
@@ -631,6 +678,7 @@ def decide_approval(aid: str, body: schemas.DecideIn, user: CurrentUser = Depend
     else:                                                         # 중간 승인 → 다음 차례 결재자 호출
         _notify_current_approver(db, a, user)
     record(db, user, f"결재 {body.decision}", a.doc_no, a.title)
+    _emit_state(db, a, decider=user)
     db.commit(); db.refresh(a)
     return a
 
@@ -647,10 +695,11 @@ def undo_approval(aid: str, user: CurrentUser = Depends(get_current_user), db: S
     if any(s.get("decision") for s in a.steps[idx + 1:]):    # 다음 결재자가 이미 결재했으면 취소 불가
         raise HTTPException(409, "다음 결재자가 이미 결재하여 승인취소할 수 없습니다")
     new_line = [dict(s) for s in a.steps]
-    new_line[idx] = {**new_line[idx], "decision": None, "at": "", "comment": ""}    # 본인 단계만 초기화
+    new_line[idx] = {**new_line[idx], "decision": None, "at": "", "comment": "", "role": "", "delegated": False}    # 본인 단계만 초기화
     a.steps = new_line
     a.status = "진행"
     record(db, user, "결재 승인취소", a.doc_no, a.title)
+    _emit_state(db, a)
     db.commit(); db.refresh(a)
     return a
 
@@ -666,6 +715,7 @@ def recall_approval(aid: str, user: CurrentUser = Depends(get_current_user), db:
     if any(s.get("decision") for s in a.steps):
         raise HTTPException(409, "이미 결재가 시작되어 회수할 수 없습니다")
     a.status = "회수"
+    _emit_state(db, a)
     db.commit(); db.refresh(a)
     return a
 
@@ -693,6 +743,7 @@ def resubmit_approval(aid: str, body: schemas.ApprovalIn, user: CurrentUser = De
     a.amount = body.amount; a.deduct_account = body.deduct_account; a.content = body.content
     a.steps = steps; a.status = "진행"
     _notify_current_approver(db, a, user)
+    _emit_state(db, a)
     db.commit(); db.refresh(a)
     return a
 
@@ -708,7 +759,28 @@ def delete_approval(aid: str, user: CurrentUser = Depends(get_current_user), db:
     if any(s.get("decision") for s in a.steps):
         raise HTTPException(409, "이미 결재가 시작되어 삭제할 수 없습니다")
     a.deleted_at = datetime.now(timezone.utc)
+    _emit_state(db, a, status="삭제")
     db.commit()
+
+
+@router.post("/approvals/resync")
+def resync_linked(_: CurrentUser = Depends(require_roles("admin")), db: Session = Depends(get_db)):
+    """연동 문서(휴가·집행)의 현재 상태를 다시 내보낸다 — 예전 방식에서 어긋난 상태를 맞출 때.
+
+    소비 측은 같은 상태가 다시 와도 결과가 같고(멱등), 최종 승인은 결재자 권한을 다시 확인한다.
+    """
+    n = 0
+    for a in db.scalars(select(Approval).where(Approval.source_ref != "").execution_options(include_deleted=True)):
+        if not _linked_kind(a):
+            continue
+        st = "삭제" if a.deleted_at else a.status
+        emit(db, APPROVAL_STREAM, {
+            "org": a.org_id, "approval_id": a.id, "source_ref": a.source_ref, "status": st,
+            "drafter_id": a.by_id, "decider": _final_decider_of(a) if st == "승인" else None,
+        })
+        n += 1
+    db.commit()
+    return {"detail": f"연동 문서 {n}건의 상태를 다시 보냈습니다"}
 
 
 # ── 브랜드 이미지(로고) ──

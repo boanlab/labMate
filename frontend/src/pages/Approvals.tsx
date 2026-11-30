@@ -71,7 +71,8 @@ export default function Approvals() {
   const inboxSort = useTableSort({ key: "created", dir: -1 }, "appr-inbox");
   const mineSort = useTableSort({ key: "created", dir: -1 }, "appr-mine");
 
-  const approverPool = users.filter((u) => ["prof", "staff"].includes(u.role) || u.delegated_admin || u.role === "admin");
+  // 결재자 후보 — 결재 화면에 들어올 수 있는 사람(관리자 계정은 이 화면을 쓰지 않는다)
+  const approverPool = users.filter((u) => ["prof", "staff"].includes(u.role) || u.delegated_admin);
   const uname = useDirectory("?");
   const ROLE_KO: Record<string, string> = { prof: "교수", staff: "행정", admin: "관리", phd: "박사과정", master: "석사과정", under: "학사과정" };
   const urole = (id: string) => { const r = users.find((u) => u.id === id)?.role; return ROLE_KO[r] || r; };
@@ -156,25 +157,15 @@ export default function Approvals() {
   }
   async function decide(a: Appr, decision: string, comment = "") {
     try {
+      // 연결된 휴가·연구비 집행은 서버가 결재 상태를 받아 맞춘다(boards → 이벤트 → attendance·funds)
       const upd = (await api.post<Appr>(`/boards/approvals/${a.id}/decide`, { decision, comment })).data;
-      // 최종 종결 시 연결된 도메인 동기화 (휴가·연구비 청구)
-      if (upd.status === "승인" || upd.status === "반려") {
-        if (upd.source_ref?.startsWith("leave:")) {
-          try { await api.post(`/attendance/leaves/${upd.source_ref.slice(6)}/decide`, { decision: upd.status }); } catch { /* 무시 */ }
-        } else if (upd.source_ref?.startsWith("expense:")) {
-          try { await api.post(`/funds/expenses/${upd.source_ref.slice(8)}/decide?decision=${encodeURIComponent(upd.status)}`); } catch { /* 무시 */ }
-        }
-      }
       setViewing((v) => (v && v.id === a.id ? upd : v));
       load();
     } catch (e) { setErr(apiError(e)); }
   }
   async function undo(a: Appr) {
     try {
-      const upd = (await api.post<Appr>(`/boards/approvals/${a.id}/undo`, {})).data;
-      if (upd.source_ref?.startsWith("leave:")) {   // 연결 휴가를 대기로 되돌림(캘린더에서 제거)
-        try { await api.post(`/attendance/leaves/${upd.source_ref.slice(6)}/reopen`); } catch { /* 무시 */ }
-      }
+      const upd = (await api.post<Appr>(`/boards/approvals/${a.id}/undo`, {})).data;   // 연결 휴가·집행도 서버가 되돌린다
       setViewing((v) => (v && v.id === a.id ? upd : v));   // 팝업 갱신 → 진행 상태로 재결재
       load();
     } catch (e) { setErr(apiError(e)); }

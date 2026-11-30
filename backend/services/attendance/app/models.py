@@ -74,6 +74,9 @@ class Leave(OrgScoped, SoftDelete, Base):
     reason: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(10), default="대기")   # 대기/승인/반려
     approver_id: Mapped[str] = mapped_column(String(32), default="")
+    # 연결된 전자결재 문서와 마지막으로 반영한 이벤트 순번(app/sync.py) — 늦게 온 옛 이벤트를 버린다
+    approval_id: Mapped[str] = mapped_column(String(32), default="")
+    approval_seq: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
 from labmate_common.db import Base, engine
-from labmate_common.migrate import rename_columns
+from labmate_common.migrate import add_columns, rename_columns
 
 from . import models  # noqa: F401
 from labmate_common.configstore import make_config_router
@@ -18,6 +18,7 @@ from labmate_common.audit import make_audit_router
 from labmate_common.tenancy import OrgMiddleware
 from labmate_common.dataadmin import make_data_admin_router
 from .routers import router
+from labmate_common.events import APPROVAL_STREAM, run_consumer, start_background
 
 
 @asynccontextmanager
@@ -35,7 +36,15 @@ async def lifespan(app: FastAPI):
     # 참여율 소수 허용: rate_pct double
     with engine.begin() as conn:
         conn.execute(text("ALTER TABLE participations ALTER COLUMN rate_pct TYPE double precision"))
+    add_columns(engine, [
+        ("expenses", "approval_id", "VARCHAR(32) DEFAULT ''"),   # 연결 결재 문서
+        ("expenses", "approval_seq", "INTEGER DEFAULT 0"),       # 마지막 반영 이벤트 순번
+    ])
+    from .sync import on_approval
+    tasks = start_background(run_consumer(APPROVAL_STREAM, "funds", on_approval))   # 전자결재 → 연구비 집행
     yield
+    for t in tasks:
+        t.cancel()
 
 
 app = FastAPI(title="LabMate Funds Service", version="0.1.0", lifespan=lifespan)

@@ -18,6 +18,7 @@ from labmate_common.dataadmin import make_data_admin_router
 from labmate_common.notifications import Notification, make_notifications_router  # noqa: F401
 from labmate_common.push import PushSubscription, make_push_router  # noqa: F401
 from .routers import router
+from labmate_common.events import OutboxEvent, run_relay, start_background  # noqa: F401 — create_all 대상
 
 
 @asynccontextmanager
@@ -39,7 +40,10 @@ async def lifespan(app: FastAPI):
         ("notices", "targets", "target_user_ids"),
     ])
     rename_json_list_keys(engine, "meetings", "actions", {"task": "title", "who": "assignee_id"})
+    tasks = start_background(run_relay())      # 결재 상태 이벤트 outbox → Redis Stream
     yield
+    for t in tasks:
+        t.cancel()
 
 
 app = FastAPI(title="LabMate Boards Service", version="0.1.0", lifespan=lifespan)

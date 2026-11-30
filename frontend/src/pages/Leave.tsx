@@ -8,8 +8,9 @@ import { useAuth } from "../auth/AuthContext";
 import { useConfig, names } from "../api/config";
 import { Req } from "../ui/kit";
 import { useColumnResize, useTableSort } from "../ui/tableTools";
+import { pickApprover } from "../lib/approver";
 
-interface Lv { id: string; uid: string; type: string; start_date: string; end_date: string; days: number; reason: string; status: string; approver_id?: string; created_at?: string; }
+interface Lv { id: string; uid: string; type: string; start_date: string; end_date: string; days: number; reason: string; status: string; approver_id?: string; approval_id?: string; created_at?: string; }
 interface Bal { uid: string; granted: number; used: number; }
 const TYPES_FB = ["연차", "반차", "병가", "공가", "학회", "출장"];
 // 일수 자동 계산 (반차=0.5, 그 외 시작~종료 양끝 포함)
@@ -73,20 +74,34 @@ export default function Leave() {
     if (deducts && after !== null && after < 0) return setErr(`잔여 연차 ${remain}일을 ${Math.abs(after)}일 초과합니다 — 기간을 줄이거나 다른 휴가 종류를 선택하세요`);
     // 사후 신청은 정상적인 경우가 있으므로 막지 않되, 오타로 몇 해 전 날짜가 들어가는 것은 걸러낸다.
     if (form.start_date < today && !(await confirmDialog(`시작일이 오늘(${today})보다 이전입니다.\n${form.start_date} 로 신청할까요?`, { title: "지난 날짜 신청" }))) return;
+    // 결재자를 먼저 정한다 — 휴가만 만들어지고 결재 문서가 없으면 아무도 처리할 수 없는 '대기'로 남는다
+    const approver = pickApprover(users, me?.id);
+    if (!approver) return setErr("결재할 사람을 찾지 못했습니다 — 지도교수·행정 계정이 필요합니다");
+    let lv: Lv | null = null;
     try {
-      const lv = (await api.post<Lv>("/attendance/leaves", { ...form, days: Number(form.days) })).data;
-      // 휴가 → 전자결재 자동 상신 (승인자: 지도교수, 없으면 행정/관리자)
-      const approver = users.find((u) => u.role === "prof" && u.id !== me?.id) || users.find((u) => ["staff", "admin"].includes(u.role) && u.id !== me?.id);
-      if (approver) {
-        await api.post("/boards/approvals", {
-          type: "휴가",
-          title: `휴가 신청 · ${form.type} (${form.start_date}~${form.end_date}, ${form.days}일)`,
-          content: `<p>${form.reason || "(사유 없음)"}</p>`,
-          approver_ids: [approver.id],
-          source_ref: `leave:${lv.id}`,
-        });
-      }
+      lv = (await api.post<Lv>("/attendance/leaves", { ...form, days: Number(form.days) })).data;
+      // 휴가 → 전자결재 자동 상신. 승인·반려·회수 결과는 서버가 휴가에 반영한다.
+      await api.post("/boards/approvals", {
+        type: "휴가",
+        title: `휴가 신청 · ${form.type} (${form.start_date}~${form.end_date}, ${lv.days}일)`,
+        content: `<p>${form.reason || "(사유 없음)"}</p>`,
+        approver_ids: [approver.id],
+        source_ref: `leave:${lv.id}`,
+      });
       setAdding(false); load();
+    } catch (e) {
+      // 결재 문서를 못 만들었으면 방금 만든 휴가를 거둬 같은 기간 재신청을 막지 않게 한다
+      if (lv) await api.post(`/attendance/leaves/${lv.id}/cancel`).catch(() => {});
+      setErr(apiError(e)); load();
+    }
+  }
+  /** 본인 휴가 취소 — 승인분은 잔여가 복원된다. 진행 중인 결재 문서는 함께 회수한다(아무도 결재하지 않았을 때). */
+  async function cancelLeave(l: Lv) {
+    if (!await confirmDialog(`${l.type} ${l.start_date}~${l.end_date} 휴가를 취소할까요?${l.status === "승인" ? "\n승인된 휴가라 연차 잔여가 복원됩니다." : ""}`, { title: "휴가 취소" })) return;
+    try {
+      await api.post(`/attendance/leaves/${l.id}/cancel`);
+      if (l.status === "대기" && l.approval_id) await api.post(`/boards/approvals/${l.approval_id}/recall`, {}).catch(() => {});
+      load();
     } catch (e) { setErr(apiError(e)); }
   }
 
@@ -142,10 +157,12 @@ export default function Leave() {
             <th {...sort.th("created", "hide-sm")} style={{ width: 92 }}>신청일{sort.mark("created")}</th>
             <th {...sort.th("status")} style={{ width: 78 }}>상태{sort.mark("status")}</th>
             <th {...sort.th("approver", "hide-sm")} style={{ width: 84 }}>승인자{sort.mark("approver")}</th>
+            <th style={{ width: 56 }}></th>
           </tr></thead>
           <tbody>
-            {mineView.map((l) => <tr key={l.id}><td>{l.type}</td><td>{l.start_date}~{l.end_date}</td><td>{l.days}일</td><td className="muted hide-sm">{l.reason}</td><td className="muted small hide-sm">{dateKST(l.created_at) || "—"}</td><td><span className={"badge " + (SB[l.status] || "s-mute")}>{l.status}</span></td><td className="muted hide-sm">{l.status === "승인" || l.status === "반려" ? uname(l.approver_id || "") : "—"}</td></tr>)}
-            {!shownMine.length && <tr><td colSpan={7} className="muted">{!loaded ? "불러오는 중…" : (from || to) ? "해당 기간 신청 내역 없음" : "신청 내역이 없습니다"}</td></tr>}
+            {mineView.map((l) => <tr key={l.id}><td>{l.type}</td><td>{l.start_date}~{l.end_date}</td><td>{l.days}일</td><td className="muted hide-sm">{l.reason}</td><td className="muted small hide-sm">{dateKST(l.created_at) || "—"}</td><td><span className={"badge " + (SB[l.status] || "s-mute")}>{l.status}</span></td><td className="muted hide-sm">{l.status === "승인" || l.status === "반려" ? uname(l.approver_id || "") : "—"}</td>
+              <td>{(l.status === "대기" || l.status === "승인") && <button className="btn ghost sm" data-testid={`leave-cancel-${l.id}`} onClick={() => cancelLeave(l)}>취소</button>}</td></tr>)}
+            {!shownMine.length && <tr><td colSpan={8} className="muted">{!loaded ? "불러오는 중…" : (from || to) ? "해당 기간 신청 내역 없음" : "신청 내역이 없습니다"}</td></tr>}
           </tbody>
         </table>
       </div>
