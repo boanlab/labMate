@@ -43,8 +43,10 @@ def get_all_settings(db: Session, defaults: dict[str, Any]) -> dict[str, Any]:
     return {k: rows.get(k, v) for k, v in defaults.items()}
 
 
-def make_config_router(defaults: dict[str, Any]) -> APIRouter:
-    """도메인 기본값을 받아 /config GET·PUT 라우터를 생성한다."""
+def make_config_router(defaults: dict[str, Any], editors: tuple[str, ...] = ("admin", "prof", "staff")) -> APIRouter:
+    """도메인 기본값을 받아 /config GET·PUT 라우터를 생성한다.
+    editors: 마스터데이터를 고칠 수 있는 역할 — 연구실 운영값(휴가 종류·공휴일·비목·결재 양식 등)은 교수·행정도 고친다.
+    AI 멘토처럼 시스템 설정은 서비스가 ("admin",) 으로 좁힌다."""
     r = APIRouter(prefix="/config", tags=["config"])
 
     @r.get("")
@@ -58,7 +60,7 @@ def make_config_router(defaults: dict[str, Any]) -> APIRouter:
     def set_config(
         key: str,
         body: ConfigIn,
-        user: CurrentUser = Depends(require_roles("admin")),
+        user: CurrentUser = Depends(require_roles(*editors)),
         db: Session = Depends(get_db),
     ) -> dict[str, Any]:
         if key not in defaults:
@@ -76,7 +78,7 @@ def make_config_router(defaults: dict[str, Any]) -> APIRouter:
     @r.post("/reset/{key}")
     def reset_config(
         key: str,
-        user: CurrentUser = Depends(require_roles("admin")),
+        user: CurrentUser = Depends(require_roles(*editors)),
         db: Session = Depends(get_db),
     ) -> dict[str, Any]:
         if key not in defaults:

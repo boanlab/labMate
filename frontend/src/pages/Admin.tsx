@@ -360,7 +360,9 @@ function BrandingPanel() {
 export default function Admin() {
   const { me } = useAuth();
   const isAdmin = me?.role === "admin";
-  const [tab, setTab] = useState<"perm" | "config" | "brand" | "data" | "sheet" | "ai">("brand");
+  // 교수·행정은 연구실 운영값(마스터데이터)과 시트 가져오기를 다룬다. 브랜딩·AI·백업·권한표는 관리자만
+  const canOps = isAdmin || ["prof", "staff"].includes(me?.role || "");
+  const [tab, setTab] = useState<"perm" | "config" | "brand" | "data" | "sheet" | "ai">(isAdmin ? "brand" : "config");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const SERVICES = ["members", "projects", "funds", "attendance", "boards", "resource"];
@@ -368,7 +370,7 @@ export default function Admin() {
   const [sheetResult, setSheetResult] = useState<{ label: string; msg: string; errors: string[]; notes?: string[] } | null>(null);
   const [pubTabs, setPubTabs] = useState<{ name: string; cols: [string, string][] }[]>([]);
   useEffect(() => {
-    if (tab === "sheet" && isAdmin && SHEETS.publications.buildTabs) {
+    if (tab === "sheet" && canOps && SHEETS.publications.buildTabs) {
       SHEETS.publications.buildTabs().then((ts) => setPubTabs(ts.map((t) => ({ name: t.name, cols: t.cols })))).catch(() => {});
     }
   }, [tab]);
@@ -439,12 +441,12 @@ export default function Admin() {
     <div data-testid="page-admin">
       <PageHeader crumb="관리 › 환경설정" title="환경설정" />
       <div className="fchips" style={{ marginBottom: 12 }}>
-        <button className={"chip" + (tab === "brand" ? " on" : "")} data-testid="admin-tab-brand" onClick={() => setTab("brand")}>브랜딩</button>
+        {isAdmin && <button className={"chip" + (tab === "brand" ? " on" : "")} data-testid="admin-tab-brand" onClick={() => setTab("brand")}>브랜딩</button>}
         <button className={"chip" + (tab === "config" ? " on" : "")} data-testid="admin-tab-config" onClick={() => setTab("config")}>마스터데이터</button>
         <button className={"chip" + (tab === "sheet" ? " on" : "")} data-testid="admin-tab-sheet" onClick={() => setTab("sheet")}>시트 가져오기</button>
-        <button className={"chip" + (tab === "ai" ? " on" : "")} data-testid="admin-tab-ai" onClick={() => setTab("ai")}>AI 멘토</button>
-        <button className={"chip" + (tab === "data" ? " on" : "")} data-testid="admin-tab-data" onClick={() => setTab("data")}>데이터 백업·복구</button>
-        <button className={"chip" + (tab === "perm" ? " on" : "")} data-testid="admin-tab-perm" onClick={() => setTab("perm")}>권한 매트릭스</button>
+        {isAdmin && <button className={"chip" + (tab === "ai" ? " on" : "")} data-testid="admin-tab-ai" onClick={() => setTab("ai")}>AI 멘토</button>}
+        {isAdmin && <button className={"chip" + (tab === "data" ? " on" : "")} data-testid="admin-tab-data" onClick={() => setTab("data")}>데이터 백업·복구</button>}
+        {isAdmin && <button className={"chip" + (tab === "perm" ? " on" : "")} data-testid="admin-tab-perm" onClick={() => setTab("perm")}>권한 매트릭스</button>}
       </div>
 
 
@@ -485,8 +487,8 @@ export default function Admin() {
 
       {tab === "config" && (
         <>
-          {!isAdmin && <div className="form-err">관리자만 마스터데이터를 편집할 수 있습니다.</div>}
-          {isAdmin && (
+          {!canOps && <div className="form-err">관리자·교수·행정만 마스터데이터를 편집할 수 있습니다.</div>}
+          {canOps && (
             <div style={{ display: "flex", gap: 16, alignItems: "flex-start" }}>
               <div className="cfg-side" data-testid="cfg-side">
                 {MASTER_MENU.map((g) => (
@@ -509,8 +511,8 @@ export default function Admin() {
 
       {tab === "sheet" && (
         <>
-          {!isAdmin && <div className="form-err">관리자만 시트로 데이터를 가져올 수 있습니다.</div>}
-          {isAdmin && (
+          {!canOps && <div className="form-err">관리자·교수·행정만 시트로 데이터를 가져올 수 있습니다.</div>}
+          {canOps && (
             <Card title="시트 가져오기" testid="sheet-card">
               <div className="muted small" style={{ marginBottom: 12 }}>엔티티별 <b>엑셀 양식(XLSX)</b>을 내려받아 작성·업로드하면 일괄 등록됩니다. (키가 있는 항목은 동일 키 갱신, 실적은 종류별 탭)</div>
               <table className="tbl" data-testid="sheet-table">

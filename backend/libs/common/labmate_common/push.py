@@ -90,7 +90,7 @@ def on_user_event(db: Session, ev: dict) -> None:
     로그아웃은 그 기기의 구독만 지운다. 퇴실 처리된 사람의 다른 기기·공용 PC 구독이 남아 결재·휴가 알림이
     계속 가던 문제. 다시 활성화되면 다음 로그인 때 화면이 구독을 새로 등록한다.
     """
-    if ev.get("type") in ("deactivated", "deleted") and ev.get("user_id"):
+    if ev.get("type") in ("deactivated", "deleted", "password_reset") and ev.get("user_id"):
         q = delete(PushSubscription).where(PushSubscription.user_id == ev["user_id"])
         if ev.get("at"):
             # 이벤트 이후에 생긴 구독(재활성화 뒤 다시 로그인)은 남긴다 — 처리가 늦어도 새 구독을 지우지 않게

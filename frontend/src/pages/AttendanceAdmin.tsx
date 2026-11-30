@@ -4,7 +4,7 @@ import { api, apiError } from "../api/client";
 import { dateKST } from "../lib/date";
 import { useAuth } from "../auth/AuthContext";
 import { useColumnResize, useTableSort } from "../ui/tableTools";
-import { confirmDialog, promptDialog } from "../ui/dialog";
+import { alertDialog, confirmDialog, promptDialog } from "../ui/dialog";
 import { todayKST } from "../lib/date";
 
 interface Att { id: string; uid: string; date: string; check_in: string; check_out: string; status: string; note: string; work_min?: number; session_start?: string; corrected?: boolean; }
@@ -98,11 +98,18 @@ export default function AttendanceAdmin() {
     catch (e) { setErr(apiError(e)); }
   }
   async function resetYear() {
-    const g = await promptDialog("새해 부여 연차(일) — 모든 구성원의 사용 일수를 0으로 되돌립니다", "15", { title: "연차 연도 초기화" });
+    // 대상 연도: 12월에 누르면 다음 해(미리 준비), 그 외엔 올해. 기본 부여 일수는 설정값
+    const t = todayKST(); const target = Number(t.slice(5, 7)) === 12 ? Number(t.slice(0, 4)) + 1 : Number(t.slice(0, 4));
+    let def = "15";
+    try { def = String((await api.get<any>("/attendance/config")).data?.annual_leave_default ?? 15); } catch { /* 기본값 */ }
+    const g = await promptDialog(`${target}년 연차 초기화\n부여 연차(일) — 비우면 구성원별로 조정해 둔 부여 일수를 그대로 둡니다.\n사용 일수는 ${target}년에 걸친 승인 휴가만 남깁니다.`, def, { title: "연차 연도 초기화" });
     if (g === null) return;
-    if (!await confirmDialog(`모든 구성원의 연차를 부여 ${g}일 · 사용 0일로 초기화할까요?`, { danger: true })) return;
-    try { await api.post(`/attendance/leaves/balances/reset-year?granted=${Number(g)}`); loadBase(); }
-    catch (e) { setErr(apiError(e)); }
+    const keep = !g.trim();
+    if (!await confirmDialog(`${target}년 기준으로 모든 구성원의 연차를 초기화할까요?\n· 부여: ${keep ? "개인별 값 유지" : `${Number(g)}일`}\n· 사용: ${target}년 승인 휴가만`, { danger: true })) return;
+    try {
+      const q = keep ? `keep_granted=true` : `granted=${Number(g)}`;
+      const r = await api.post<{ detail: string }>(`/attendance/leaves/balances/reset-year?year=${target}&${q}`); setErr(""); alertDialog(r.data.detail); loadBase();
+    } catch (e) { setErr(apiError(e)); }
   }
   async function submitFix() {
     if (!fix.uid || !fix.reason.trim()) return setErr("대상과 보정 사유를 입력하세요");

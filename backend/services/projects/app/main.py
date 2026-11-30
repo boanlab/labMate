@@ -42,7 +42,8 @@ async def lifespan(app: FastAPI):
     ])
     _migrate_goal_keys(engine)
     _snapshot_grants()
-    tasks = start_background(run_consumer(USER_STREAM, "projects-push", on_user_event),   # 퇴실자 푸시 구독 정리
+    from .departure import on_user_event as on_departure
+    tasks = start_background(run_consumer(USER_STREAM, "projects-push", on_departure),    # 퇴실: 푸시·업무 담당 정리, 노트 보존
                              run_relay())                                                 # 연구과제 기간 → funds
     yield
     for t in tasks:

@@ -23,7 +23,7 @@ const EVERYONE = [...ALL, "admin"];
 const NO_STAFF = ["prof", "phd", "master", "under"];
 // 근태 기록 대상 — 지도교수는 출퇴근을 찍지 않는다(관리자도 제외).
 const TRACKED = ["phd", "master", "under", "staff"];
-interface MenuItem { to: string; label: string; icon: string; roles: string[]; }
+interface MenuItem { to: string; label: string; icon: string; roles: string[]; strict?: boolean; }
 const GROUPS: { title: string; items: MenuItem[] }[] = [
   { title: "메인", items: [
     { to: "/", label: "대시보드", icon: "grid", roles: EVERYONE },
@@ -57,7 +57,7 @@ const GROUPS: { title: string; items: MenuItem[] }[] = [
   ] },
   // 예약·자산·인프라는 같은 물건을 다른 각도에서 보는 것이라 한데 둔다.
   { title: "자원", items: [
-    { to: "/booking", label: "자원예약", icon: "pin", roles: NO_STAFF },
+    { to: "/booking", label: "자원예약", icon: "pin", roles: [...NO_STAFF, "staff"] },
     { to: "/assets", label: "자산", icon: "desktop", roles: ALL },
     { to: "/infra", label: "인프라", icon: "server", roles: ALL },
   ] },
@@ -72,8 +72,8 @@ const GROUPS: { title: string; items: MenuItem[] }[] = [
     { to: "/coaching", label: "지도 현황", icon: "users", roles: ["prof", "staff"] },
   ] },
   { title: "관리", items: [
-    { to: "/admin", label: "환경설정", icon: "shield", roles: ["admin"] },
-    { to: "/audit", label: "감사로그", icon: "clipboard", roles: ["admin"] },
+    { to: "/admin", label: "환경설정", icon: "shield", roles: ["admin", "prof", "staff"], strict: true },
+    { to: "/audit", label: "감사로그", icon: "clipboard", roles: ["admin", "prof"], strict: true },
   ] },
 ];
 
@@ -177,6 +177,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   // 위임자는 본인 역할 + staff 권한을 함께 보유
   const effRoles = me.delegated_admin ? [me.role, "staff"] : [me.role];
   function visible(it: MenuItem) {
+    if (it.strict) return it.roles.includes(me!.role);   // 위임(staff 권한 간주)으로는 열리지 않는 메뉴
     return it.roles.some((r) => effRoles.includes(r));
   }
 

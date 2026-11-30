@@ -232,7 +232,7 @@ def _clash(db: Session, body: schemas.BookingIn, skip_id: str = "") -> str:
 
 
 _HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
-NO_BOOKING_ROLES = ("staff", "admin")      # 화면 /booking 과 같은 범위(행정·시스템관리자 차단)
+NO_BOOKING_ROLES = ("admin",)              # 화면 /booking 과 같은 범위 — 행정은 세미나실·장비 예약을 대신 잡는다
 
 
 def _bookable(db: Session) -> set[str]:
@@ -274,8 +274,8 @@ def create_booking(body: schemas.BookingIn, user: CurrentUser = Depends(get_curr
 
 
 def _can_edit_booking(user: CurrentUser, bk: Booking) -> bool:
-    """예약은 본인 또는 지도교수만 수정·삭제."""
-    return bk.by_id == user.id or user.role == "prof"
+    """예약은 본인 또는 조정 권한자(지도교수·행정·위임)만 수정·삭제 — 세미나실 겹침 조정은 행정·랩장이 맡는다."""
+    return bk.by_id == user.id or user.role in ("prof", "staff") or bool(user.delegated_admin)
 
 
 @router.patch("/bookings/{bid}", response_model=schemas.BookingOut)
@@ -284,7 +284,7 @@ def update_booking(bid: str, body: schemas.BookingIn, user: CurrentUser = Depend
     if not bk:
         raise HTTPException(404, "예약을 찾을 수 없습니다")
     if not _can_edit_booking(user, bk):
-        raise HTTPException(403, "본인 예약 또는 지도교수만 수정할 수 있습니다")
+        raise HTTPException(403, "본인 예약 또는 지도교수·행정·위임 연구원만 수정할 수 있습니다")
     today = datetime.now(KST).date()
     if body.date != bk.date and body.date < today:
         raise HTTPException(400, "예약을 지난 날짜로 옮길 수 없습니다")
@@ -307,8 +307,8 @@ def delete_booking(bid: str, user: CurrentUser = Depends(get_current_user), db: 
     if not bk:
         return
     if not _can_edit_booking(user, bk):
-        raise HTTPException(403, "본인 예약 또는 지도교수만 삭제할 수 있습니다")
-    if (bk.end_date or bk.date) < datetime.now(KST).date() and user.role != "prof":
+        raise HTTPException(403, "본인 예약 또는 지도교수·행정·위임 연구원만 삭제할 수 있습니다")
+    if (bk.end_date or bk.date) < datetime.now(KST).date() and user.role not in ("prof", "staff"):
         raise HTTPException(409, "이미 끝난 예약은 지울 수 없습니다(사용 이력)")
     if bk.by_id != user.id:
         record(db, user, "남의 예약 삭제", bk.resource, f"{bk.date} {bk.start}~{bk.end} · 예약자 {bk.by_id}")

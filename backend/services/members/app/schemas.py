@@ -53,8 +53,9 @@ class ProfileFields(BaseModel):
 
 
 class MeUpdate(BaseModel):
-    """본인이 직접 수정 가능한 프로필 항목(역할·권한·이메일·입퇴실일 제외)."""
-    name: str | None = None
+    """본인이 직접 수정 가능한 프로필 항목(역할·권한·이메일·입퇴실일·이름 제외).
+    이름은 자산 책임자·시트 매칭의 기준이라 관리 측만 바꾼다(동명 위장·오연결 방지)."""
+    bank_account: str | None = Field(default=None, max_length=60)   # 인건비 지급 계좌
     name_en: str | None = None
     gender: str | None = None
     birth: date | None = None

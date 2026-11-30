@@ -36,4 +36,4 @@ app.include_router(router)
 # 백업/복구(make_data_admin_router)는 일부러 붙이지 않는다 — export 가 모든 테이블을
 # JSON 으로 덤프하므로 붙이는 순간 API 키가 백업 파일마다 실려 나간다.
 app.include_router(make_audit_router("mentor"))
-app.include_router(make_config_router(DEFAULTS))
+app.include_router(make_config_router(DEFAULTS, editors=("admin",)))   # AI 설정은 관리자만

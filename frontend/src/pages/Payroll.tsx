@@ -10,7 +10,7 @@ import { confirmDialog } from "../ui/dialog";
 
 
 interface User { id: string; name: string; role: string; grade: string; join_date: string | null; exit_date: string | null; master_start?: string | null; phd_start?: string | null; active?: boolean; }
-interface Project { id: string; code: string; name?: string; category: string; agency: string; start: string | null; end: string | null; meta?: Record<string, any>; }
+interface Project { id: string; code: string; name?: string; category: string; agency: string; start: string | null; end: string | null; meta?: Record<string, any>; lead_id?: string; pm_id?: string; members?: string[]; }
 interface Part { uid: string; project_id: string; rate_pct: number; month: string; }
 interface Slip { id: string; uid: string; project_id: string; month: string; amount: number; status: string; }
 interface Budget { project_id: string; category: string; allocated: number; spent: number; }
@@ -92,6 +92,8 @@ export default function Payroll() {
   const monthInProj = (p: Project | undefined, mm: string) => { if (!p) return false; const [s, e] = projPeriod(p); return (!s || `${year}-${mm}` >= s.slice(0, 7)) && (!e || `${year}-${mm}` <= e.slice(0, 7)); };
   const yearProjects = projects.filter(projInYear);
   const curProj = projects.find((p) => p.id === pid);
+  // 과제 참여연구원(책임자·실무담당·참여자) — 인건비 계상 대상과 대조
+  const inProj = (u: User) => !!curProj && [curProj.lead_id, curProj.pm_id, ...(curProj.members || [])].includes(u.id);
 
   async function loadBase() {
     try {
@@ -281,12 +283,13 @@ export default function Payroll() {
                 <th {...mxSort.th("annual", "col-stick-r")}>연 인건비{mxSort.mark("annual")}</th>
               </tr></thead>
               <tbody>
-                {mxSort.apply(students, {
+                {mxSort.apply([...students].sort((a, b) => Number(!inProj(a)) - Number(!inProj(b))), {   // 과제 참여연구원을 위로
                   name: (u) => u.name, annual: (u) => MONTHS.reduce((a, mm) => a + planAmt(u, mm), 0),
                   ...monthAcc<User>((u, m) => planAmt(u, m)),
                 }).map((u) => (
                   <tr key={u.id}>
-                    <td className="col-stick-l" style={{ whiteSpace: "nowrap" }}>{u.name} <span className="pill">{grade(u)}</span></td>
+                    <td className="col-stick-l" style={{ whiteSpace: "nowrap" }}>{u.name} <span className="pill">{grade(u)}</span>
+                      {!inProj(u) && MONTHS.some((mm) => (matrix[u.id]?.[mm] || 0) > 0) && <span className="badge s-wait" title="연구과제 참여연구원에 없는 학생에게 참여율이 잡혀 있습니다 — 과제 참여연구원을 먼저 고치세요" data-testid={`pay-nonmember-${u.id}`} style={{ marginLeft: 4 }}>비참여</span>}</td>
                     {MONTHS.map((mm) => {
                       const outProj = !monthInProj(curProj, mm);
                       const lock = !active(u, mm) || outProj;

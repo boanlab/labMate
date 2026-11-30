@@ -173,7 +173,7 @@ export default function Notices() {
               {!mustAck(open)
                 ? <span className="muted small">확인 대상이 아닙니다</span>
                 : open.acked_user_ids.includes(me.id)
-                  ? <><button className="btn ok" data-testid="notice-ack-modal" onClick={() => ack(open)}>✓ 확인 완료</button><span className="muted small">다시 누르면 미확인으로 전환됩니다</span></>
+                  ? <><button className="btn ok" data-testid="notice-ack-modal" disabled>✓ 확인 완료</button><span className="muted small">확인을 기록했습니다</span></>
                   : <><button className="btn primary" data-testid="notice-ack-modal" onClick={() => ack(open)}>이 공지를 확인했습니다</button><span className="muted small">아직 확인하지 않은 공지입니다</span></>}
             </div>
           )}

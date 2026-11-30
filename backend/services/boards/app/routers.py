@@ -179,9 +179,7 @@ def ack_notice(nid: str, user: CurrentUser = Depends(get_current_user), db: Sess
     targets = (n.target_user_ids or []) if n else []
     if not n or (targets and user.id not in targets and n.by_id != user.id and not _is_manager(user)):
         raise HTTPException(404, "공지 없음")          # 대상 지정 공지를 대상 밖에서 확인·열람하지 못하게
-    if user.id in n.acked_user_ids:
-        n.acked_user_ids = [x for x in n.acked_user_ids if x != user.id]
-    else:
+    if user.id not in n.acked_user_ids:       # 한 번 확인하면 유지(두 번 누르면 확인이 취소되던 토글)
         n.acked_user_ids = n.acked_user_ids + [user.id]
     db.commit(); db.refresh(n)
     return n
@@ -552,7 +550,30 @@ def approvals_of(uid: str, user: CurrentUser = Depends(get_current_user), db: Se
     drafted = [a for a in rows if a.by_id == uid]
     waiting = [a for a in rows if (i := _current_index(a.steps)) is not None and a.steps[i].get("uid") == uid]
     return {"drafted": len(drafted), "waiting": len(waiting),
-            "waiting_titles": [a.title for a in waiting[:3]]}
+            "waiting_titles": [a.title for a in waiting[:3]],
+            "waiting_ids": [a.id for a in waiting]}
+
+
+@router.post("/approvals/handover")
+def handover(body: schemas.HandoverIn, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
+    """퇴실·교체 인수인계 — 그 사람 차례에서 멈춘 진행 문서를 모두 다른 결재자에게 넘긴다(지도교수·행정·관리자·위임)."""
+    if not (user.role in ("prof", "staff", "admin") or user.delegated_admin):
+        raise HTTPException(403, "권한이 없습니다")
+    if not body.to_uid or body.to_uid == body.from_uid:
+        raise HTTPException(400, "넘겨받을 사람을 고르세요")
+    moved, skipped = 0, []
+    for a in db.scalars(select(Approval).where(Approval.status == "진행")):
+        i = _current_index(a.steps)
+        if i is None or a.steps[i].get("uid") != body.from_uid:
+            continue
+        if body.to_uid == a.by_id or any(s.get("uid") == body.to_uid for s in a.steps):
+            skipped.append(a.doc_no or a.title)      # 기안자이거나 이미 결재선에 있으면 문서마다 손으로
+            continue
+        _reassign(db, a, idx=i, to_uid=body.to_uid, user=user, comment="인수인계")
+        moved += 1
+    db.commit()
+    return {"moved": moved, "skipped": skipped,
+            "detail": f"{moved}건을 넘겼습니다" + (f" · 직접 처리할 문서 {len(skipped)}건: {', '.join(skipped[:5])}" if skipped else "")}
 
 
 def _doc_prefix(db: Session, doc_type: str) -> str:
@@ -901,10 +922,17 @@ def reassign_approver(aid: str, body: schemas.ReassignIn, user: CurrentUser = De
         raise HTTPException(400, "기안자는 결재자가 될 수 없습니다")
     if any(s.get("uid") == body.uid for s in a.steps):
         raise HTTPException(400, "이미 결재선에 있는 사람입니다")
+    _reassign(db, a, idx=idx, to_uid=body.uid, user=user, comment=body.comment)
+    db.commit(); db.refresh(a)
+    return a
+
+
+def _reassign(db: Session, a: Approval, *, idx: int, to_uid: str, user: CurrentUser, comment: str = "") -> None:
+    cur = a.steps[idx].get("uid")
     new_line = [dict(s) for s in a.steps]
-    new_line[idx] = {"uid": body.uid, "decision": None, "at": "", "comment": "", "proxy_for": cur}
+    new_line[idx] = {"uid": to_uid, "decision": None, "at": "", "comment": "", "proxy_for": cur}
     a.steps = new_line
-    record(db, user, "결재자 변경", a.doc_no, f"{cur} → {body.uid} {body.comment}".strip())
+    record(db, user, "결재자 변경", a.doc_no, f"{cur} → {to_uid} {comment}".strip())
     if a.by_id != user.id:
         notify(db, recipients=[a.by_id], kind="approval", title="결재자 변경",
                body=f"{user.name}님이 '{a.title}' 결재를 다른 결재자에게 넘겼습니다", link=_result_link(a), actor=user, ref_id=a.id)
@@ -913,8 +941,6 @@ def reassign_approver(aid: str, body: schemas.ReassignIn, user: CurrentUser = De
                body=f"{user.name}님이 '{a.title}' 결재를 다른 결재자에게 넘겼습니다", link="/approvals",
                actor=user, ref_id=a.id)
     _notify_current_approver(db, a, user)
-    db.commit(); db.refresh(a)
-    return a
 
 
 # ── 브랜드 이미지(로고) ──
