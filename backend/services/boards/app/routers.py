@@ -20,19 +20,34 @@ from labmate_common.events import APPROVAL_STREAM, emit
 
 from . import schemas
 from .masters import DEFAULTS
-from .models import Approval, Event, Meeting, Notice, Post
+from .models import Approval, AwaySetting, Event, Meeting, Notice, Post
 
 MAX_LOGO_BYTES = 200 * 1024      # 설정에 담기므로 작아야 한다(로그인 화면이 매번 받는다)
 
 router = APIRouter()
 
 
-def _notify_current_approver(db: Session, a: Approval, user: CurrentUser) -> None:
-    """진행 중 결재에서 지금 차례인 결재자에게 '결재 요청' 알림."""
+def _away_target(db: Session, uid: str, a: Approval) -> str:
+    """uid 가 오늘 부재 중이고 대결자가 이 문서를 받을 수 있으면 대결자 id."""
+    s = db.get(AwaySetting, uid)
+    today = datetime.now(KST).date()
+    if not s or not (s.start <= today <= s.end) or not s.to_uid:
+        return ""
+    if s.to_uid == a.by_id or any(x.get("uid") == s.to_uid for x in a.steps):
+        return ""                                  # 기안자이거나 이미 결재선에 있으면 넘기지 않는다(결재자 변경과 같은 규칙)
+    return s.to_uid
+
+
+def _notify_current_approver(db: Session, a: Approval, user: CurrentUser, _depth: int = 0) -> None:
+    """진행 중 결재에서 지금 차례인 결재자에게 '결재 요청' 알림. 그 사람이 부재 중이면 대결자에게 넘긴다."""
     idx = _current_index(a.steps)
     if idx is None:
         return
     uid = a.steps[idx].get("uid")
+    if uid and _depth < 3 and (to := _away_target(db, uid, a)):
+        _reassign(db, a, idx=idx, to_uid=to, user=CurrentUser(id=uid, role="", name="부재 대결"), comment="부재 대결",
+                  _depth=_depth + 1)
+        return
     if uid:
         notify(db, recipients=[uid], kind="approval", title="결재 요청",
                body=f"'{a.title}' 문서의 결재 차례입니다 ({a.doc_no})", link="/approvals",
@@ -529,6 +544,66 @@ def delete_event(eid: str, user: CurrentUser = Depends(get_current_user), db: Se
 
 
 # ── 전자결재 ──
+# ── 참조자(CC) ──
+def _clean_cc(cc: list[str], drafter: str, steps: list[dict]) -> list[str]:
+    line = {s.get("uid") for s in steps}
+    return [u for u in dict.fromkeys(cc or []) if u and u != drafter and u not in line]
+
+
+def _notify_cc(db: Session, a: Approval, user: CurrentUser, result: str) -> None:
+    notify(db, recipients=list(a.cc_uids or []), kind="approval", title=f"참조 문서 {result}",
+           body=f"참조로 지정된 '{a.title}'({a.doc_no}) 결재가 {result}되었습니다", link=f"/approvals?open={a.id}",
+           actor=user, ref_id=a.id)
+
+
+@router.get("/approvals/cc", response_model=list[schemas.ApprovalOut])
+def approval_cc(user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    """참조 문서함 — 나를 참조자로 넣은 상신 문서."""
+    rows = db.scalars(select(Approval).where(Approval.status != "임시저장").order_by(Approval.created_at.desc()))
+    return [a for a in rows if user.id in (a.cc_uids or [])]
+
+
+# ── 부재 설정(대결) ──
+@router.get("/approvals/away", response_model=schemas.AwayOut | None)
+def get_away(user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    s = db.get(AwaySetting, user.id)
+    if not s:
+        return None
+    today = datetime.now(KST).date()
+    return schemas.AwayOut(start=s.start, end=s.end, to_uid=s.to_uid, active=s.start <= today <= s.end)
+
+
+@router.put("/approvals/away", response_model=schemas.AwayOut)
+def set_away(body: schemas.AwayIn, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    """부재 기간과 대결자 — 그 기간에 내 차례가 오는 결재는 대결자에게 자동으로 넘어간다(이미 기다리는 문서 포함)."""
+    if body.end < body.start:
+        raise HTTPException(400, "부재 종료일이 시작일보다 빠릅니다")
+    if not body.to_uid or body.to_uid == user.id:
+        raise HTTPException(400, "대결자를 고르세요")
+    s = db.get(AwaySetting, user.id)
+    if s:
+        s.start, s.end, s.to_uid = body.start, body.end, body.to_uid
+    else:
+        db.add(AwaySetting(uid=user.id, start=body.start, end=body.end, to_uid=body.to_uid))
+    db.flush()
+    record(db, user, "결재 부재 설정", f"{body.start}~{body.end}", f"대결자 {body.to_uid}")
+    today = datetime.now(KST).date()
+    if body.start <= today <= body.end:            # 지금 내 차례에서 기다리는 문서도 넘긴다
+        for a in db.scalars(select(Approval).where(Approval.status == "진행")):
+            i = _current_index(a.steps)
+            if i is not None and a.steps[i].get("uid") == user.id:
+                _notify_current_approver(db, a, user)
+    db.commit()
+    return get_away(user, db)
+
+
+@router.delete("/approvals/away", status_code=204)
+def clear_away(user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    s = db.get(AwaySetting, user.id)
+    if s:
+        db.delete(s); record(db, user, "결재 부재 해제", "", ""); db.commit()
+
+
 @router.get("/approvals/inbox", response_model=list[schemas.ApprovalOut])
 def approval_inbox(user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
     """내가 결재할 문서. 결재권자만."""
@@ -664,7 +739,9 @@ def create_approval(body: schemas.ApprovalIn, user: CurrentUser = Depends(get_cu
         by_id=user.id, type=body.type, title=body.title, project_id=body.project_id,
         amount=body.amount, deduct_account=body.deduct_account, content=body.content, source_ref=body.source_ref,
         files=body.files, steps=steps, status="임시저장" if body.draft else "진행", doc_no=_make_doc_no(db, body.type),
+        cc_uids=_clean_cc(body.cc_uids, user.id, steps), period_start=body.period_start, period_end=body.period_end,
     )
+    _check_request(a)
     db.add(a); db.flush()
     if a.status == "진행":
         _notify_current_approver(db, a, user)
@@ -687,6 +764,9 @@ def update_approval(aid: str, body: schemas.ApprovalIn, user: CurrentUser = Depe
     # 연동 문서(휴가·집행)는 금액을 화면이 비워 보내면 원래 금액을 지킨다 — 소비 측이 결재 금액과 집행 금액을 대조한다
     a.amount = body.amount or (a.amount if _linked_kind(a) else 0); a.deduct_account = body.deduct_account; a.content = body.content
     a.files = body.files
+    a.cc_uids = _clean_cc(body.cc_uids, user.id, a.steps)
+    a.period_start, a.period_end = body.period_start, body.period_end
+    _check_request(a)
     if content_changed:
         a.version = (a.version or 1) + 1      # 결재자가 옛 판을 보고 결정하면 decide 가 409 로 막는다
     ids = [uid for uid in body.approver_ids if uid and uid != user.id]
@@ -759,10 +839,13 @@ def decide_approval(aid: str, body: schemas.DecideIn, user: CurrentUser = Depend
         a.status = "반려"
         notify(db, recipients=[a.by_id], kind="approval", title="결재 반려",
                body=f"{user.name}님이 '{a.title}' 결재를 반려했습니다", link=_result_link(a), actor=user, ref_id=a.id)
+        _notify_cc(db, a, user, "반려")
     elif all(s.get("decision") == "승인" for s in a.steps):
         a.status = "승인"
         notify(db, recipients=[a.by_id], kind="approval", title="결재 승인 완료",
                body=f"'{a.title}' 결재가 최종 승인되었습니다", link=_result_link(a), actor=user, ref_id=a.id)
+        _notify_cc(db, a, user, "승인")
+        _emit_request(db, a)
     else:                                                         # 중간 승인 → 다음 차례 결재자 호출
         _notify_current_approver(db, a, user)
     record(db, user, f"결재 {body.decision}", a.doc_no, a.title)
@@ -782,6 +865,7 @@ def undo_approval(aid: str, user: CurrentUser = Depends(get_current_user), db: S
         raise HTTPException(403, "취소할 본인 결재가 없습니다")
     if any(s.get("decision") for s in a.steps[idx + 1:]):    # 다음 결재자가 이미 결재했으면 취소 불가
         raise HTTPException(409, "다음 결재자가 이미 결재하여 승인취소할 수 없습니다")
+    was_final = a.status == "승인"            # 품의 최종 승인을 취소하면 만들어 둔 초안·출장 근태를 거둔다
     new_line = [dict(s) for s in a.steps]
     new_line[idx] = {**new_line[idx], "decision": None, "at": "", "comment": "", "role": "", "delegated": False}    # 본인 단계만 초기화
     a.steps = new_line
@@ -790,6 +874,8 @@ def undo_approval(aid: str, user: CurrentUser = Depends(get_current_user), db: S
     notify(db, recipients=[a.by_id], kind="approval", title="결재 승인취소",
            body=f"{user.name}님이 '{a.title}' 결재를 취소해 다시 결재 중입니다", link=_result_link(a), actor=user, ref_id=a.id)
     _emit_state(db, a)
+    if was_final:
+        _emit_request(db, a)          # 품의 승인이 취소되면 만들어 둔 집행 초안·출장 근태를 거둔다
     db.commit(); db.refresh(a)
     return a
 
@@ -840,6 +926,9 @@ def resubmit_approval(aid: str, body: schemas.ApprovalIn, user: CurrentUser = De
     a.amount = body.amount or (a.amount if _linked_kind(a) else 0); a.deduct_account = body.deduct_account; a.content = body.content
     a.files = body.files
     a.steps = steps; a.status = "진행"; a.version = (a.version or 1) + 1
+    a.cc_uids = _clean_cc(body.cc_uids, user.id, steps)
+    a.period_start, a.period_end = body.period_start, body.period_end
+    _check_request(a)
     _notify_current_approver(db, a, user)
     _emit_state(db, a)
     db.commit(); db.refresh(a)
@@ -927,7 +1016,7 @@ def reassign_approver(aid: str, body: schemas.ReassignIn, user: CurrentUser = De
     return a
 
 
-def _reassign(db: Session, a: Approval, *, idx: int, to_uid: str, user: CurrentUser, comment: str = "") -> None:
+def _reassign(db: Session, a: Approval, *, idx: int, to_uid: str, user: CurrentUser, comment: str = "", _depth: int = 0) -> None:
     cur = a.steps[idx].get("uid")
     new_line = [dict(s) for s in a.steps]
     new_line[idx] = {"uid": to_uid, "decision": None, "at": "", "comment": "", "proxy_for": cur}
@@ -940,7 +1029,29 @@ def _reassign(db: Session, a: Approval, *, idx: int, to_uid: str, user: CurrentU
         notify(db, recipients=[cur], kind="approval", title="결재자 변경",
                body=f"{user.name}님이 '{a.title}' 결재를 다른 결재자에게 넘겼습니다", link="/approvals",
                actor=user, ref_id=a.id)
-    _notify_current_approver(db, a, user)
+    _notify_current_approver(db, a, user, _depth=_depth)
+
+
+# ── 품의 → 연구비 집행 초안·출장 근태 ──
+REQUEST_TYPES = ("구매 품의", "출장 품의")
+
+
+def _check_request(a: Approval) -> None:
+    if a.type == "출장 품의" and a.period_start and a.period_end and a.period_end < a.period_start:
+        raise HTTPException(400, "출장 종료일이 시작일보다 빠릅니다")
+
+
+def _emit_request(db: Session, a: Approval) -> None:
+    """구매·출장 품의가 최종 승인(또는 승인취소)되면 알린다 — funds 는 '작성중' 집행 초안을, attendance 는 출장 근태를 만든다/거둔다."""
+    if a.type not in REQUEST_TYPES:
+        return
+    emit(db, APPROVAL_STREAM, {
+        "type": "request", "org": a.org_id, "approval_id": a.id, "doc_no": a.doc_no, "doc_type": a.type,
+        "status": a.status, "title": a.title, "drafter_id": a.by_id, "project_id": a.project_id,
+        "amount": a.amount, "category": a.deduct_account,
+        "period_start": a.period_start.isoformat() if a.period_start else "",
+        "period_end": a.period_end.isoformat() if a.period_end else "",
+    })
 
 
 # ── 브랜드 이미지(로고) ──

@@ -74,6 +74,7 @@ class ExpenseOut(ExpenseIn):
     status: str
     year_no: int = 0                 # 집행일이 속한 연차
     approval_id: str = ""            # 연결된 전자결재 문서
+    source_ref: str = ""             # request:<품의 id> — 품의에서 만든 초안
     model_config = {"from_attributes": True}
 
 

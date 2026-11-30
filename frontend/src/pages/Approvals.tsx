@@ -17,7 +17,7 @@ import { safeFileUrl } from "../lib/safeUrl";
 
 interface Step { uid: string; decision: string | null; at: string; comment?: string; }
 interface TFile { name: string; url: string; }
-interface Appr { version?: number; id: string; doc_no: string; type: string; title: string; by_id: string; project_id: string; content: string; steps: Step[]; status: string; source_ref?: string; amount?: number; files?: TFile[]; created_at?: string; }
+interface Appr { cc_uids?: string[]; period_start?: string | null; period_end?: string | null; deduct_account?: string; version?: number; id: string; doc_no: string; type: string; title: string; by_id: string; project_id: string; content: string; steps: Step[]; status: string; source_ref?: string; amount?: number; files?: TFile[]; created_at?: string; }
 interface Project { id: string; code: string; name: string; kind: string; start?: string | null; end?: string | null; meta?: Record<string, any>; lead_id?: string; pm_id?: string; members?: string[]; }
 // 진행 중 여부 — 연구과제는 해당 연도 기간(미입력 시 총 기간), 프로젝트는 총 기간 기준.
 function isOngoing(p: Project): boolean {
@@ -31,6 +31,7 @@ function isOngoing(p: Project): boolean {
   return true;                    // 진행 중
 }
 
+const REQ_TYPES = ["구매 품의", "출장 품의"];   // 승인되면 집행 초안(+출장 근태)으로 이어지는 품의
 const SBADGE: Record<string, string> = { "임시저장": "s-wait", "진행": "s-info", "승인": "s-ok", "반려": "s-bad", "회수": "s-mute" };
 // 금액·산출내역은 본문 양식에 포함(별도 필드 없음), 예산 차감은 연구비집행에서 처리
 const TEMPLATES_FB: Record<string, string> = {
@@ -68,7 +69,14 @@ export default function Approvals() {
   const [reject, setReject] = useState<null | Appr>(null);
   const [rejectMsg, setRejectMsg] = useState("");
   const [addApprover, setAddApprover] = useState("");
-  const [form, setForm] = useState({ type: "구매", title: "", project_id: "", approver_ids: [] as string[], files: [] as TFile[] });
+  const EMPTY_FORM = { type: "구매", title: "", project_id: "", approver_ids: [] as string[], files: [] as TFile[],
+    amount: 0, deduct_account: "", cc_uids: [] as string[], period_start: "", period_end: "" };
+  const [form, setForm] = useState({ ...EMPTY_FORM });
+  // 참조 문서함·부재 설정 — 훅은 아래 조건부 return 보다 위에
+  const [ccBox, setCcBox] = useState<Appr[]>([]);
+  const [away, setAway] = useState<{ start: string; end: string; to_uid: string; active: boolean } | null>(null);
+  const [awayEdit, setAwayEdit] = useState<{ start: string; end: string; to_uid: string } | null>(null);
+  const BUDGET_CATS = names(useConfig<any[]>("budget_types", ["인건비", "학생인건비", "장비비", "재료비", "연구활동비", "연구수당", "간접비"].map((n) => ({ name: n, subs: [] }))));
   // 결재자 변경(대결) 대상 — 훅은 아래의 조건부 return(작성 화면)보다 위에 둬야 한다(React #300)
   const [reassignTo, setReassignTo] = useState("");
   async function uploadFiles(e: React.ChangeEvent<HTMLInputElement>) {
@@ -106,6 +114,8 @@ export default function Approvals() {
         setProjects([...gr.map((p) => ({ ...p, kind: "grant" })), ...ac.map((p) => ({ ...p, kind: "activity" }))]);
       } catch { /* optional */ }
       if (isApprover) setInbox((await api.get<Appr[]>("/boards/approvals/inbox")).data);
+      setCcBox((await api.get<Appr[]>("/boards/approvals/cc")).data);
+      setAway((await api.get<any>("/boards/approvals/away")).data || null);
     } catch (e) { setErr(apiError(e)); }
   }
   useEffect(() => { load(); }, []);
@@ -114,12 +124,13 @@ export default function Approvals() {
   function defaultLine(): string[] { const prof = users.find((u) => u.role === "prof" && u.id !== me?.id); return prof ? [prof.id] : []; }
   function openNew() {
     const t0 = TYPES[0] || "구매";
-    setForm({ type: t0, title: "", project_id: "", approver_ids: defaultLine(), files: [] });
+    setForm({ ...EMPTY_FORM, type: t0, approver_ids: defaultLine() });
     setEditing({}); setAddApprover(""); setErr("");
     setBody(TEMPLATES[t0] || "");
   }
   function openEdit(a: Appr, resubmit = false) {
-    setForm({ type: a.type, title: a.title, project_id: a.project_id, approver_ids: a.steps.map((s) => s.uid), files: a.files || [] });
+    setForm({ type: a.type, title: a.title, project_id: a.project_id, approver_ids: a.steps.map((s) => s.uid), files: a.files || [],
+      amount: a.amount || 0, deduct_account: a.deduct_account || "", cc_uids: a.cc_uids || [], period_start: a.period_start || "", period_end: a.period_end || "" });
     setEditing({ id: a.id, resubmit, status: a.status }); setAddApprover(""); setErr("");
     setBody(a.content || "");
   }
@@ -149,7 +160,12 @@ export default function Approvals() {
     if (!form.title.trim()) { setErr("제목을 입력하세요"); return; }
     if (!draft && !form.approver_ids.length) { setErr("결재선에 최소 1명의 결재자를 지정하세요"); return; }
     const content = body;
-    const payload = { type: form.type, title: form.title, project_id: form.project_id, amount: 0, deduct_account: "", content, draft, approver_ids: form.approver_ids, files: form.files };
+    const isReq = REQ_TYPES.includes(form.type);
+    if (!draft && isReq && form.amount > 0 && !form.project_id) { setErr("품의 금액이 있으면 집행할 연구과제를 고르세요"); return; }
+    if (!draft && form.type === "출장 품의" && !(form.period_start && form.period_end)) { setErr("출장 기간을 입력하세요"); return; }
+    const payload = { type: form.type, title: form.title, project_id: form.project_id,
+      amount: isReq ? form.amount : 0, deduct_account: isReq ? form.deduct_account : "", content, draft, approver_ids: form.approver_ids, files: form.files,
+      cc_uids: form.cc_uids, period_start: form.type === "출장 품의" ? (form.period_start || null) : null, period_end: form.type === "출장 품의" ? (form.period_end || null) : null };
     try {
       if (editing?.resubmit && editing.id) await api.post(`/boards/approvals/${editing.id}/resubmit`, payload);
       else if (editing?.id) await api.put(`/boards/approvals/${editing.id}`, payload);
@@ -243,6 +259,24 @@ export default function Approvals() {
               </select></div>
             </div>
             <label htmlFor={`${uid}-3`}>제목</label><input id={`${uid}-3`} data-testid="a-title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+            {REQ_TYPES.includes(form.type) && (
+              <div className="grid2" data-testid="a-request">
+                <div><label htmlFor={`${uid}-amt`}>품의 금액(원)</label><input id={`${uid}-amt`} data-testid="a-amount" inputMode="numeric" value={form.amount ? form.amount.toLocaleString() : ""} onChange={(e) => setForm({ ...form, amount: Number(e.target.value.replace(/[^0-9]/g, "")) })} placeholder="0" /></div>
+                <div><label htmlFor={`${uid}-cat`}>비목</label><select id={`${uid}-cat`} data-testid="a-category" value={form.deduct_account} onChange={(e) => setForm({ ...form, deduct_account: e.target.value })}>
+                  <option value="">(행정이 정함)</option>{BUDGET_CATS.map((c) => <option key={c}>{c}</option>)}</select></div>
+                {form.type === "출장 품의" && <>
+                  <div><label htmlFor={`${uid}-ps`}>출장 시작</label><input id={`${uid}-ps`} type="date" data-testid="a-period-start" value={form.period_start} onChange={(e) => setForm({ ...form, period_start: e.target.value })} /></div>
+                  <div><label htmlFor={`${uid}-pe`}>출장 종료</label><input id={`${uid}-pe`} type="date" data-testid="a-period-end" value={form.period_end} min={form.period_start || undefined} onChange={(e) => setForm({ ...form, period_end: e.target.value })} /></div>
+                </>}
+                <div className="muted small" style={{ gridColumn: "1 / -1" }}>승인되면 연구비 집행 화면에 '작성중' 초안이 생기고 행정이 증빙을 붙여 처리합니다{form.type === "출장 품의" ? " · 출장 기간은 근태에 '출장'으로 들어갑니다" : ""}.</div>
+              </div>
+            )}
+            <label style={{ marginTop: 10 }}>참조 <span className="muted small" style={{ fontWeight: 400 }}>(결재는 하지 않고 문서를 보고 결과 알림을 받음)</span></label>
+            <div className="fchips" data-testid="a-cc">
+              {users.filter((u) => u.active !== false && u.id !== me?.id && u.role !== "admin" && !form.approver_ids.includes(u.id)).map((u) => (
+                <button type="button" key={u.id} className={"chip" + (form.cc_uids.includes(u.id) ? " on" : "")}
+                  onClick={() => setForm({ ...form, cc_uids: form.cc_uids.includes(u.id) ? form.cc_uids.filter((x) => x !== u.id) : [...form.cc_uids, u.id] })}>{u.name}</button>))}
+            </div>
 
             <label>결재선 <span className="muted small" style={{ fontWeight: 400 }}>(위에서 아래 순서로 순차 결재)</span></label>
             <div className="card" style={{ marginBottom: 12 }}>
@@ -341,9 +375,46 @@ export default function Approvals() {
     <div data-testid="page-approvals">
       <div className="page-head">
         <div><div className="crumb">업무 › 전자결재</div><h1>전자결재</h1></div>
-        <button className="btn primary" data-testid="appr-add-open" onClick={openNew}>+ 기안 작성</button>
+        <span style={{ display: "flex", gap: 6 }}>
+          {isApprover && <button className="btn ghost" data-testid="appr-away-open" onClick={() => setAwayEdit({ start: away?.start || todayKST(), end: away?.end || todayKST(), to_uid: away?.to_uid || "" })}>
+            {away ? `부재 ${away.active ? "중" : "예정"} · ${uname(away.to_uid)} 대결` : "부재 설정"}</button>}
+          <button className="btn primary" data-testid="appr-add-open" onClick={openNew}>+ 기안 작성</button>
+        </span>
       </div>
       {err && <div className="form-err" data-testid="appr-error">{err}</div>}
+      {awayEdit && (
+        <div className="modal-ovl" onClick={(e) => { if (e.target === e.currentTarget) setAwayEdit(null); }}>
+          <div className="modal" data-testid="appr-away" style={{ width: 460, maxWidth: "94%" }}>
+            <div className="modal-h"><b>결재 부재 설정</b></div>
+            <div className="modal-b">
+              <div className="muted small" style={{ marginBottom: 8 }}>이 기간에 내 차례가 오는 결재(지금 기다리는 문서 포함)는 대결자에게 자동으로 넘어갑니다.</div>
+              <div className="grid2">
+                <div><label>시작</label><input type="date" data-testid="away-start" value={awayEdit.start} onChange={(e) => setAwayEdit({ ...awayEdit, start: e.target.value })} /></div>
+                <div><label>종료</label><input type="date" data-testid="away-end" value={awayEdit.end} min={awayEdit.start} onChange={(e) => setAwayEdit({ ...awayEdit, end: e.target.value })} /></div>
+              </div>
+              <label>대결자</label>
+              <select data-testid="away-to" value={awayEdit.to_uid} onChange={(e) => setAwayEdit({ ...awayEdit, to_uid: e.target.value })}>
+                <option value="">고르세요</option>{users.filter((u) => u.active !== false && u.id !== me?.id && u.role !== "admin").map((u) => <option key={u.id} value={u.id}>{u.name} ({urole(u.id)})</option>)}
+              </select>
+            </div>
+            <div className="modal-f">
+              {away && <button className="btn ghost" data-testid="away-clear" onClick={async () => { try { await api.delete("/boards/approvals/away"); setAwayEdit(null); load(); } catch (e) { setErr(apiError(e)); } }}>부재 해제</button>}
+              <button className="btn primary" data-testid="away-save" onClick={async () => { try { await api.put("/boards/approvals/away", awayEdit); setAwayEdit(null); load(); } catch (e) { setErr(apiError(e)); } }}>저장</button>
+              <button className="btn ghost" onClick={() => setAwayEdit(null)}>취소</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {!!ccBox.length && (
+        <div className="card" data-testid="appr-cc-box">
+          <div className="card-h"><b>참조 문서</b> <span className="muted small">{ccBox.length}건</span></div>
+          <table className="tbl fit"><tbody>
+            {ccBox.slice(0, 10).map((a) => <tr key={a.id}><td className="hide-sm muted" style={{ width: 118 }}>{a.doc_no}</td><td style={{ width: 80 }}>{a.type}</td>
+              <td title={a.title}><a className="lnk" onClick={() => setViewing(a)}>{a.title}</a></td><td style={{ width: 90 }}>{uname(a.by_id)}</td>
+              <td style={{ width: 78 }}><span className={"badge " + (SBADGE[a.status] || "s-mute")}>{a.status}</span></td></tr>)}
+          </tbody></table>
+        </div>
+      )}
 
       {isApprover && (<>
         <div className="card">

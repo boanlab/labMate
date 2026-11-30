@@ -47,6 +47,7 @@ async def lifespan(app: FastAPI):
         ("budgets", "carry_out", "INTEGER DEFAULT 0"),
         ("budget_logs", "year_no", "INTEGER DEFAULT 0"),
         ("expenses", "year_no", "INTEGER DEFAULT 0"),
+        ("expenses", "source_ref", "VARCHAR(60) DEFAULT ''"),   # 품의에서 만든 집행 초안
     ])
     from .sync import on_approval
     from .periods import on_project
@@ -68,7 +69,8 @@ def health():
 
 
 app.include_router(router)
-app.include_router(make_notifications_router())   # 마감 해제·결재 보류·지급확정 알림
+from .derived import derive as _derive   # noqa: E402
+app.include_router(make_notifications_router(_derive))   # 마감 해제·결재 보류·지급확정 알림 + 품의 집행 초안
 app.include_router(make_data_admin_router("funds"))
 app.include_router(make_audit_router("funds"))
 app.include_router(make_config_router(DEFAULTS))
