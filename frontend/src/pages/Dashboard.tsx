@@ -416,7 +416,7 @@ export default function Dashboard() {
                   <div key={"tk" + t.id} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", borderBottom: "1px solid var(--line2)" }}>
                     <span><span className="badge s-info" style={{ marginRight: 6 }}>업무</span>{t.title}<div className="muted small">{projCode(t.project_id)} · {t.status}</div></span>
                     <a className="lnk small" style={{ cursor: "pointer", whiteSpace: "nowrap", color: over ? "var(--bad-text)" : undefined }}
-                       onClick={() => nav(`/projects?open=${t.project_id}`)}>{t.due ? (over ? `${t.due} 지남` : `~${t.due}`) : "보기"}</a>
+                       onClick={() => nav(`${(t as any).project_kind === "grant" ? "/grants" : "/projects"}?open=${t.project_id}`)}>{t.due ? (over ? `${t.due} 지남` : `~${t.due}`) : "보기"}</a>
                   </div>
                 );
               })}

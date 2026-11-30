@@ -198,11 +198,13 @@ export const SHEETS: Record<string, SheetEntity> = {
       return (r: any) => {
         const raw = String(r.funding || "").trim();
         const funding = (!raw || /^[-–—]+$/.test(raw)) ? "" : raw;   // '-'·빈값 = 사사 없음(모든 계열 공통)
-        if (pubFamily(r.kind) === "기타") return { ...r, funding };
-        if (!funding) return { ...r, funding: "" };
+        // project_id 는 항상 보낸다 — 다시 올릴 때 사사를 비우거나 바꾸면 옛 과제 연결이 풀리도록
+        // (수정은 보낸 항목만 바꾸므로, 안 보내면 옛 연결이 남아 옛 과제 목표에 계속 잡혔다)
+        if (pubFamily(r.kind) === "기타") return { ...r, funding, project_id: "" };
+        if (!funding) return { ...r, funding: "", project_id: "" };
         // 다중 사사(쉼표/세미콜론) 중 등록된 과제만 연결, 미등록 코드는 문구만 유지
         const pid = funding.split(/[,;]/).map((s) => map[s.trim()]).find(Boolean);
-        return pid ? { ...r, project_id: pid, funding } : { ...r, funding };
+        return { ...r, project_id: pid || "", funding };
       };
     },
   },
@@ -218,7 +220,7 @@ export const SHEETS: Record<string, SheetEntity> = {
       return (r: any) => {
         const code = r.project_code; delete r.project_code;
         if (r.asset_class === "산학협력단") { const pid = map[code]; if (!pid) return null; return { ...r, project_id: pid }; }
-        if (code && map[code]) r.project_id = map[code];
+        r.project_id = (code && map[code]) || "";   // 항상 보내 다시 올릴 때 연결이 풀리게
         return r;
       };
     },

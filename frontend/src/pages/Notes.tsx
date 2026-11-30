@@ -8,7 +8,7 @@ import { confirmDialog } from "../ui/dialog";
 import HtmlEditor from "../ui/HtmlEditorLazy";
 import { MentorButton } from "../ui/Mentor";
 const ROLE_KO: Record<string, string> = { prof: "교수", phd: "박사과정", master: "석사과정", under: "학부", staff: "행정", admin: "관리자" };
-interface Note { id: string; parent_id: string; sort: number; title: string; icon: string; content: string; project_id: string; tags: string[]; owner_id: string; updated_by?: string; share_uids: string[]; created_at?: string; updated_at?: string; }
+interface Note { id: string; parent_id: string; sort: number; title: string; icon: string; content: string; project_id: string; tags: string[]; owner_id: string; updated_by?: string; share_uids: string[]; locked_by?: string; locked_at?: string | null; created_at?: string; updated_at?: string; }
 
 // 여러 구성원 다중 선택 공유 — 체크박스 목록 팝오버(이름 검색)
 function SharePicker({ value, all, excludeIds, disabled, onChange }: { value: string[]; all: any[]; excludeIds: string[]; disabled: boolean; onChange: (uids: string[]) => void }) {
@@ -77,7 +77,16 @@ export default function Notes() {
   }, []);
 
   const cur = pages.find((p) => p.id === sel) || null;
-  const canEdit = (p: Note | null) => !!p && !!me && (p.owner_id === me.id || ["prof", "admin"].includes(me.role));   // 서버 _note_can_edit 와 같은 기준(목록엔 볼 수 있는 노트만 옴)
+  // 서버 _note_can_edit 와 같은 기준(목록엔 볼 수 있는 노트만 옴). 확인(잠금)된 노트는 풀기 전까지 읽기 전용.
+  const canEdit = (p: Note | null) => !!p && !!me && !p.locked_at && (p.owner_id === me.id || ["prof", "admin"].includes(me.role));
+  const isOwner = (p: Note | null) => !!p && !!me && p.owner_id === me.id;   // 공유 대상·위치는 작성자만
+  const canLock = (p: Note | null) => !!p && !!me && !p.locked_at && (p.owner_id === me.id || me.role === "prof");
+  const canUnlock = (p: Note | null) => !!p && !!me && !!p.locked_at && (["prof", "admin"].includes(me.role) || p.locked_by === me.id);
+  async function setLock(p: Note, lock: boolean) {
+    if (lock && !await confirmDialog(`'${p.title}'을(를) 확인(잠금)할까요?\n잠기면 풀기 전까지 내용을 고치거나 지울 수 없습니다.`, { title: "연구노트 확인" })) return;
+    try { const r = await api.post<Note>(`/projects/notes/${p.id}/lock?lock=${lock}`); setPages((ps) => ps.map((x) => x.id === p.id ? r.data : x)); }
+    catch (e) { setErr(apiError(e)); }
+  }
 
   // 과제·프로젝트 연결 후보 — 본인 관련(책임자·담당자·참여) + 진행중. 이미 연결된 것은 필터 제외돼도 유지.
   const today = todayKST();
@@ -265,13 +274,18 @@ export default function Notes() {
                       })()}
                     </select>
                     <label>공유</label>
-                    <SharePicker value={cur.share_uids || []} all={users} excludeIds={[me?.id, cur.owner_id].filter(Boolean) as string[]} disabled={!editable}
+                    <SharePicker value={cur.share_uids || []} all={users} excludeIds={[me?.id, cur.owner_id].filter(Boolean) as string[]} disabled={!editable || !isOwner(cur)}
                       onChange={(uids) => patch(cur.id, { share_uids: uids })} />
                     <span className="note-tags">
                       {cur.tags.map((t, i) => <span key={i} className="badge s-info">#{t}{editable && <button onClick={() => patch(cur.id, { tags: cur.tags.filter((_, j) => j !== i) })} style={{ marginLeft: 3, border: "none", background: "none", cursor: "pointer", color: "inherit" }}>✕</button>}</span>)}
                       {editable && <input className="note-tag-in" placeholder="+태그" value={tagInput} onChange={(e) => setTagInput(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && tagInput.trim()) { patch(cur.id, { tags: [...cur.tags, tagInput.trim()] }); setTagInput(""); } }} />}
                     </span>
                     <AuthorMeta by={cur.owner_id} updatedBy={cur.updated_by} createdAt={cur.created_at} updatedAt={cur.updated_at} nameOf={dirName} />
+                    {cur.locked_at
+                      ? <span className="badge s-ok" data-testid="note-locked" title={`${dirName(cur.locked_by || "")} · ${(cur.locked_at || "").slice(0, 10)}`}>확인됨 · {dirName(cur.locked_by || "")} {(cur.locked_at || "").slice(0, 10)}</span>
+                      : null}
+                    {canLock(cur) && <button className="btn ghost sm" data-testid="note-lock" onClick={() => setLock(cur, true)}>{cur.owner_id === me?.id ? "제출(잠금)" : "확인(잠금)"}</button>}
+                    {canUnlock(cur) && <button className="btn ghost sm" data-testid="note-unlock" onClick={() => setLock(cur, false)}>잠금 해제</button>}
                     {saved && <span className="muted small" style={{ marginLeft: "auto" }}>저장됨 {saved}</span>}
                   </div>
                   {editable && (

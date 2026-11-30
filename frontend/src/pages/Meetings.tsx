@@ -75,7 +75,15 @@ export default function Meetings() {
       setUsers((await api.get<any[]>("/members/users")).data);
       api.get("/projects/projects?kind=grant").then((r) => setGrants(r.data)).catch(() => {});
       api.get("/projects/projects?kind=activity").then((r) => setActivities(r.data)).catch(() => {});
-      api.get("/projects/tasks").then((r) => setTasks(r.data)).catch(() => {});
+      // 연결 업무 상태 — 참여하지 않은 과제의 업무도 상태는 받아 온다(목록 조회는 참여 과제만 준다)
+      api.get<any[]>("/projects/tasks").then(async (r) => {
+        const got = r.data || [];
+        const have = new Set(got.map((t: any) => t.id));
+        const ms = (await api.get<any[]>("/boards/meetings").catch(() => ({ data: [] as any[] }))).data || [];
+        const need = [...new Set(ms.flatMap((m: any) => (m.actions || []).map((a: any) => a.task_id).filter((id: string) => id && !have.has(id))))];
+        const extra = need.length ? (await api.get<any[]>(`/projects/tasks/status?ids=${need.join(",")}`).catch(() => ({ data: [] as any[] }))).data : [];
+        setTasks([...got, ...extra]);
+      }).catch(() => {});
     } catch (e) { setErr(apiError(e)); } finally { setLoaded(true); }
   }
   useEffect(() => { load(); }, []);
@@ -124,13 +132,14 @@ export default function Meetings() {
     if (!dec.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, "").trim()) return setErr("결정사항을 입력하세요");
     const actions = form.actions.map((a) => ({ ...a }));
     // 관련 과제가 있으면 신규 액션을 세부 업무(예정)로 등록하고 task_id 연결
+    const notLinked: string[] = [];
     if (form.project_id) {
       for (const a of actions) {
         if (!a.task_id && a.title.trim()) {
           try {
             const r = await api.post<any>(`/projects/projects/${form.project_id}/tasks`, { title: a.title, assignee_id: a.assignee_id || "", due: a.due || null, status: "예정" });
             a.task_id = r.data.id;
-          } catch { /* 참여자 아님 등 — 연결 생략, 회의록에서 수동 체크 */ }
+          } catch (e) { notLinked.push(`'${a.title}' — ${apiError(e)}`); }   // 연결 못 한 액션은 회의록에서 직접 체크
         }
       }
     }
@@ -139,6 +148,7 @@ export default function Meetings() {
       if (editing?.id) await api.put(`/boards/meetings/${editing.id}`, { ...payload, base_updated_at: baseAt });
       else await api.post("/boards/meetings", payload);
       setEditing(null); load();
+      if (notLinked.length) setErr(`회의록은 저장했지만 세부업무로 넘기지 못한 액션이 있습니다(회의록에서 직접 완료 체크): ${notLinked.join(" · ")}`);
     } catch (e) { setErr(apiError(e)); }
   }
   async function del(m: Meeting) {

@@ -37,15 +37,18 @@ def derive(user: CurrentUser, db: Session) -> list[Derived]:
 
     # 내가 맡은 세부업무의 마감. 회의록 액션아이템은 알려주는데 정작 업무는 조용해서
     # 마감을 지나고서야 알게 되는 일이 있었다.
+    live = {p.id: p.kind for p in db.scalars(select(Project))}    # 삭제된 과제의 업무는 알리지 않는다
     for t in db.scalars(select(Task).where(
         Task.assignee_id == user.id, Task.status != "완료", Task.deleted_at.is_(None), Task.due.isnot(None)
     )):
+        if t.project_id not in live:
+            continue
         left = (t.due - today).days
         if left > TASK_DUE_DAYS:
             continue
         title = f"업무 마감 D-{left}" if left >= 0 else f"업무 마감 {-left}일 지남"
         out.append(Derived(id=f"td-{t.id}", kind="task", title=title,
-                           body=t.title, link=f"/projects?open={t.project_id}", ref_id=t.id))
+                           body=t.title, link=f"{'/grants' if live[t.project_id] == 'grant' else '/projects'}?open={t.project_id}", ref_id=t.id))
 
     if user.role not in MANAGER and not user.delegated_admin:
         return out
