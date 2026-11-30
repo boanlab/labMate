@@ -4,6 +4,8 @@ import { api, apiError } from "../api/client";
 import { dateKST } from "../lib/date";
 import { useAuth } from "../auth/AuthContext";
 import { useColumnResize, useTableSort } from "../ui/tableTools";
+import { confirmDialog, promptDialog } from "../ui/dialog";
+import { todayKST } from "../lib/date";
 
 interface Att { id: string; uid: string; date: string; check_in: string; check_out: string; status: string; note: string; work_min?: number; session_start?: string; corrected?: boolean; }
 
@@ -37,7 +39,11 @@ function Pager({ page, max, set }: { page: number; max: number; set: (p: number)
 
 export default function AttendanceAdmin() {
   const { me } = useAuth();
-  const isProf = me?.role === "prof";
+  // 근태 관리 — 지도교수·행정(+위임). 서버 HR_ADMIN 과 같은 범위(예전엔 화면만 교수 전용이었다)
+  const isProf = !!me && (["prof", "staff"].includes(me.role) || !!me.delegated_admin);
+  const [bals, setBals] = useState<{ uid: string; granted: number; used: number }[]>([]);
+  const [leavesToday, setLeavesToday] = useState<any[]>([]);
+  const [fix, setFix] = useState({ uid: "", date: todayKST(), check_in: "", check_out: "", status: "퇴근", reason: "" });
   const [users, setUsers] = useState<any[]>([]);
   const [atts, setAtts] = useState<Att[]>([]);
   const [logs, setLogs] = useState<Log[]>([]);
@@ -63,6 +69,9 @@ export default function AttendanceAdmin() {
       setUsers((await api.get<any[]>("/members/users")).data);
       setReqs((await api.get<Req[]>("/attendance/attendance/correct-requests")).data);
       setLogs((await api.get<Log[]>("/attendance/attendance/logs")).data);
+      setBals((await api.get<any[]>("/attendance/leaves/balances")).data);
+      const t = todayKST();   // 오늘 휴가자 — 근태 기록이 없어도 '미체크'가 아니라 휴가로 보이게
+      setLeavesToday(((await api.get<any[]>("/attendance/leaves/approved")).data || []).filter((l) => l.start_date <= t && l.end_date >= t));
     } catch (e) { setErr(apiError(e)); }
   }
   async function loadAtts() {
@@ -77,6 +86,29 @@ export default function AttendanceAdmin() {
   useEffect(() => { if (isProf) { loadBase(); } }, [isProf]);
   useEffect(() => { if (isProf) loadAtts(); /* eslint-disable-next-line */ }, [uid, from, to, isProf]);
 
+  async function editBalance(u: any) {
+    const b = bals.find((x) => x.uid === u.id) || { granted: 15, used: 0 };
+    const g = await promptDialog(`${u.name} 부여 연차(일)`, String(b.granted), { title: "연차 조정" });
+    if (g === null) return;
+    const used = await promptDialog(`${u.name} 사용 연차(일)`, String(b.used), { title: "연차 조정" });
+    if (used === null) return;
+    const reason = await promptDialog("조정 사유(필수)", "", { title: "연차 조정" });
+    if (!reason?.trim()) return setErr("조정 사유를 입력하세요");
+    try { await api.patch(`/attendance/leaves/balances/${u.id}`, { granted: Number(g), used: Number(used), reason }); loadBase(); }
+    catch (e) { setErr(apiError(e)); }
+  }
+  async function resetYear() {
+    const g = await promptDialog("새해 부여 연차(일) — 모든 구성원의 사용 일수를 0으로 되돌립니다", "15", { title: "연차 연도 초기화" });
+    if (g === null) return;
+    if (!await confirmDialog(`모든 구성원의 연차를 부여 ${g}일 · 사용 0일로 초기화할까요?`, { danger: true })) return;
+    try { await api.post(`/attendance/leaves/balances/reset-year?granted=${Number(g)}`); loadBase(); }
+    catch (e) { setErr(apiError(e)); }
+  }
+  async function submitFix() {
+    if (!fix.uid || !fix.reason.trim()) return setErr("대상과 보정 사유를 입력하세요");
+    try { await api.post("/attendance/attendance/correct", fix); setFix({ ...fix, reason: "" }); loadBase(); loadAtts(); }
+    catch (e) { setErr(apiError(e)); }
+  }
   async function decideReq(r: Req, decision: string) {
     try { await api.post(`/attendance/attendance/correct-requests/${r.id}/decide?decision=${encodeURIComponent(decision)}`); loadBase(); loadAtts(); }
     catch (e) { setErr(apiError(e)); }
@@ -223,6 +255,36 @@ export default function AttendanceAdmin() {
       </div>
       <Pager page={attPg} max={attMax} set={setAttPage} />
 
+      <div className="card" data-testid="aa-leave-today">
+        <div className="card-h"><b>오늘 휴가</b> <span className="muted small">{leavesToday.length}명</span></div>
+        <div className="bd">{leavesToday.length ? leavesToday.map((l) => <span key={l.id} className="badge s-info" style={{ marginRight: 6 }}>{uname(l.uid)} · {l.type}</span>) : <span className="muted small">오늘 휴가자 없음</span>}</div>
+      </div>
+      <div className="card" data-testid="aa-balances">
+        <div className="card-h" style={{ display: "flex", alignItems: "center", gap: 8 }}><b>연차 잔여</b>
+          {(me?.role === "prof" || me?.role === "staff") && <button className="btn ghost sm" data-testid="aa-reset-year" style={{ marginLeft: "auto" }} onClick={resetYear}>새해 초기화</button>}
+        </div>
+        <table className="tbl">
+          <thead><tr><th>구성원</th><th>부여</th><th>사용</th><th>잔여</th><th></th></tr></thead>
+          <tbody>
+            {members.map((u) => { const b = bals.find((x) => x.uid === u.id); return (
+              <tr key={u.id}><td>{u.name}</td><td>{b ? b.granted : "—"}</td><td>{b ? b.used : "—"}</td><td>{b ? b.granted - b.used : "—"}</td>
+                <td><button className="btn ghost sm" data-testid={`aa-bal-${u.id}`} onClick={() => editBalance(u)}>조정</button></td></tr>
+            ); })}
+          </tbody>
+        </table>
+      </div>
+      <div className="card" data-testid="aa-fix">
+        <div className="card-h"><b>근태 직접 보정</b> <span className="muted small">퇴근 미기록 등 — 전/후 이력이 남습니다</span></div>
+        <div className="bd" style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          <select aria-label="대상" value={fix.uid} onChange={(e) => setFix({ ...fix, uid: e.target.value })}><option value="">대상</option>{members.filter((u) => u.id !== me?.id || me?.role === "prof").map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select>
+          <input type="date" aria-label="날짜" value={fix.date} onChange={(e) => setFix({ ...fix, date: e.target.value })} style={{ width: "auto" }} />
+          <input type="time" aria-label="출근" value={fix.check_in} onChange={(e) => setFix({ ...fix, check_in: e.target.value })} style={{ width: "auto" }} />
+          <input type="time" aria-label="퇴근" value={fix.check_out} onChange={(e) => setFix({ ...fix, check_out: e.target.value })} style={{ width: "auto" }} />
+          <select aria-label="상태" value={fix.status} onChange={(e) => setFix({ ...fix, status: e.target.value })}>{["업무 중", "퇴근", "출장", "휴가", "자리비움"].map((x) => <option key={x}>{x}</option>)}</select>
+          <input aria-label="보정 사유" placeholder="보정 사유(필수)" value={fix.reason} onChange={(e) => setFix({ ...fix, reason: e.target.value })} style={{ flex: 1, minWidth: 160 }} />
+          <button className="btn primary sm" data-testid="aa-fix-submit" onClick={submitFix}>보정</button>
+        </div>
+      </div>
       <div className="card">
         <div className="card-h" style={{ display: "flex", alignItems: "center", gap: 8 }}><b>출퇴근 시간 보정 이력</b><input className="tsearch" data-testid="log-search" aria-label="보정 이력 검색" placeholder="대상·보정자·사유 검색" value={logQ} onChange={(e) => setLogQ(e.target.value)} style={{ maxWidth: 220, marginLeft: "auto" }} /><span className="muted small">{sortedLogs.length}건</span></div>
         <table ref={logRef} className="tbl" data-testid="aa-logs">

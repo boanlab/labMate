@@ -63,6 +63,7 @@ const MASTER_MENU: { group: string; items: { key: string; label: string; require
     { key: "attendance_states", label: "근태 상태" },
     { key: "leave_types", label: "휴가 종류" },
     { key: "annual_leave_default", label: "연 부여 연차(일)" },
+    { key: "holidays", label: "공휴일(휴가 일수에서 제외, YYYY-MM-DD)" },
   ] },
   { group: "연구실", items: [
     { key: "pub_types", label: "실적 종류", required: ["국제논문지", "국내논문지", "국제학술대회", "국내학술대회", "국제특허", "국내특허"] },

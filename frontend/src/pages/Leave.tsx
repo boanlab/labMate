@@ -13,11 +13,17 @@ import { pickApprover } from "../lib/approver";
 interface Lv { id: string; uid: string; type: string; start_date: string; end_date: string; days: number; reason: string; status: string; approver_id?: string; approval_id?: string; created_at?: string; }
 interface Bal { uid: string; granted: number; used: number; }
 const TYPES_FB = ["연차", "반차", "병가", "공가", "학회", "출장"];
-// 일수 자동 계산 (반차=0.5, 그 외 시작~종료 양끝 포함)
-function calcDays(start_date: string, end_date: string, type: string): number {
-  if (type === "반차") return 0.5;
+// 일수 자동 계산 — 반차·반반차는 환산값, 그 외는 기간 중 근무일(주말·공휴일 제외). 서버 _work_days 와 같은 규칙.
+let HOLIDAYS = new Set<string>();
+function calcDays(start_date: string, end_date: string, type: string, fraction?: number): number {
+  if (type === "반차" || fraction === 0.5 || fraction === 0.25) return fraction && fraction < 1 ? fraction : 0.5;
   if (!start_date || !end_date || end_date < start_date) return 0;
-  return Math.floor((new Date(end_date).getTime() - new Date(start_date).getTime()) / 86400000) + 1;
+  let n = 0;
+  for (let d = new Date(start_date + "T00:00:00Z"); d <= new Date(end_date + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + 1)) {
+    const wd = d.getUTCDay(), iso = d.toISOString().slice(0, 10);
+    if (wd !== 0 && wd !== 6 && !HOLIDAYS.has(iso)) n++;
+  }
+  return n;
 }
 
 export default function Leave() {
@@ -35,6 +41,7 @@ export default function Leave() {
     "leave_types", TYPES_FB.map((n) => ({ name: n, deduct: n === "연차" || n === "반차", fraction: n === "반차" ? 0.5 : 1 })));
   const TYPES = names(TYPE_RULES);
   const ruleOf = (t: string) => TYPE_RULES.find((r) => r.name === t) || { name: t, deduct: true, fraction: 1 };
+  HOLIDAYS = new Set(useConfig<string[]>("holidays", []));
   const [form, setForm] = useState({ type: "연차", start_date: today, end_date: today, days: 1, reason: "" });
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -128,7 +135,7 @@ export default function Leave() {
       {adding && (
         <form className="card" onSubmit={apply} data-testid="leave-form">
           <div className="bd grid2">
-            <div><label htmlFor={`${uid}-1`}>종류</label><select id={`${uid}-1`} data-testid="l-type" value={form.type} onChange={(e) => { const type = e.target.value; setForm({ ...form, type, days: calcDays(form.start_date, form.end_date, type) }); }}>{TYPES.map((t) => <option key={t}>{t}</option>)}</select></div>
+            <div><label htmlFor={`${uid}-1`}>종류</label><select id={`${uid}-1`} data-testid="l-type" value={form.type} onChange={(e) => { const type = e.target.value; setForm({ ...form, type, days: calcDays(form.start_date, form.end_date, type, ruleOf(type).fraction) }); }}>{TYPES.map((t) => <option key={t}>{t}</option>)}</select></div>
             <div>
               <label htmlFor={`${uid}-2`}>일수 <span className="muted small">(자동 계산)</span></label>
               <input id={`${uid}-2`} data-testid="l-days" type="number" step="0.5" value={form.days} readOnly tabIndex={-1} style={{ background: "var(--soft)" }} />
@@ -142,8 +149,8 @@ export default function Leave() {
                       : <span className="muted">잔여 {remain}일 · 이 신청 {form.days}일 → <b>남는 잔여 {after}일</b></span>}
               </div>
             </div>
-            <div><label htmlFor={`${uid}-3`}>시작<Req/></label><input id={`${uid}-3`} data-testid="l-start_date" type="date" value={form.start_date} onChange={(e) => { const start_date = e.target.value; setForm({ ...form, start_date, days: calcDays(start_date, form.end_date, form.type) }); }} /></div>
-            <div><label htmlFor={`${uid}-4`}>종료<Req/></label><input id={`${uid}-4`} data-testid="l-end_date" type="date" value={form.end_date} onChange={(e) => { const end_date = e.target.value; setForm({ ...form, end_date, days: calcDays(form.start_date, end_date, form.type) }); }} /></div>
+            <div><label htmlFor={`${uid}-3`}>시작<Req/></label><input id={`${uid}-3`} data-testid="l-start_date" type="date" value={form.start_date} onChange={(e) => { const start_date = e.target.value; setForm({ ...form, start_date, days: calcDays(start_date, form.end_date, form.type, ruleOf(form.type).fraction) }); }} /></div>
+            <div><label htmlFor={`${uid}-4`}>종료<Req/></label><input id={`${uid}-4`} data-testid="l-end_date" type="date" value={form.end_date} onChange={(e) => { const end_date = e.target.value; setForm({ ...form, end_date, days: calcDays(form.start_date, end_date, form.type, ruleOf(form.type).fraction) }); }} /></div>
             <div style={{ gridColumn: "1 / -1" }}><label htmlFor={`${uid}-5`}>사유<Req/></label><input id={`${uid}-5`} data-testid="l-reason" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} /></div>
           </div>
           <div className="bd" style={{ display: "flex", gap: 8 }}><button className="btn primary" data-testid="leave-add-submit">신청</button><button type="button" className="btn ghost" data-testid="leave-cancel" onClick={() => setAdding(false)}>취소</button></div>

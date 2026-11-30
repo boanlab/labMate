@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from labmate_common.audit import record
 from labmate_common.configstore import get_setting
 from labmate_common.db import get_db
 from labmate_common.deps import CurrentUser, get_current_user
@@ -76,7 +77,7 @@ def list_devices(_: CurrentUser = Depends(get_current_user), db: Session = Depen
 def create_device(body: schemas.DeviceIn, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
     if not _has(user, ASSET_ADMIN):
         raise HTTPException(403, "장비 등록 권한이 없습니다")
-    max_u = int(get_setting(db, "rack_max_u", DEFAULTS["rack_max_u"]))
+    max_u = _rack_u(db, body.rack)          # 랙마다 높이가 다르다(수정 때와 같은 기준)
     top = body.pos + body.size - 1
     if body.pos < 1 or top > max_u:
         raise HTTPException(400, f"위치+크기가 랙 범위(1~{max_u}U)를 벗어납니다")
@@ -279,12 +280,19 @@ def update_booking(bid: str, body: schemas.BookingIn, user: CurrentUser = Depend
     if not bk:
         raise HTTPException(404, "예약을 찾을 수 없습니다")
     if not _can_edit_booking(user, bk):
-        raise HTTPException(403, "본인 예약 또는 관리자만 수정할 수 있습니다")
+        raise HTTPException(403, "본인 예약 또는 지도교수만 수정할 수 있습니다")
+    today = datetime.now(KST).date()
+    if body.date != bk.date and body.date < today:
+        raise HTTPException(400, "예약을 지난 날짜로 옮길 수 없습니다")
+    if (bk.end_date or bk.date) < today and user.role != "prof":
+        raise HTTPException(409, "이미 끝난 예약은 고칠 수 없습니다")
     _validate_booking(db, body, check_resource=body.resource != bk.resource)   # 기존 자원은 목록에서 빠졌어도 유지 허용
     if (why := _clash(db, body, skip_id=bid)):
         raise HTTPException(400, why)
     for k, v in body.model_dump().items():
         setattr(bk, k, v)
+    if bk.by_id != user.id:
+        record(db, user, "남의 예약 수정", bk.resource, f"{bk.date} {bk.start}~{bk.end} · 예약자 {bk.by_id}")
     db.commit(); db.refresh(bk)
     return bk
 
@@ -295,8 +303,11 @@ def delete_booking(bid: str, user: CurrentUser = Depends(get_current_user), db: 
     if not bk:
         return
     if not _can_edit_booking(user, bk):
-        raise HTTPException(403, "본인 예약 또는 관리자만 삭제할 수 있습니다")
-    db.delete(bk); db.commit()
+        raise HTTPException(403, "본인 예약 또는 지도교수만 삭제할 수 있습니다")
+    if bk.by_id != user.id:
+        record(db, user, "남의 예약 삭제", bk.resource, f"{bk.date} {bk.start}~{bk.end} · 예약자 {bk.by_id}")
+    bk.deleted_at = datetime.now(timezone.utc)     # 다른 데이터처럼 소프트삭제(이력 보존)
+    db.commit()
 
 
 # ── 자료실: 파일 ──

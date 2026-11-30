@@ -66,14 +66,40 @@ def _ensure_balance(db: Session, uid: str) -> LeaveBalance:
 
 
 # ── 근태 ──
+AUTO_CLOSED = "퇴근 미기록"
+
+
+def _close_stale(db: Session, uid: str | None = None) -> None:
+    """지난 근무일에 퇴근을 안 찍어 열려 있는 세션을 닫는다.
+
+    닫지 않으면 화면이 지금 시각까지 근무시간을 계속 늘려 보여 주고, 다음 날 퇴근도 꼬인다.
+    퇴근 시각을 알 수 없으니 열린 세션 시간은 근무로 치지 않고 '퇴근 미기록'으로 남겨
+    정정 요청으로 바로잡게 한다.
+    """
+    q = select(Attendance).where(Attendance.date < _today(), Attendance.session_start != "")
+    if uid:
+        q = q.where(Attendance.uid == uid)
+    changed = False
+    for a in db.scalars(q):
+        a.session_start = ""
+        if not a.check_out:
+            a.status = AUTO_CLOSED
+            a.note = (a.note + " · " if a.note else "") + "퇴근 미체크 — 정정 요청으로 퇴근 시각을 넣으세요"
+        changed = True
+    if changed:
+        db.commit()
+
+
 @router.get("/attendance/me", response_model=list[schemas.AttendanceOut])
 def my_attendance(user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    _close_stale(db, user.id)
     return list(db.scalars(select(Attendance).where(Attendance.uid == user.id).order_by(Attendance.date.desc())))
 
 
 @router.get("/attendance/today", response_model=list[schemas.AttendanceOut])
 def today_all(user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
     """구성원 오늘 근태 현황 — 관리자/위임만 전체, 그 외 본인."""
+    _close_stale(db, None if _hr_admin(user) else user.id)
     rows = list(db.scalars(select(Attendance).where(Attendance.date == _today())))
     if not _hr_admin(user):
         rows = [r for r in rows if r.uid == user.id]
@@ -85,6 +111,7 @@ def list_all_attendance(uid: str = "", date_from: str = "", date_to: str = "", u
     """구성원 근태 현황·이력 조회(관리자·위임) — 구성원·기간 필터."""
     if not _hr_admin(user):
         raise HTTPException(403, "권한이 없습니다")
+    _close_stale(db)
     q = select(Attendance)
     if uid:
         q = q.where(Attendance.uid == uid)
@@ -201,6 +228,8 @@ def correct_attendance(body: schemas.CorrectionIn, user: CurrentUser = Depends(g
         raise HTTPException(403, "근태 보정 권한이 없습니다")
     if not body.reason.strip():
         raise HTTPException(400, "보정 사유는 필수입니다")
+    if body.uid == user.id and user.role != "prof":
+        raise HTTPException(403, "본인 근태는 직접 보정할 수 없습니다 — 정정 요청을 올리세요")
     a = _apply_correction(db, user.id, body.uid, body.date, body.check_in, body.check_out, body.status, body.note, body.reason)
     record(db, user, "근태 보정", body.date.isoformat(), body.reason)
     db.commit(); db.refresh(a)
@@ -212,10 +241,27 @@ def create_correct_request(body: schemas.CorrectionReqIn, user: CurrentUser = De
     """본인 출퇴근 시간 정정 요청(누구나, 본인 건만)."""
     if not body.reason.strip():
         raise HTTPException(400, "정정 사유는 필수입니다")
+    if db.scalar(select(CorrectionReq).where(CorrectionReq.uid == user.id, CorrectionReq.date == body.date,
+                                             CorrectionReq.status == "대기")):
+        raise HTTPException(409, "같은 날짜에 처리 대기 중인 정정 요청이 있습니다 — 그 요청을 철회한 뒤 다시 올리세요")
     r = CorrectionReq(uid=user.id, date=body.date, check_in=body.check_in, check_out=body.check_out,
                       requested_status=body.requested_status, reason=body.reason, status="대기")
     db.add(r); db.commit(); db.refresh(r)
     return r
+
+
+@router.delete("/attendance/correct-requests/{rid}", status_code=204)
+def withdraw_correct_request(rid: str, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    """본인 정정 요청 철회 — 처리 대기 중인 것만."""
+    r = db.get(CorrectionReq, rid)
+    if not r:
+        return
+    if r.uid != user.id:
+        raise HTTPException(403, "본인 요청만 철회할 수 있습니다")
+    if r.status != "대기":
+        raise HTTPException(409, "이미 처리된 요청은 철회할 수 없습니다")
+    r.deleted_at = datetime.now(timezone.utc)
+    db.commit()
 
 
 @router.get("/attendance/correct-requests", response_model=list[schemas.CorrectionReqOut])
@@ -284,6 +330,61 @@ def leave_inbox(user: CurrentUser = Depends(get_current_user), db: Session = Dep
     return list(db.scalars(select(Leave).where(Leave.status == "대기")))
 
 
+def _work_days(db: Session, start: date, end: date) -> float:
+    """휴가 일수 = 기간 중 근무일 수(주말·설정된 공휴일 제외). 화면 calcDays 와 같은 규칙."""
+    holidays = set(get_setting(db, "holidays", DEFAULTS.get("holidays", [])) or [])
+    n, d = 0, start
+    while d <= end:
+        if d.weekday() < 5 and d.isoformat() not in holidays:
+            n += 1
+        d += timedelta(days=1)
+    return float(n)
+
+
+# ── 연차 잔여 관리(지도교수·행정) ──
+@router.get("/leaves/balances", response_model=list[schemas.LeaveBalanceOut])
+def list_balances(user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    if not _hr_admin(user):
+        raise HTTPException(403, "권한이 없습니다")
+    return list(db.scalars(select(LeaveBalance)))
+
+
+@router.patch("/leaves/balances/{uid}", response_model=schemas.LeaveBalanceOut)
+def set_balance(uid: str, body: schemas.BalanceSetIn, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    """부여 일수·사용 일수 조정 — 입사 시점 비례 부여, 잘못 차감된 연차 정정 등. 사유 필수."""
+    if not _hr_admin(user):
+        raise HTTPException(403, "권한이 없습니다")
+    if not body.reason.strip():
+        raise HTTPException(400, "조정 사유를 입력하세요")
+    b = _ensure_balance(db, uid)
+    before = f"부여 {b.granted} · 사용 {b.used:g}"
+    if body.granted is not None:
+        b.granted = body.granted
+    if body.used is not None:
+        b.used = max(0, body.used)
+    record(db, user, "연차 조정", uid, f"{before} → 부여 {b.granted} · 사용 {b.used:g} ({body.reason})")
+    notify(db, recipients=[uid], kind="leave", title="연차 조정",
+           body=f"{user.name}님이 연차를 조정했습니다(부여 {b.granted}일 · 사용 {b.used:g}일) — {body.reason}", link="/leave",
+           actor=user, ref_id=uid)
+    db.commit(); db.refresh(b)
+    return b
+
+
+@router.post("/leaves/balances/reset-year")
+def reset_year(granted: int | None = None, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    """새해 연차 초기화 — 모든 구성원 사용 0, 부여는 지정값(없으면 기본 부여 일수)."""
+    if user.role not in ("prof", "staff"):
+        raise HTTPException(403, "지도교수·행정만 초기화할 수 있습니다")
+    g = granted if granted is not None else _annual_default(db)
+    n = 0
+    for b in db.scalars(select(LeaveBalance)):
+        b.used, b.granted = 0, g
+        n += 1
+    record(db, user, "연차 연도 초기화", "", f"{n}명 · 부여 {g}일")
+    db.commit()
+    return {"detail": f"{n}명의 연차를 초기화했습니다(부여 {g}일)"}
+
+
 @router.get("/leaves/balance", response_model=schemas.LeaveBalanceOut)
 def my_balance(user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
     return _ensure_balance(db, user.id)
@@ -306,7 +407,9 @@ def apply_leave(body: schemas.LeaveIn, user: CurrentUser = Depends(get_current_u
     if rule.get("fraction", 1.0) in (0.5, 0.25):
         days = rule["fraction"]
     else:
-        days = float((body.end_date - body.start_date).days + 1)
+        days = _work_days(db, body.start_date, body.end_date)
+        if days <= 0:
+            raise HTTPException(400, "기간에 근무일이 없습니다(주말·공휴일만 포함)")
     # 연차 차감형이면 잔여 확인
     if rule.get("deduct", True):
         bal = _ensure_balance(db, user.id)

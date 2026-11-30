@@ -64,7 +64,7 @@ const GROUPS: { title: string; items: MenuItem[] }[] = [
   { title: "인사", items: [
     { to: "/attendance", label: "출퇴근", icon: "clock", roles: TRACKED },
     { to: "/leave", label: "휴가", icon: "sun", roles: ALL },
-    { to: "/att-admin", label: "근태 관리", icon: "clock", roles: ["prof"] },
+    { to: "/att-admin", label: "근태 관리", icon: "clock", roles: ["prof", "staff"] },
     { to: "/members", label: "구성원", icon: "users", roles: EVERYONE },
   ] },
   { title: "지도", items: [

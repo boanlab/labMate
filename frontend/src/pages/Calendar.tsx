@@ -124,10 +124,11 @@ export default function Calendar() {
       } catch { /* optional */ }
       try {
         const bks = (await api.get<any[]>("/resource/bookings")).data;
-        bks.forEach((b) => out.push({
-          id: `bk-${b.id}`, title: b.resource, date: b.date, type: "예약", src: "booking",
-          time: b.end ? `${b.start}~${b.end}` : b.start, by_id: b.by_id, detail: b.purpose,
-        }));
+        // 여러 날 예약은 기간의 모든 날에 올린다(예전엔 첫날만 보였다)
+        bks.forEach((b) => eachDay(b.date, b.end_date || b.date).forEach((d) => out.push({
+          id: `bk-${b.id}-${d}`, title: b.resource, date: d, type: "예약", src: "booking",
+          time: b.end_date ? "종일" : b.end ? `${b.start}~${b.end}` : (b.start || "종일"), by_id: b.by_id, detail: b.purpose,
+        })));
       } catch { /* optional */ }
       // 일정·휴가·예약에 더해 과제·업무 마감도 함께 올린다.
       try {

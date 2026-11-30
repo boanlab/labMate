@@ -93,5 +93,11 @@ class LeaveBalanceOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class BalanceSetIn(BaseModel):
+    granted: int | None = None
+    used: float | None = None
+    reason: str = ""
+
+
 class DecideIn(BaseModel):
     decision: str  # 승인/반려
