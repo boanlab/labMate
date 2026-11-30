@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from sqlalchemy import text
 
-from labmate_common.db import Base, engine
+from labmate_common.db import Base, engine, wait_for_db
 from labmate_common.migrate import add_columns, rename_columns
 
 from . import models  # noqa: F401
@@ -23,6 +23,7 @@ from labmate_common.events import APPROVAL_STREAM, run_consumer, start_backgroun
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    wait_for_db()                          # 첫 기동 때 postgres init 이 끝날 때까지
     Base.metadata.create_all(bind=engine)
     rename_columns(engine, [
         ("budgets", "cat", "category"),

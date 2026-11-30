@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from labmate_common.db import Base, engine
+from labmate_common.db import Base, engine, wait_for_db
 from labmate_common.migrate import rename_columns, rename_json_list_keys, add_columns
 
 from . import models  # noqa: F401
@@ -23,6 +23,7 @@ from labmate_common.events import OutboxEvent, run_relay, start_background  # no
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    wait_for_db()                          # 첫 기동 때 postgres init 이 끝날 때까지
     Base.metadata.create_all(bind=engine)
     add_columns(engine, [
         ("posts", "min_role", "VARCHAR(20) DEFAULT ''"),   # 게시판 공개 범위(직급 이상 접근 제어)

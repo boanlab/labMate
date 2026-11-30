@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from labmate_common.db import Base, engine
+from labmate_common.db import Base, engine, wait_for_db
 from labmate_common.migrate import add_columns, rename_columns
 
 from . import models  # noqa: F401
@@ -20,6 +20,7 @@ from .routers import router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    wait_for_db()                          # 첫 기동 때 postgres init 이 끝날 때까지
     Base.metadata.create_all(bind=engine)
     rename_columns(engine, [
         ("devices", "ip1", "ip"),
