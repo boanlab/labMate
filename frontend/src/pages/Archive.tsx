@@ -1,5 +1,6 @@
 import { useRef, useState, useEffect } from "react";
 import { useDirectory } from "../api/directory";
+import { useSearchParams } from "react-router-dom";
 import { api, apiError } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { PageHeader, AuthorMeta, ATTACH_ACCEPT } from "../ui/kit";
@@ -28,6 +29,15 @@ export default function Archive() {
 
   async function load() { try { setPages((await api.get<Doc[]>("/projects/archive")).data); } catch (e) { setErr(apiError(e)); } }
   useEffect(() => { load(); api.get<any[]>("/members/users").then((r) => setUsers(r.data)).catch(() => {}); }, []);
+  const [qs] = useSearchParams();
+  useEffect(() => { const id = qs.get("open"); if (id && pages.some((x) => x.id === id)) setSel(id); /* eslint-disable-next-line */ }, [qs, pages.length]);
+  // 이전 판 — 누구나 고치는 문서라 잘못 지운 내용을 되돌릴 수 있게
+  const [revs, setRevs] = useState<{ id: string; title: string; content: string; by_id: string; at: string }[] | null>(null);
+  async function openRevs(id: string) { try { setRevs((await api.get<any[]>(`/projects/archive/${id}/revisions`)).data); } catch (e) { setErr(apiError(e)); } }
+  async function restoreRev(pid: string, rid: string) {
+    if (!await confirmDialog("이 판으로 되돌릴까요? 지금 내용도 이전 판으로 남습니다.")) return;
+    try { await api.post(`/projects/archive/${pid}/restore/${rid}`); setRevs(null); load(); } catch (e) { setErr(apiError(e)); }
+  }
 
   const cur = pages.find((p) => p.id === sel) || null;
   const canDelete = (p: Doc | null) => !!p && !!me && (p.owner_id === me.id || ["prof", "admin"].includes(me.role) || !!me.delegated_admin);
@@ -159,6 +169,7 @@ export default function Archive() {
                     {!edit && !cur.tags.length && <span className="muted small">—</span>}
                   </span>
                   <AuthorMeta by={cur.owner_id} updatedBy={cur.updated_by} createdAt={cur.created_at} updatedAt={cur.updated_at} nameOf={dirName} />
+                  <button className="btn ghost sm" data-testid="arch-revs" onClick={() => openRevs(cur.id)}>이전 판</button>
                   {saved && <span className="muted small" style={{ marginLeft: "auto" }}>저장됨 {saved}</span>}
                 </div>
               </div>
@@ -179,6 +190,25 @@ export default function Archive() {
           )}
         </div>
       </div>
+      {revs && cur && (
+        <div className="modal-ovl" onClick={(e) => { if (e.target === e.currentTarget) setRevs(null); }}>
+          <div className="modal" data-testid="arch-revs-modal" style={{ width: 640, maxWidth: "94%" }}>
+            <div className="modal-h"><b>이전 판 — {cur.title}</b><button className="btn ghost sm" onClick={() => setRevs(null)}>✕</button></div>
+            <div className="modal-b" style={{ maxHeight: "60vh", overflow: "auto" }}>
+              {!revs.length && <div className="muted small">이전 판이 없습니다.</div>}
+              {revs.map((r) => (
+                <div key={r.id} className="io" style={{ marginBottom: 8 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
+                    <span className="small"><b>{r.title}</b> · {dirName(r.by_id)} · {(r.at || "").slice(0, 16).replace("T", " ")}</span>
+                    <button className="btn ghost sm" data-testid={`arch-restore-${r.id}`} onClick={() => restoreRev(cur.id, r.id)}>이 판으로 되돌리기</button>
+                  </div>
+                  <div className="muted small" style={{ marginTop: 4, maxHeight: 60, overflow: "hidden" }}>{r.content.replace(/<[^>]*>/g, " ").slice(0, 200)}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

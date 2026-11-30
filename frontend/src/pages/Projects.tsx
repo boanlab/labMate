@@ -25,16 +25,20 @@ interface Project {
   members: string[]; meta: Record<string, any>;
 }
 interface Task { id: string; title: string; by_id?: string; assignee_id: string; status: string; start: string | null; due: string | null; done_date?: string | null; body: string; link?: string; files?: TFile[]; }
-interface Pub { kind: string; project_id: string; scope: string; index_type: string; index_grade: string; funding: string; }
-// 과제 성과 집계 조건 — project_id 연결 또는 사사에 과제 코드 포함
+interface Pub { id?: string; title?: string; kind: string; project_id: string; scope: string; index_type: string; index_grade: string; funding: string;
+  status?: string; confirmed?: boolean; funding_ids?: string[]; meta?: Record<string, any>; }
+// 과제 성과 집계 조건 — 확인된 게재(확정·완료) 실적만, 사사 과제 id(없으면 예전 방식: project_id·과제 코드)
 function pubFundsProject(u: Pub, p: Project): boolean {
+  if (u.confirmed === false) return false;                                   // 학생이 올리고 아직 확인 전
+  if (u.status && !["게재확정", "게재완료"].includes(u.status)) return false;   // 투고·심사 중은 성과가 아니다
+  if (u.funding_ids?.length) return u.funding_ids.includes(p.id);           // 관리코드를 바꿔도 연결 유지
   if (u.project_id === p.id) return true;
   if (!p.code) return false;
   return (u.funding || "").split(/[,;]/).map((s) => s.trim()).includes(p.code);
 }
 // 다중 사사 1/n 지분 카운트
 function pubShare(u: Pub): number {
-  const n = (u.funding || "").split(/[,;]/).map((s) => s.trim()).filter(Boolean).length;
+  const n = u.funding_ids?.length || (u.funding || "").split(/[,;]/).map((s) => s.trim()).filter(Boolean).length;
   return n > 1 ? 1 / n : 1;
 }
 
@@ -292,6 +296,14 @@ export default function Projects({ kind = "grant" }: { kind?: "grant" | "activit
     try { const r = await api.post<Project>(`/projects/projects/${open.id}/reopen`); setOpen(r.data); load(); setErr(""); }
     catch (e) { setErr(apiError(e)); }
   }
+  // 프로젝트(논문·활동) 상태를 날짜와 상관없이 정한다 — 일찍 끝낸 프로젝트 완료, 투고가 늦어진 프로젝트 계속 진행
+  async function setManualStatus(st: "" | "완료" | "진행 중") {
+    if (!open) return;
+    try {
+      const r = await api.patch<Project>(`/projects/projects/${open.id}`, { ...open, meta: { ...(open.meta || {}), manual_status: st } });
+      setOpen(r.data); load();
+    } catch (e) { setErr(apiError(e)); }
+  }
   async function delDetail() {
     if (!open) return;
     if (open.code && open.code.trim()) {                 // 관리코드 있으면 코드 입력 확인(실수 방지)
@@ -379,7 +391,7 @@ export default function Projects({ kind = "grant" }: { kind?: "grant" | "activit
   // 상태 산정: 연구과제=해당 연도 기간 / 활동=총 기간
   const liveStatus = (p: Project) => isGrant
     ? (p.status === "종료" ? "종료" : grantAutoStatus(p.meta?.year_start || "", p.meta?.year_end || "", p.start || "", p.end || ""))
-    : autoStatus(p.start || "", p.end || "");
+    : (p.meta?.manual_status || autoStatus(p.start || "", p.end || ""));   // 프로젝트는 직접 정한 상태(완료 처리·다시 진행)가 우선
   const ql = q.trim().toLowerCase();
   const shown = items
     .filter((p) => filter === "전체" || liveStatus(p) === filter)
@@ -415,6 +427,9 @@ export default function Projects({ kind = "grant" }: { kind?: "grant" | "activit
             {canEdit && !closedG && <button className="btn ghost" data-testid="proj-edit" onClick={() => startEdit(open)}>수정</button>}
             {isGrant && !closedG && ["prof", "staff"].includes(me?.role || "") &&
               <button className="btn ghost" data-testid="proj-close" onClick={closeGrant}>과제 종료</button>}
+            {!isGrant && canEdit && (liveStatus(open) === "완료"
+              ? <button className="btn ghost" data-testid="proj-reopen-activity" onClick={() => setManualStatus(open.end && open.end < todayKST() ? "진행 중" : "")}>다시 진행</button>
+              : <button className="btn ghost" data-testid="proj-done" onClick={() => setManualStatus("완료")}>완료 처리</button>)}
             {closedG && me?.role === "prof" && <button className="btn ghost" data-testid="proj-reopen" onClick={reopenGrant}>다시 열기</button>}
             <button className="btn ghost" data-testid="proj-back" onClick={backToList}>목록</button>
           </span>
@@ -459,6 +474,14 @@ export default function Projects({ kind = "grant" }: { kind?: "grant" | "activit
           )}
         </div>
 
+        {!isGrant && (() => {
+          const linked = pubs.filter((u) => u.meta?.activity_id === open.id);
+          return linked.length ? (
+            <Card title={`연결된 실적 ${linked.length}건`} testid="proj-linked-pubs">
+              {linked.map((u) => <div key={u.id} className="small" style={{ padding: "3px 0" }}><a className="lnk" href={`/publications?open=${u.id}`}>{u.title}</a> <span className="muted">· {u.status || "—"}</span></div>)}
+            </Card>
+          ) : null;
+        })()}
         {/* 마일스톤 — 세부 업무보다 굵은 일정 마디. 편집 범위는 세부 업무 추가와 같다(서버 _can_add_task) */}
         <div style={{ marginBottom: 14 }}>
           <Milestones projectId={open.id} start={open.start} end={open.end} canEdit={canTasks} />

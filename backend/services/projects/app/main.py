@@ -36,6 +36,12 @@ async def lifespan(app: FastAPI):
         # 연구노트 확인(잠금) — 확인된 노트는 풀기 전까지 고칠 수 없다
         conn.execute(text("ALTER TABLE note_pages ADD COLUMN IF NOT EXISTS locked_by VARCHAR(32) DEFAULT ''"))
         conn.execute(text("ALTER TABLE note_pages ADD COLUMN IF NOT EXISTS locked_at TIMESTAMPTZ"))
+        # 실적 확인 흐름 — 예전 실적은 관리 측이 넣은 것이라 확인된 것으로 둔다
+        conn.execute(text("ALTER TABLE publications ADD COLUMN IF NOT EXISTS by_id VARCHAR(32) DEFAULT ''"))
+        conn.execute(text("ALTER TABLE publications ADD COLUMN IF NOT EXISTS author_uids JSON DEFAULT '[]'::json"))
+        conn.execute(text("ALTER TABLE publications ADD COLUMN IF NOT EXISTS funding_ids JSON DEFAULT '[]'::json"))
+        conn.execute(text("ALTER TABLE publications ADD COLUMN IF NOT EXISTS confirmed BOOLEAN DEFAULT TRUE"))
+        conn.execute(text("ALTER TABLE publications ADD COLUMN IF NOT EXISTS confirmed_by VARCHAR(32) DEFAULT ''"))
         conn.execute(text("UPDATE tasks SET status='진행 중' WHERE status='진행'"))   # 세부업무 상태를 프로젝트와 통일(진행→진행 중)
     rename_columns(engine, [
         ("publications", "sub", "index_type"),

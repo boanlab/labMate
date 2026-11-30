@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useId } from "react";
-import { useDirectory } from "../api/directory";
+import { useDirectory, loadDirectory } from "../api/directory";
+import { useSearchParams } from "react-router-dom";
 import { api, apiError } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { PageHeader, AuthorMeta } from "../ui/kit";
@@ -87,10 +88,20 @@ export default function Notes() {
     (submitted(p) && me.role === "prof" && p.owner_id !== me.id));
   const canUnlock = (p: Note | null) => !!p && !!me && !!p.locked_at && (["prof", "admin"].includes(me.role) || (submitted(p) && p.owner_id === me.id));
   async function setLock(p: Note, lock: boolean) {
-    if (lock && !await confirmDialog(`'${p.title}'을(를) 확인(잠금)할까요?\n잠기면 풀기 전까지 내용을 고치거나 지울 수 없습니다.`, { title: "연구노트 확인" })) return;
-    try { const r = await api.post<Note>(`/projects/notes/${p.id}/lock?lock=${lock}`); setPages((ps) => ps.map((x) => x.id === p.id ? r.data : x)); }
+    // 학생이 제출할 때는 지도교수에게 자동으로 공유한다 — 공유 없이 제출하면 아무도 확인하지 못했다
+    let share = "";
+    if (lock && me && p.owner_id === me.id && me.role !== "prof") {
+      const profs = Object.values(await loadDirectory().catch(() => ({} as Record<string, any>))).filter((u: any) => u.active && u.role === "prof").map((u: any) => u.id);
+      share = profs.join(",");
+    }
+    const msg = share ? `'${p.title}'을(를) 제출할까요?\n지도교수에게 공유되고 확인 요청이 갑니다. 확인 전까지는 제출을 취소할 수 있습니다.` : `'${p.title}'을(를) 확인(잠금)할까요?\n잠기면 풀기 전까지 내용을 고치거나 지울 수 없습니다.`;
+    if (lock && !await confirmDialog(msg, { title: "연구노트 확인" })) return;
+    try { const r = await api.post<Note>(`/projects/notes/${p.id}/lock?lock=${lock}${share ? `&share=${share}` : ""}`); setPages((ps) => ps.map((x) => x.id === p.id ? r.data : x)); }
     catch (e) { setErr(apiError(e)); }
   }
+  // 알림·검색에서 ?open=<id> 로 들어오면 그 노트를 연다
+  const [qs] = useSearchParams();
+  useEffect(() => { const id = qs.get("open"); if (id && pages.some((x) => x.id === id)) setSel(id); /* eslint-disable-next-line */ }, [qs, pages.length]);
 
   // 과제·프로젝트 연결 후보 — 본인 관련(책임자·담당자·참여) + 진행중. 이미 연결된 것은 필터 제외돼도 유지.
   const today = todayKST();

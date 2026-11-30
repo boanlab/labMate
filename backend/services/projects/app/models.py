@@ -84,6 +84,12 @@ class Publication(OrgScoped, SoftDelete, Base):
     abstract: Mapped[str] = mapped_column(Text, default="")
     meta: Mapped[dict] = mapped_column(JSON, default=dict)            # 종류별 상세필드
     files: Mapped[list] = mapped_column(JSON, default=list)           # 첨부파일 [{name,url}]
+    # 학생이 직접 올리고 교수·행정이 확인한다 — 확인한 게재 실적만 과제 성과에 센다
+    by_id: Mapped[str] = mapped_column(String(32), default="")                  # 등록자
+    author_uids: Mapped[list] = mapped_column(JSON, default=list)               # 연구실 저자(구성원 id)
+    funding_ids: Mapped[list] = mapped_column(JSON, default=list)               # 사사 과제 id(코드가 바뀌어도 연결 유지)
+    confirmed: Mapped[bool] = mapped_column(Boolean, default=False)
+    confirmed_by: Mapped[str] = mapped_column(String(32), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -178,4 +184,16 @@ class DepartedUser(OrgScoped, Base):
     """퇴실(비활성화)한 구성원 — members 이벤트로 채운다. 지도교수가 그 사람의 연구노트를 열람(보존)할 수 있게."""
     __tablename__ = "departed_users"
     uid: Mapped[str] = mapped_column(String(32), primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ArchiveRevision(OrgScoped, Base):
+    """자료실 이전 판 — 누구나 고칠 수 있는 문서라, 고치기 전 내용을 남겨 되돌릴 수 있게 한다."""
+    __tablename__ = "archive_revisions"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    page_id: Mapped[str] = mapped_column(String(32), index=True)
+    title: Mapped[str] = mapped_column(String(200), default="")
+    content: Mapped[str] = mapped_column(Text, default="")
+    files: Mapped[list] = mapped_column(JSON, default=list)
+    by_id: Mapped[str] = mapped_column(String(32), default="")       # 이 판을 만든(직전 수정한) 사람
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

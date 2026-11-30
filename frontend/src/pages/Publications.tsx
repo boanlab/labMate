@@ -1,4 +1,6 @@
 import { useEffect, useState, useId } from "react";
+import { useSearchParams } from "react-router-dom";
+import { loadDirectory, DirEntry } from "../api/directory";
 import { api, apiError } from "../api/client";
 import { todayKST } from "../lib/date";
 import { useAuth } from "../auth/AuthContext";
@@ -14,7 +16,10 @@ interface Pub {
   id: string; kind: string; title: string; project_id: string; scope: string; index_type: string;
   index_grade: string; authors: string; funding: string; status: string; pub_date: string | null; meta: any;
   abstract?: string; files?: PubFile[];
+  by_id?: string; confirmed?: boolean; author_uids?: string[]; funding_ids?: string[];
 }
+// 실적 진행 상태 — 학생이 투고부터 직접 관리하고, 교수·행정이 '확인'한 게재(확정·완료) 실적만 과제 성과에 센다
+export const PUB_STATUS = ["작성중", "투고", "심사중", "게재확정", "게재완료"];
 const KINDS_FB = [...FIXED_KINDS];
 
 // 실적 연도 = pub_date 연도. 비면 특허=등록번호, 학술대회=종료/시작일에서 보조 추출
@@ -62,6 +67,7 @@ function pubRows(u: Pub): [string, any, Span][] {
 
 const EMPTY = {
   kind: "국제논문지", title: "", project_id: "", funding: "", funding_type: "연구과제", status: "게재완료", pub_date: "",
+  author_uids: [] as string[], activity_id: "",
   authors: "", index_grade: "SCI", abstract: "",
   // 논문
   journal: "", vol: "", no: "", pages: "", publisher: "", country: "", lang: "영어", issn: "", doi: "",
@@ -75,9 +81,17 @@ const EMPTY = {
 export default function Publications() {
   const uid = useId();   // 라벨-입력 연결용 고유 접두사
   const { me } = useAuth();
-  const canAdd = !!me && (["prof", "staff", "admin"].includes(me.role) || !!me.delegated_admin);
+  // 등록은 누구나(저자인 학생도 직접), 확인·남의 실적 관리는 교수·행정·위임
+  const canAdd = !!me;
+  const canManage = !!me && (["prof", "staff", "admin"].includes(me.role) || !!me.delegated_admin);
+  const canEditPub = (u: Pub) => canManage || (!!me && (u.by_id === me.id || (u.author_uids || []).includes(me.id)));
+  const [qs, setQs] = useSearchParams();
+  const waitOnly = qs.get("filter") === "wait";
+  const [dir, setDir] = useState<DirEntry[]>([]);
+  useEffect(() => { loadDirectory().then((d) => setDir(Object.values(d).filter((x) => x.active && x.role !== "admin" && x.role !== "staff"))).catch(() => { /* */ }); }, []);
   const [items, setItems] = useState<Pub[]>([]);
   const [projects, setProjects] = useState<{ id: string; code: string }[]>([]);
+  const [acts, setActs] = useState<{ id: string; code: string; name: string }[]>([]);   // 논문 프로젝트 연결 후보
   const [err, setErr] = useState("");
   const [adding, setAdding] = useState(false);
   const [editId, setEditId] = useState("");
@@ -114,6 +128,7 @@ export default function Publications() {
     try {
       setItems((await api.get<Pub[]>("/projects/publications")).data);
       setProjects((await api.get("/projects/projects?kind=grant")).data);
+      setActs((await api.get("/projects/projects?kind=activity")).data);
     } catch (e) { setErr(apiError(e)); } finally { setLoaded(true); }
   }
   useEffect(() => { load(); }, []);
@@ -126,14 +141,20 @@ export default function Publications() {
     if (fam === "논문") meta = { journal: f.journal, vol: f.vol, no: f.no, pages: f.pages, publisher: f.publisher, country: f.country, lang: f.lang, issn: f.issn, doi: f.doi, first_authors: f.first_authors, corr_authors: f.corr_authors, total_authors: f.total_authors };
     else if (fam === "학술대회") meta = { conf: f.conf, conf_start: f.conf_start, conf_end: f.conf_end, host: f.host, venue: f.venue, proceedings: f.proceedings, host_country: f.host_country, part_countries: f.part_countries, co_authors: f.co_authors, total_authors: f.total_authors, pages: f.pages };
     else if (fam === "특허") meta = { pstat: f.kind.includes("등록") ? "등록" : "출원", reg_no: f.reg_no, applicant: f.applicant, inv_count: invCount };
+    if (f.activity_id) meta.activity_id = f.activity_id;
     // 선택 사사 중 첫 매칭 과제를 project_id로 연결 — 과제 성과 집계 반영
     const fundPid = f.funding_type === "연구과제"
       ? (f.funding.split(",").map((c) => projects.find((p) => p.code === c.trim())?.id).find(Boolean) || "")
       : "";
+    // 사사 과제는 id 로도 저장 — 관리코드를 바꿔도 성과 집계 연결이 끊기지 않게
+    const fundIds = f.funding_type === "연구과제"
+      ? f.funding.split(",").map((c) => projects.find((p) => p.code === c.trim())?.id).filter(Boolean) as string[]
+      : [];
     const body = {
       kind: f.kind, title: f.title, project_id: fundPid, scope, index_type: f.kind,
       index_grade: fam === "논문" ? f.index_grade : "", authors: f.authors, funding: f.funding,
       status: f.status, pub_date: f.pub_date || null, abstract: f.abstract, meta, files,
+      author_uids: f.author_uids, funding_ids: fundIds,
     };
     try {
       if (editId) await api.patch(`/projects/publications/${editId}`, body);
@@ -142,6 +163,15 @@ export default function Publications() {
     } catch (e) { setErr(apiError(e)); }
   }
 
+  async function confirmPub(u: Pub, ok: boolean) {
+    try { const r = await api.post<Pub>(`/projects/publications/${u.id}/confirm?ok=${ok}`); setDetail(r.data); load(); } catch (e) { setErr(apiError(e)); }
+  }
+  // 알림·검색에서 ?open=<id> 로 들어오면 그 실적을 연다
+  useEffect(() => {
+    const id = qs.get("open"); if (!id || !items.length) return;
+    const u = items.find((x) => x.id === id); if (u) setDetail(u);
+    // eslint-disable-next-line
+  }, [items.length]);
   // 수정 폼 채우기 — meta를 폼 필드로 역매핑
   function startEdit(u: Pub) {
     const m = u.meta || {};
@@ -150,7 +180,7 @@ export default function Publications() {
       ...EMPTY,
       kind: u.kind, title: u.title, project_id: u.project_id || "", funding: u.funding || "",
       funding_type: u.funding && !known ? "기타" : "연구과제",
-      status: u.status || "게재완료", pub_date: u.pub_date || "", authors: u.authors || "",
+      status: u.status || "게재완료", pub_date: u.pub_date || "", authors: u.authors || "", author_uids: u.author_uids || [], activity_id: m.activity_id || "",
       index_grade: u.index_grade || "SCI", abstract: u.abstract || "",
       journal: m.journal || "", vol: m.vol || "", no: m.no || "", pages: m.pages || "", publisher: m.publisher || "", country: m.country || "", lang: m.lang || "영어", issn: m.issn || "", doi: m.doi || "",
       first_authors: m.first_authors || "", corr_authors: m.corr_authors || "", total_authors: m.total_authors || "",
@@ -179,12 +209,15 @@ export default function Publications() {
     { key: "funding", label: "사사", value: (u) => u.funding, render: (u) => <span className="small">{u.funding || "-"}</span>, nowrap: true },
     { key: "files", label: "첨부", nowrap: true, render: (u) => (u.files && u.files.length) ? <span className="small">{u.files.map((fi, i) => <a key={i} className="lnk" href={fi.url} target="_blank" rel="noreferrer" title={fi.name} style={{ marginRight: 4 }}>📎{u.files!.length > 1 ? i + 1 : ""}</a>)}</span> : <span className="muted small">—</span> },
     { key: "year", label: "연도", value: (u) => yearOf(u), nowrap: true, render: (u) => yearOf(u) },
+    { key: "status", label: "상태", value: (u) => u.status, nowrap: true, render: (u) => <span className="small">{u.status}{u.confirmed === false && <span className="badge s-wait" data-testid={`pub-wait-${u.id}`} style={{ marginLeft: 4 }}>확인 대기</span>}</span> },
   ];
 
   return (
     <div data-testid="page-publications">
       <PageHeader crumb="연구실 › 실적" title="실적" action={
-        canAdd ? <button className="btn primary" data-testid="pub-add-open" onClick={() => { if (!adding) { setEditId(""); setFiles([]); setF({ ...EMPTY, kind: KINDS[0] || "SCI" }); } setAdding((v) => !v); }}>+ 실적 등록</button> : <span className="muted small" title="실적 등록·수정은 지도교수와 행정 담당이 맡습니다">조회 전용 <span className="badge s-info" style={{ marginLeft: 4 }}>등록은 지도교수·행정</span></span>
+        canAdd ? <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          {canManage && <button className={"btn sm " + (waitOnly ? "primary" : "ghost")} data-testid="pub-filter-wait" onClick={() => setQs(waitOnly ? {} : { filter: "wait" })}>확인 대기 {items.filter((u) => u.confirmed === false).length}</button>}
+          <button className="btn primary" data-testid="pub-add-open" onClick={() => { if (!adding) { setEditId(""); setFiles([]); setF({ ...EMPTY, kind: KINDS[0] || "SCI" }); } setAdding((v) => !v); }}>+ 실적 등록</button></span> : <span className="muted small" title="실적 등록·수정은 지도교수와 행정 담당이 맡습니다">조회 전용 <span className="badge s-info" style={{ marginLeft: 4 }}>등록은 지도교수·행정</span></span>
       } />
       {err && <div className="form-err" data-testid="pub-error">{err}</div>}
       {adding && (
@@ -196,6 +229,20 @@ export default function Publications() {
             <select id={`${uid}-1`} data-testid="u-kind" value={f.kind} onChange={(e) => up("kind", e.target.value)}>{KINDS.map((k) => <option key={k}>{k}</option>)}</select>
             <label style={{ marginTop: 10 }}>{family(f.kind) === "특허" ? "특허 이름" : family(f.kind) === "기타" ? "실적명" : "논문제목"}</label>
             <input data-testid="u-title" aria-label="논문·특허 제목" value={f.title} onChange={(e) => up("title", e.target.value)} />
+            <label htmlFor={`${uid}-st`} style={{ marginTop: 10 }}>진행 상태</label>
+            <select id={`${uid}-st`} data-testid="u-status" value={f.status} onChange={(e) => up("status", e.target.value)}>{PUB_STATUS.map((s) => <option key={s}>{s}</option>)}</select>
+            <label style={{ marginTop: 10 }}>연구실 저자 <span className="muted small">(구성원 — 학생별 실적 집계)</span></label>
+            <div className="fchips" data-testid="u-author-uids">
+              {dir.map((d) => <button type="button" key={d.id} className={"chip" + (f.author_uids.includes(d.id) ? " on" : "")}
+                onClick={() => up("author_uids", f.author_uids.includes(d.id) ? f.author_uids.filter((x: string) => x !== d.id) : [...f.author_uids, d.id])}>{d.name}</button>)}
+            </div>
+            {!canManage && <div className="muted small" style={{ marginTop: 4 }}>등록하면 지도교수·행정이 확인한 뒤 과제 성과에 반영됩니다.</div>}
+            {!!acts.length && <>
+              <label htmlFor={`${uid}-act`} style={{ marginTop: 10 }}>관련 프로젝트 <span className="muted small">(논문 프로젝트 — 선택)</span></label>
+              <select id={`${uid}-act`} data-testid="u-activity" value={f.activity_id} onChange={(e) => up("activity_id", e.target.value)}>
+                <option value="">없음</option>{acts.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
+              </select>
+            </>}
 
             {family(f.kind) === "논문" && (<>
               <h3 style={{ fontSize: 13, color: "var(--brand)", margin: "14px 0 6px" }}>논문 정보 <span className="muted small">({f.kind})</span></h3>
@@ -324,7 +371,7 @@ export default function Publications() {
       </Card>
 
 
-      <DataTable rows={items} cols={cols} testid="pub-table" searchPlaceholder="제목·저자·학술지 검색…"
+      <DataTable rows={waitOnly ? items.filter((u) => u.confirmed === false) : items} cols={cols} testid="pub-table" searchPlaceholder="제목·저자·학술지 검색…"
         searchKeys={(u) => [u.title, u.authors, u.funding].join(" ")} pageSize={12} defaultSort="year" defaultDir={-1}
         chips={{ get: seriesOf, values: KINDS }} empty={loaded ? "실적 없음" : "불러오는 중…"} />
 
@@ -334,7 +381,9 @@ export default function Publications() {
             <div className="modal-h">
               <b>실적 세부정보</b>
               <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                {canAdd && <button className="btn ghost sm" data-testid="pub-detail-edit" onClick={() => startEdit(detail)}>수정</button>}
+                {canManage && detail.confirmed === false && <button className="btn primary sm" data-testid="pub-confirm" onClick={() => confirmPub(detail, true)}>확인</button>}
+                {canManage && detail.confirmed && <button className="btn ghost sm" data-testid="pub-unconfirm" onClick={() => confirmPub(detail, false)}>확인 취소</button>}
+                {canEditPub(detail) && <button className="btn ghost sm" data-testid="pub-detail-edit" onClick={() => startEdit(detail)}>수정</button>}
                 <button className="btn ghost sm" onClick={() => setDetail(null)}>✕</button>
               </span>
             </div>

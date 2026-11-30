@@ -24,7 +24,7 @@ from labmate_common.deps import CurrentUser, get_current_user
 from labmate_common.notifications import notify
 
 from . import schemas
-from .models import (ArchivePage, DepartedUser, DailyLog, KeyResult, Milestone, NotePage, Objective, Project,
+from .models import (ArchivePage, ArchiveRevision, DepartedUser, DailyLog, KeyResult, Milestone, NotePage, Objective, Project,
                      Publication, Task)
 
 router = APIRouter()
@@ -60,8 +60,10 @@ PERIOD_KEYS = ("year_start", "year_end")
 
 
 def _can_edit_pj(user: CurrentUser, p: Project) -> bool:
-    """연구과제·프로젝트 모두 교수·위임 또는 책임자·담당자가 수정·삭제(생성은 grant만 교수·위임)."""
-    return _can_manage_project(user) or user.id in (p.lead_id, p.pm_id)
+    """연구과제·프로젝트 모두 교수·위임 또는 책임자·담당자가 수정·삭제(생성은 grant만 교수·위임).
+    프로젝트는 만든 사람도 — 담당자를 다른 사람으로 정하면 만든 학생이 고치지 못하던 문제."""
+    return (_can_manage_project(user) or user.id in (p.lead_id, p.pm_id)
+            or (p.kind == "activity" and (p.meta or {}).get("created_by") == user.id))
 
 
 def _can_edit_project(user: CurrentUser, p: Project) -> bool:
@@ -107,6 +109,8 @@ def create_project(body: schemas.ProjectIn, user: CurrentUser = Depends(get_curr
     p = Project(**body.model_dump())
     if p.status == CLOSED:
         p.status = "진행 중"                 # 종료는 '과제 종료' 절차로만(연차 마감이 함께 돈다)
+    if p.kind == "activity":
+        p.meta = {**(p.meta or {}), "created_by": user.id}
     if not (p.code or "").strip():        # 관리코드 미입력 시 랜덤 코드 자동 부여
         p.code = _gen_code(db)
     # 활동 프로젝트: 생성자를 참여자로 자동 포함(가시성 보장)
@@ -195,6 +199,8 @@ def update_project(pid: str, body: schemas.ProjectIn, user: CurrentUser = Depend
     for k, v in body.model_dump(exclude_unset=True).items():       # 보낸 필드만 갱신(미입력 필드 보존)
         if k == "status" and v == CLOSED:
             continue                         # 종료는 '과제 종료' 절차로만
+        if k == "meta" and (p.meta or {}).get("created_by"):
+            v = {**(v or {}), "created_by": p.meta["created_by"]}   # 만든 사람 기록은 화면이 덮지 못하게
         setattr(p, k, v)
     after = set(_project_members(p))
     _label = "연구과제" if p.kind == "grant" else "프로젝트"
@@ -493,18 +499,27 @@ def list_pubs(_: CurrentUser = Depends(get_current_user), db: Session = Depends(
 
 
 def _can_pub(user: CurrentUser) -> bool:
-    """실적 등록·수정·삭제 — 교수·행정·위임·관리자(화면의 canAdd 와 같은 범위)."""
+    """실적 확인·관리 — 교수·행정·위임·관리자(화면의 canAdd 와 같은 범위)."""
     return _can_manage(user) or bool(user.delegated_admin) or user.role == "admin"
+
+
+def _own_pub(user: CurrentUser, p: Publication) -> bool:
+    return p.by_id == user.id or user.id in (p.author_uids or [])
 
 
 @router.post("/publications", response_model=schemas.PublicationOut, status_code=201)
 def create_pub(body: schemas.PublicationIn, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
-    if not _can_pub(user):
-        raise HTTPException(403, "실적 등록은 교수·행정·위임만 가능합니다")
+    """실적 등록 — 저자인 학생도 직접 올린다(작성중·투고·심사중·게재확정·게재완료).
+    관리 측이 올린 실적은 바로 확인된 것으로, 학생이 올린 실적은 교수·행정이 확인해야 과제 성과에 잡힌다."""
     if not body.scope:
         raise HTTPException(400, "국내/국외 구분은 필수입니다")
-    p = Publication(**body.model_dump())
+    p = Publication(**body.model_dump(), by_id=user.id)
+    if user.id not in (p.author_uids or []) and not _can_pub(user):
+        p.author_uids = list(p.author_uids or []) + [user.id]          # 학생이 올리면 본인이 저자
+    if _can_pub(user):
+        p.confirmed, p.confirmed_by = True, user.id
     db.add(p)
+    record(db, user, "실적 등록", p.kind, f"{p.title} ({p.status}{'' if p.confirmed else ' · 확인 대기'})")
     db.commit()
     db.refresh(p)
     return p
@@ -512,23 +527,45 @@ def create_pub(body: schemas.PublicationIn, user: CurrentUser = Depends(get_curr
 
 @router.patch("/publications/{uid}", response_model=schemas.PublicationOut)
 def update_pub(uid: str, body: schemas.PublicationIn, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
-    if not _can_pub(user):
-        raise HTTPException(403, "실적 수정은 교수·행정·위임만 가능합니다")
     p = db.get(Publication, uid)
     if not p:
         raise HTTPException(404, "실적 없음")
-    for k, v in body.model_dump(exclude_unset=True).items():   # 보낸 필드만 — 안 보낸 첨부(files) 등이 기본값으로 지워지지 않게
+    if not (_can_pub(user) or _own_pub(user, p)):
+        raise HTTPException(403, "실적은 등록자·저자 또는 교수·행정·위임만 고칠 수 있습니다")
+    data = body.model_dump(exclude_unset=True)
+    for k, v in data.items():   # 보낸 필드만 — 안 보낸 첨부(files) 등이 기본값으로 지워지지 않게
         setattr(p, k, v)
+    if not _can_pub(user) and p.confirmed:
+        # 학생이 확인된 실적을 고치면(상태 진행 등) 다시 확인받는다 — 확인 뒤 내용이 조용히 바뀌지 않게
+        p.confirmed, p.confirmed_by = False, ""
     db.commit()
     db.refresh(p)
     return p
 
 
+@router.post("/publications/{uid}/confirm", response_model=schemas.PublicationOut)
+def confirm_pub(uid: str, ok: bool = True, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    """실적 확인(교수·행정·위임) — 확인된 게재 실적만 과제 성과지표에 센다."""
+    if not _can_pub(user):
+        raise HTTPException(403, "실적 확인은 교수·행정·위임만 할 수 있습니다")
+    p = db.get(Publication, uid)
+    if not p:
+        raise HTTPException(404, "실적 없음")
+    p.confirmed, p.confirmed_by = ok, (user.id if ok else "")
+    record(db, user, "실적 확인" if ok else "실적 확인 취소", p.kind, p.title)
+    notify(db, recipients=[u for u in {p.by_id, *(p.author_uids or [])} if u], kind="project",
+           title="실적 확인" if ok else "실적 확인 취소",
+           body=f"{user.name}님이 실적 '{p.title}'을(를) {'확인했습니다' if ok else '확인 취소했습니다'}",
+           link=f"/publications?open={p.id}", actor=user, ref_id=p.id)
+    db.commit(); db.refresh(p)
+    return p
+
+
 @router.delete("/publications/{uid}", status_code=204)
 def delete_pub(uid: str, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
-    if not _can_pub(user):
-        raise HTTPException(403, "실적 삭제 권한이 없습니다")
     p = db.get(Publication, uid)
+    if p and not (_can_pub(user) or (_own_pub(user, p) and not p.confirmed)):
+        raise HTTPException(403, "확인된 실적은 교수·행정·위임만 지울 수 있습니다")
     if p:
         record(db, user, "실적 삭제", p.kind, p.title)
         p.deleted_at = datetime.now(timezone.utc)
@@ -573,7 +610,7 @@ def create_note(body: schemas.NotePageIn, user: CurrentUser = Depends(get_curren
     p = NotePage(owner_id=user.id, updated_by=user.id, **data)
     db.add(p); db.flush()
     notify(db, recipients=p.share_uids or [], kind="note", title="연구노트 공유",
-           body=f"{user.name}님이 연구노트 '{p.title}'을(를) 회원님과 공유했습니다", link="/notes",
+           body=f"{user.name}님이 연구노트 '{p.title}'을(를) 회원님과 공유했습니다", link=f"/notes?open={p.id}",
            actor=user, ref_id=p.id)
     db.commit(); db.refresh(p)
     return p
@@ -598,7 +635,7 @@ def update_note(nid: str, body: schemas.NotePagePatch, user: CurrentUser = Depen
     p.updated_by = user.id
     after = set(p.share_uids or [])
     notify(db, recipients=[u for u in after if u not in before], kind="note", title="연구노트 공유",
-           body=f"{user.name}님이 연구노트 '{p.title}'을(를) 회원님과 공유했습니다", link="/notes",
+           body=f"{user.name}님이 연구노트 '{p.title}'을(를) 회원님과 공유했습니다", link=f"/notes?open={p.id}",
            actor=user, ref_id=p.id)
     notify(db, recipients=[u for u in before if u not in after], kind="note", title="연구노트 공유 해제",
            body=f"{user.name}님이 연구노트 '{p.title}' 공유에서 회원님을 제외했습니다", link="/notes",
@@ -641,7 +678,7 @@ def delete_note(nid: str, user: CurrentUser = Depends(get_current_user), db: Ses
 
 
 @router.post("/notes/{nid}/lock", response_model=schemas.NotePageOut)
-def lock_note(nid: str, lock: bool = True, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+def lock_note(nid: str, lock: bool = True, share: str = "", user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
     """연구노트 확인(잠금)·해제.
 
     잠금: 작성자(제출) 또는 그 노트를 볼 수 있는 지도교수(확인). 해제: 지도교수·관리자, 또는 잠근 본인.
@@ -654,22 +691,29 @@ def lock_note(nid: str, lock: bool = True, user: CurrentUser = Depends(get_curre
         if not (p.owner_id == user.id or user.role == "prof"):
             raise HTTPException(403, "작성자나 지도교수만 확인(잠금)할 수 있습니다")
         now = datetime.now(timezone.utc)
+        if not p.locked_at and user.id == p.owner_id:
+            # 제출할 때 확인할 사람(지도교수)을 함께 공유한다 — 공유 없이 제출하면 아무도 보지·확인하지 못했다
+            extra = [u for u in share.split(",") if u and u != user.id]
+            if extra:
+                p.share_uids = list(dict.fromkeys(list(p.share_uids or []) + extra))
+            if not p.share_uids:
+                raise HTTPException(409, "확인받을 사람(지도교수)에게 공유한 뒤 제출하세요")
         if not p.locked_at:
             p.locked_by, p.locked_at = user.id, now
             if user.id == p.owner_id:         # 작성자 제출 — 공유받은 사람(지도교수 등)에게 알린다
                 record(db, user, "연구노트 제출", p.title, "")
                 notify(db, recipients=[u for u in (p.share_uids or []) if u != user.id], kind="note", title="연구노트 제출",
-                       body=f"{user.name}님이 연구노트 '{p.title}'을(를) 제출했습니다 — 확인해 주세요", link="/notes", actor=user, ref_id=p.id)
+                       body=f"{user.name}님이 연구노트 '{p.title}'을(를) 제출했습니다 — 확인해 주세요", link=f"/notes?open={p.id}", actor=user, ref_id=p.id)
             else:
                 record(db, user, "연구노트 확인", p.title, f"작성자 {p.owner_id}")
                 notify(db, recipients=[p.owner_id], kind="note", title="연구노트 확인",
-                       body=f"{user.name}님이 연구노트 '{p.title}'을(를) 확인했습니다", link="/notes", actor=user, ref_id=p.id)
+                       body=f"{user.name}님이 연구노트 '{p.title}'을(를) 확인했습니다", link=f"/notes?open={p.id}", actor=user, ref_id=p.id)
         elif user.role == "prof" and p.locked_by == p.owner_id and user.id != p.owner_id:
             # 학생이 제출해 잠긴 노트를 지도교수가 확인 — 확인자로 바꿔 기록한다(이후 학생은 혼자 풀 수 없다)
             p.locked_by, p.locked_at = user.id, now
             record(db, user, "연구노트 확인", p.title, f"작성자 {p.owner_id}(제출본)")
             notify(db, recipients=[p.owner_id], kind="note", title="연구노트 확인",
-                   body=f"{user.name}님이 제출한 연구노트 '{p.title}'을(를) 확인했습니다", link="/notes", actor=user, ref_id=p.id)
+                   body=f"{user.name}님이 제출한 연구노트 '{p.title}'을(를) 확인했습니다", link=f"/notes?open={p.id}", actor=user, ref_id=p.id)
     else:
         # 해제: 지도교수·관리자는 언제나, 작성자는 '제출'만 하고 아직 확인받지 않은 자기 노트만
         own_submit = p.locked_by == user.id == p.owner_id
@@ -708,9 +752,41 @@ def update_archive(aid: str, body: schemas.ArchivePatch, user: CurrentUser = Dep
     p = db.get(ArchivePage, aid)
     if not p:
         raise HTTPException(404, "자료 없음")
-    for k, v in body.model_dump(exclude_unset=True).items():
+    data = body.model_dump(exclude_unset=True)
+    mine = _arch_can_delete(user, p)          # 작성자·교수·관리자·위임
+    if not mine:
+        # 내용은 누구나 고친다(위키). 첨부를 빼거나 다른 폴더로 옮기는 건 삭제와 같은 효과라 작성자·관리 측만
+        if "parent_id" in data and data["parent_id"] != p.parent_id:
+            raise HTTPException(403, "남의 자료는 옮길 수 없습니다(작성자·교수·위임만)")
+        if "files" in data:
+            kept = {f.get("url") for f in (data["files"] or [])}
+            if any(f.get("url") not in kept for f in (p.files or [])):
+                raise HTTPException(403, "남의 자료에서 첨부를 뺄 수 없습니다(작성자·교수·위임만)")
+    if any(k in data and data[k] != getattr(p, k) for k in ("title", "content", "files")):
+        # 고치기 전 판을 남긴다 — 누구나 고칠 수 있는 문서라 잘못 지운 내용을 되돌릴 수 있게
+        db.add(ArchiveRevision(page_id=p.id, title=p.title, content=p.content, files=list(p.files or []),
+                               by_id=p.updated_by or p.owner_id))
+    for k, v in data.items():
         setattr(p, k, v)
     p.updated_by = user.id
+    db.commit(); db.refresh(p)
+    return p
+
+
+@router.get("/archive/{aid}/revisions", response_model=list[schemas.ArchiveRevisionOut])
+def archive_revisions(aid: str, _: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    return list(db.scalars(select(ArchiveRevision).where(ArchiveRevision.page_id == aid).order_by(ArchiveRevision.at.desc()).limit(30)))
+
+
+@router.post("/archive/{aid}/restore/{rid}", response_model=schemas.ArchiveOut)
+def archive_restore(aid: str, rid: str, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    """이전 판으로 되돌린다(지금 내용도 한 판으로 남긴다)."""
+    p, r = db.get(ArchivePage, aid), db.get(ArchiveRevision, rid)
+    if not p or not r or r.page_id != aid:
+        raise HTTPException(404, "판 없음")
+    db.add(ArchiveRevision(page_id=p.id, title=p.title, content=p.content, files=list(p.files or []), by_id=p.updated_by or p.owner_id))
+    p.title, p.content, p.files, p.updated_by = r.title, r.content, list(r.files or []), user.id
+    record(db, user, "자료실 이전 판 복원", p.title, rid)
     db.commit(); db.refresh(p)
     return p
 
@@ -723,13 +799,20 @@ def delete_archive(aid: str, user: CurrentUser = Depends(get_current_user), db: 
     if not _arch_can_delete(user, p):
         raise HTTPException(403, "삭제 권한이 없습니다 (작성자·교수만)")
     now = datetime.now(timezone.utc)
-    ids = {aid}                                                    # 하위 트리 전체 소프트 삭제
-    while True:
-        children = list(db.scalars(select(ArchivePage).where(ArchivePage.parent_id.in_(ids))))
-        new = {c.id for c in children} - ids
-        if not new:
-            break
-        ids |= new
+    # 하위 트리 중 내가 지울 수 있는 것(내 문서, 또는 교수·위임이면 전부)만 함께 지우고,
+    # 남이 쓴 하위 문서는 한 단계 위로 올린다 — 폴더를 지우다 남의 자료까지 사라지지 않게(연구노트 삭제와 같은 규칙)
+    manager = user.role in ("prof", "admin") or bool(user.delegated_admin)
+    ids, frontier = {aid}, [aid]
+    while frontier:
+        children = list(db.scalars(select(ArchivePage).where(ArchivePage.parent_id.in_(frontier))))
+        frontier = []
+        for c in children:
+            if c.id not in ids and (manager or c.owner_id == user.id):
+                ids.add(c.id); frontier.append(c.id)
+    for c in db.scalars(select(ArchivePage).where(ArchivePage.parent_id.in_(ids))):
+        if c.id not in ids:
+            c.parent_id = p.parent_id
+    record(db, user, "자료실 삭제", p.title, f"{len(ids)}건")
     for x in db.scalars(select(ArchivePage).where(ArchivePage.id.in_(ids))):
         x.deleted_at = now
     db.commit()
@@ -798,6 +881,11 @@ def _okr_visible(user: CurrentUser, owner_id: str) -> bool:
     return _can_manage(user) or user.role == "admin" or owner_id == user.id   # 관리자도 지도 현황에서 OKR 을 본다
 
 
+def _okr_editable(user: CurrentUser, owner_id: str) -> bool:
+    """목표 수정·삭제는 본인과 지도교수만 — 행정·관리자는 지도 현황에서 보기만 한다."""
+    return owner_id == user.id or user.role == "prof"
+
+
 @router.get("/objectives", response_model=list[schemas.ObjectiveOut])
 def list_objectives(period: str = "", owner_id: str = "",
                     user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -822,7 +910,7 @@ def list_objectives(period: str = "", owner_id: str = "",
 @router.post("/objectives", response_model=schemas.ObjectiveOut, status_code=201)
 def create_objective(body: schemas.ObjectiveIn, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
     owner = body.owner_id or user.id
-    if owner != user.id and not _can_manage(user):
+    if owner != user.id and user.role != "prof":
         raise HTTPException(403, "다른 사람의 목표는 만들 수 없습니다")
     n = db.scalar(select(func.count(Objective.id)).where(Objective.owner_id == owner, Objective.period == body.period)) or 0
     o = Objective(owner_id=owner, period=body.period, title=body.title, note=body.note, order=n)
@@ -831,15 +919,15 @@ def create_objective(body: schemas.ObjectiveIn, user: CurrentUser = Depends(get_
 
 
 @router.patch("/objectives/{oid}", response_model=schemas.ObjectiveOut)
-def update_objective(oid: str, body: dict, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+def update_objective(oid: str, body: schemas.ObjectivePatch, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
     o = db.get(Objective, oid)
     if not o:
         raise HTTPException(404, "목표를 찾을 수 없습니다")
-    if not _okr_visible(user, o.owner_id):
-        raise HTTPException(403, "권한이 없습니다")
-    for k in ("title", "note", "period", "order"):
-        if k in body:
-            setattr(o, k, body[k])
+    if not _okr_editable(user, o.owner_id):
+        raise HTTPException(403, "목표는 본인과 지도교수만 고칠 수 있습니다")
+    for k, v in body.model_dump(exclude_unset=True).items():
+        if v is not None:
+            setattr(o, k, v)
     db.commit(); db.refresh(o)
     return schemas.ObjectiveOut(id=o.id, owner_id=o.owner_id, period=o.period, title=o.title, note=o.note, order=o.order)
 
@@ -849,8 +937,8 @@ def delete_objective(oid: str, user: CurrentUser = Depends(get_current_user), db
     o = db.get(Objective, oid)
     if not o:
         return
-    if not _okr_visible(user, o.owner_id):
-        raise HTTPException(403, "권한이 없습니다")
+    if not _okr_editable(user, o.owner_id):
+        raise HTTPException(403, "목표는 본인과 지도교수만 지울 수 있습니다")
     for k in db.scalars(select(KeyResult).where(KeyResult.objective_id == oid)):
         db.delete(k)
     db.delete(o); db.commit()
@@ -861,8 +949,8 @@ def add_kr(oid: str, body: schemas.KeyResultIn, user: CurrentUser = Depends(get_
     o = db.get(Objective, oid)
     if not o:
         raise HTTPException(404, "목표를 찾을 수 없습니다")
-    if not _okr_visible(user, o.owner_id):
-        raise HTTPException(403, "권한이 없습니다")
+    if not _okr_editable(user, o.owner_id):
+        raise HTTPException(403, "목표는 본인과 지도교수만 고칠 수 있습니다")
     n = db.scalar(select(func.count(KeyResult.id)).where(KeyResult.objective_id == oid)) or 0
     k = KeyResult(objective_id=oid, **body.model_dump(exclude={"order"}), order=n)
     db.add(k); db.commit(); db.refresh(k)
@@ -870,16 +958,16 @@ def add_kr(oid: str, body: schemas.KeyResultIn, user: CurrentUser = Depends(get_
 
 
 @router.patch("/key-results/{kid}", response_model=schemas.KeyResultOut)
-def update_kr(kid: str, body: dict, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+def update_kr(kid: str, body: schemas.KeyResultPatch, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
     k = db.get(KeyResult, kid)
     if not k:
         raise HTTPException(404, "결과지표를 찾을 수 없습니다")
     o = db.get(Objective, k.objective_id)
-    if not o or not _okr_visible(user, o.owner_id):
-        raise HTTPException(403, "권한이 없습니다")
-    for f in ("title", "unit", "target", "current", "order"):
-        if f in body:
-            setattr(k, f, body[f])
+    if not o or not _okr_editable(user, o.owner_id):
+        raise HTTPException(403, "목표는 본인과 지도교수만 고칠 수 있습니다")
+    for f, v in body.model_dump(exclude_unset=True).items():
+        if v is not None:
+            setattr(k, f, v)
     db.commit(); db.refresh(k)
     return k
 
@@ -890,8 +978,8 @@ def delete_kr(kid: str, user: CurrentUser = Depends(get_current_user), db: Sessi
     if not k:
         return
     o = db.get(Objective, k.objective_id)
-    if not o or not _okr_visible(user, o.owner_id):
-        raise HTTPException(403, "권한이 없습니다")
+    if not o or not _okr_editable(user, o.owner_id):
+        raise HTTPException(403, "목표는 본인과 지도교수만 고칠 수 있습니다")
     db.delete(k); db.commit()
 
 

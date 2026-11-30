@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from labmate_common.deps import CurrentUser
 from labmate_common.notifications import Derived
 
-from .models import Milestone, Project, Task
+from .models import Milestone, Project, Publication, Task
 
 KST = timezone(timedelta(hours=9))
 # 과제 종료 알림을 받을 사람. 관리자는 /grants 화면에 들어갈 수 없어(App.tsx 의 라우트 권한)
@@ -57,7 +57,7 @@ def derive(user: CurrentUser, db: Session) -> list[Derived]:
     # 마일스톤은 한 번에 읽는다(과제마다 따로 조회하던 N+1 제거)
     mine = {p.id: p for p in db.scalars(select(Project))
             if (user.id in (p.lead_id, p.pm_id) or user.id in (p.members or [])) and not (p.end and p.end < today)
-            and p.status != "종료"}
+            and p.status != "종료" and (p.meta or {}).get("manual_status") != "완료"}
     ms_rows = list(db.scalars(select(Milestone).where(Milestone.project_id.in_(list(mine)), Milestone.done.is_(False),
                                                       Milestone.due.isnot(None)))) if mine else []
     for m in ms_rows:
@@ -72,12 +72,24 @@ def derive(user: CurrentUser, db: Session) -> list[Derived]:
     if user.role not in MANAGER and not user.delegated_admin:
         return out
     for p in db.scalars(select(Project).where(Project.kind == "grant", Project.deleted_at.is_(None), Project.status != "종료")):
-        end = _parse((p.meta or {}).get("year_end")) or p.end
+        end = p.end or _parse((p.meta or {}).get("year_end"))       # 총 과제기간 종료(연차 종료는 예산 화면에서)
         if not end:
             continue
         left = (end - today).days
-        if left < 0 or left > NOTICE_DAYS:
+        if left < 0:
+            # 기간이 끝났는데 종료 처리를 안 한 과제 — 정산·연차 마감·종료를 잊지 않게
+            out.append(Derived(id=f"gx-{p.id}", kind="project", title="연구과제 종료 처리 필요",
+                               body=f"{p.code} · 과제 기간이 {-left}일 전에 끝났습니다 — 정산 후 '과제 종료'를 누르세요",
+                               link=f"/grants?open={p.id}", ref_id=p.id))
+            continue
+        if left > NOTICE_DAYS:
             continue
         out.append(Derived(id=f"gd-{p.id}", kind="project", title=f"연구과제 종료 D-{left}",
                            body=f"{p.code} · {p.name}", link=f"/grants?open={p.id}", ref_id=p.id))
+    # 학생이 올린 실적 중 확인을 기다리는 것
+    waiting = list(db.scalars(select(Publication).where(Publication.confirmed.is_(False))))
+    if waiting:                                     # (위에서 교수·행정·위임만 남았다)
+        out.append(Derived(id="pub-wait", kind="project", title=f"실적 확인 대기 {len(waiting)}건",
+                           body=", ".join(w.title for w in waiting[:2]) + (" 외" if len(waiting) > 2 else ""),
+                           link="/publications?filter=wait", ref_id="pub-wait"))
     return out
