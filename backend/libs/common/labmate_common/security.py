@@ -52,17 +52,18 @@ def create_access_token(*, sub: str, role: str, name: str, delegated: bool = Fal
     )
 
 
-def create_download_token(*, sub: str) -> str:
+def create_download_token(*, sub: str, tv: int = 0) -> str:
     """첨부 다운로드 전용 토큰.
 
     <a href>/<img src> 는 Authorization 헤더를 붙일 수 없어 httpOnly 쿠키로 보낸다.
     쿠키가 새더라도 API 는 열리지 않도록 접근 토큰과 분리한다.
     """
-    return _encode({"sub": sub}, timedelta(hours=settings.download_token_hours), "download")
+    return _encode({"sub": sub, "tv": tv}, timedelta(hours=settings.download_token_hours), "download")
 
 
-def create_refresh_token(*, sub: str) -> str:
-    return _encode({"sub": sub}, timedelta(days=settings.refresh_token_days), "refresh")
+def create_refresh_token(*, sub: str, tv: int = 0) -> str:
+    # tv: 사용자의 토큰 버전. 비밀번호 변경·초기화·비활성화 때 올려 그 전 토큰을 한꺼번에 무효로 만든다.
+    return _encode({"sub": sub, "tv": tv}, timedelta(days=settings.refresh_token_days), "refresh")
 
 
 def decode_token(token: str) -> dict[str, Any]:

@@ -100,20 +100,13 @@ def _clear_account_fails(email: str) -> None:
         pass
 
 
-def _now_s():
-    """초 단위로 자른 현재 시각 — JWT iat(초)와 비교하기 위함."""
-    from datetime import datetime, timezone
-    return datetime.now(timezone.utc).replace(microsecond=0)
-
-
 def _revoke_sessions(user: User) -> None:
-    """이 시각 이전에 발급된 refresh·다운로드 토큰을 모두 무효로 만든다(비밀번호 변경·초기화·비활성화)."""
-    user.tokens_valid_after = _now_s()
+    """지금까지 발급된 refresh·다운로드 토큰을 모두 무효로 만든다(비밀번호 변경·초기화·비활성화)."""
+    user.token_version = (user.token_version or 0) + 1
 
 
 def _token_revoked(user: User, claims: dict) -> bool:
-    va = user.tokens_valid_after
-    return bool(va and int(claims.get("iat", 0)) < int(va.timestamp()))
+    return int(claims.get("tv", 0) or 0) != (user.token_version or 0)
 
 
 def _access_for(user: User) -> str:
@@ -123,11 +116,11 @@ def _access_for(user: User) -> str:
     )
 
 
-def _issue_dl_cookie(response: Response, user_id: str) -> None:
+def _issue_dl_cookie(response: Response, user: User) -> None:
     """첨부 다운로드용 httpOnly 쿠키 발급 — 스크립트가 읽을 수 없고 API 에도 통하지 않는다."""
     response.set_cookie(
         DL_COOKIE,
-        create_download_token(sub=user_id),
+        create_download_token(sub=user.id, tv=user.token_version or 0),
         max_age=settings.download_token_hours * 3600,
         httponly=True,
         samesite="lax",
@@ -215,10 +208,10 @@ def login(body: schemas.LoginIn, request: Request, response: Response, db: Sessi
     from datetime import datetime, timezone
     user.last_login_at = datetime.now(timezone.utc)
     db.commit()
-    _issue_dl_cookie(response, user.id)
+    _issue_dl_cookie(response, user)
     return schemas.TokenOut(
         access=_access_for(user),
-        refresh=create_refresh_token(sub=user.id),
+        refresh=create_refresh_token(sub=user.id, tv=user.token_version or 0),
         must_change_password=user.must_change_password,
     )
 
@@ -236,7 +229,7 @@ def refresh(body: schemas.RefreshIn, response: Response, db: Session = Depends(g
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "사용자를 찾을 수 없습니다")
     if _token_revoked(user, claims):      # 비밀번호 변경·초기화 이전 세션
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "다시 로그인하세요")
-    _issue_dl_cookie(response, user.id)
+    _issue_dl_cookie(response, user)
     return schemas.AccessOut(access=_access_for(user))
 
 
@@ -278,7 +271,7 @@ def me(response: Response, user: CurrentUser = Depends(get_current_user_pending)
     row = db.get(User, user.id)
     if not row:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "사용자 없음")
-    _issue_dl_cookie(response, user.id)      # 화면을 새로 열 때마다 다운로드 쿠키도 되살린다
+    _issue_dl_cookie(response, row)      # 화면을 새로 열 때마다 다운로드 쿠키도 되살린다
     return row
 
 
@@ -313,8 +306,8 @@ def change_password(
     _revoke_sessions(row)
     record(db, user, "비밀번호 변경", row.name, "")
     db.commit()
-    _issue_dl_cookie(response, row.id)
-    return schemas.TokenOut(access=_access_for(row), refresh=create_refresh_token(sub=row.id), must_change_password=False)
+    _issue_dl_cookie(response, row)
+    return schemas.TokenOut(access=_access_for(row), refresh=create_refresh_token(sub=row.id, tv=row.token_version or 0), must_change_password=False)
 
 
 # ───────────────────────── 구성원 관리 ─────────────────────────

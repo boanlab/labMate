@@ -3,7 +3,7 @@
 | 대상 | 정책 |
 |---|---|
 | 인증 | JWT(access 15분 / refresh 14일). 서비스 간 호출 없이 공유 시크릿으로 서명 검증 |
-| 세션 종료 | 비밀번호 변경·초기화·비활성화 시 그 전에 발급된 refresh·다운로드 토큰 전부 무효(`tokens_valid_after`) |
+| 세션 종료 | 비밀번호 변경·초기화·비활성화 시 그 전에 발급된 refresh·다운로드 토큰 전부 무효(사용자별 토큰 버전 `token_version`) |
 | 임시 비밀번호 | 기본값 없음(화면이 무작위 생성). 변경 전 토큰(`pwc`)은 모든 서비스가 거절 — `/members/me`·`/members/change-password` 만 허용 |
 | 로그인 시도 | 계정 5회 · IP 20회 실패 시 5분 잠금(Redis), 성공하면 초기화. IP 는 gateway 가 넣는 `X-Real-IP` 만 사용 |
 | 권한 | 역할(prof/phd/master/under/staff/admin) + 위임 관리자·인프라 담당 플래그 |
