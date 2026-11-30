@@ -16,9 +16,9 @@ from labmate_common.audit import make_audit_router
 from labmate_common.tenancy import OrgMiddleware
 from labmate_common.dataadmin import make_data_admin_router
 from labmate_common.notifications import Notification, make_notifications_router  # noqa: F401
-from labmate_common.push import PushSubscription, make_push_router  # noqa: F401
+from labmate_common.push import PushSubscription, make_push_router, on_user_event  # noqa: F401
 from .routers import router
-from labmate_common.events import OutboxEvent, run_relay, start_background  # noqa: F401 — create_all 대상
+from labmate_common.events import USER_STREAM, OutboxEvent, run_consumer, run_relay, start_background  # noqa: F401 — create_all 대상
 
 
 @asynccontextmanager
@@ -42,7 +42,8 @@ async def lifespan(app: FastAPI):
         ("notices", "targets", "target_user_ids"),
     ])
     rename_json_list_keys(engine, "meetings", "actions", {"task": "title", "who": "assignee_id"})
-    tasks = start_background(run_relay())      # 결재 상태 이벤트 outbox → Redis Stream
+    tasks = start_background(run_relay(),     # 결재 상태 이벤트 outbox → Redis Stream
+                             run_consumer(USER_STREAM, "boards-push", on_user_event))   # 퇴실자 푸시 구독 정리
     yield
     for t in tasks:
         t.cancel()

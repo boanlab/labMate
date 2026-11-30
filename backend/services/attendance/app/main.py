@@ -16,9 +16,9 @@ from labmate_common.audit import make_audit_router
 from labmate_common.tenancy import OrgMiddleware
 from labmate_common.dataadmin import make_data_admin_router
 from labmate_common.notifications import Notification, make_notifications_router  # noqa: F401
-from labmate_common.push import PushSubscription, make_push_router  # noqa: F401
+from labmate_common.push import PushSubscription, make_push_router, on_user_event  # noqa: F401
 from .routers import router
-from labmate_common.events import APPROVAL_STREAM, run_consumer, start_background
+from labmate_common.events import APPROVAL_STREAM, USER_STREAM, run_consumer, start_background
 
 
 @asynccontextmanager
@@ -38,7 +38,8 @@ async def lifespan(app: FastAPI):
         ("leaves", "approval_seq", "INTEGER DEFAULT 0"),         # 마지막 반영 이벤트 순번
     ])
     from .sync import on_approval
-    tasks = start_background(run_consumer(APPROVAL_STREAM, "attendance", on_approval))   # 전자결재 → 휴가
+    tasks = start_background(run_consumer(APPROVAL_STREAM, "attendance", on_approval),   # 전자결재 → 휴가
+                             run_consumer(USER_STREAM, "attendance-push", on_user_event))  # 퇴실자 푸시 구독 정리
     yield
     for t in tasks:
         t.cancel()
