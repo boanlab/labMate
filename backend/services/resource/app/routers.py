@@ -77,6 +77,10 @@ def list_devices(_: CurrentUser = Depends(get_current_user), db: Session = Depen
 def create_device(body: schemas.DeviceIn, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
     if not _has(user, ASSET_ADMIN):
         raise HTTPException(403, "장비 등록 권한이 없습니다")
+    if body.size < 1:
+        raise HTTPException(400, "장비 크기는 1U 이상이어야 합니다")
+    if db.scalar(select(Rack)) and not db.scalar(select(Rack).where(Rack.name == body.rack)):
+        raise HTTPException(400, f"랙 '{body.rack}' 이(가) 없습니다 — 먼저 랙을 만드세요")   # 화면에 안 보이는 장비가 생기지 않게
     max_u = _rack_u(db, body.rack)          # 랙마다 높이가 다르다(수정 때와 같은 기준)
     top = body.pos + body.size - 1
     if body.pos < 1 or top > max_u:
@@ -304,6 +308,8 @@ def delete_booking(bid: str, user: CurrentUser = Depends(get_current_user), db: 
         return
     if not _can_edit_booking(user, bk):
         raise HTTPException(403, "본인 예약 또는 지도교수만 삭제할 수 있습니다")
+    if (bk.end_date or bk.date) < datetime.now(KST).date() and user.role != "prof":
+        raise HTTPException(409, "이미 끝난 예약은 지울 수 없습니다(사용 이력)")
     if bk.by_id != user.id:
         record(db, user, "남의 예약 삭제", bk.resource, f"{bk.date} {bk.start}~{bk.end} · 예약자 {bk.by_id}")
     bk.deleted_at = datetime.now(timezone.utc)     # 다른 데이터처럼 소프트삭제(이력 보존)

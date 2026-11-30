@@ -715,7 +715,7 @@ def export_archive(user: CurrentUser = Depends(get_current_user), db: Session = 
 # ── 목표(OKR) ──
 # 학생은 자기 목표만, 교수·행정은 연구실 전체를 본다(지도에 쓸 기반 데이터).
 def _okr_visible(user: CurrentUser, owner_id: str) -> bool:
-    return _can_manage(user) or owner_id == user.id
+    return _can_manage(user) or user.role == "admin" or owner_id == user.id   # 관리자도 지도 현황에서 OKR 을 본다
 
 
 @router.get("/objectives", response_model=list[schemas.ObjectiveOut])
@@ -724,7 +724,7 @@ def list_objectives(period: str = "", owner_id: str = "",
     stmt = select(Objective).order_by(Objective.period.desc(), Objective.order)
     if period:
         stmt = stmt.where(Objective.period == period)
-    if not _can_manage(user):
+    if not (_can_manage(user) or user.role == "admin"):
         stmt = stmt.where(Objective.owner_id == user.id)      # 학생은 자기 것만
     elif owner_id:
         stmt = stmt.where(Objective.owner_id == owner_id)

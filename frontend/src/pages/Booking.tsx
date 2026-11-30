@@ -38,7 +38,8 @@ export default function Booking() {
   const key = (b: Bk) => `${b.date} ${b.start}`;
   // 끝난 시점 기준 — 여러 날 예약이 진행 중인데 '지난' 탭으로 가지 않게(종일·여러 날은 그날 끝까지)
   const endKey = (b: Bk) => `${b.end_date || b.date} ${b.end_date || !b.end ? "24:00" : b.end}`;
-  const isPast = (b: Bk) => endKey(b) <= `${today} ${new Date().toTimeString().slice(0, 5)}`;
+  const nowHM = new Date().toLocaleTimeString("en-GB", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit" });   // KST(브라우저 시간대와 무관)
+  const isPast = (b: Bk) => endKey(b) <= `${today} ${nowHM}`;
   const upcoming = items.filter((b) => !isPast(b)).sort((a, c) => key(a).localeCompare(key(c)));
   const past = items.filter(isPast).sort((a, c) => key(c).localeCompare(key(a)));
   const byView = view === "예정" ? upcoming : view === "지난" ? past : [...upcoming, ...past];

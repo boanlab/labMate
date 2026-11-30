@@ -365,7 +365,7 @@ export default function Admin() {
   const [msg, setMsg] = useState("");
   const SERVICES = ["members", "projects", "funds", "attendance", "boards", "resource"];
   const [cfgGroup, setCfgGroup] = useState(MASTER_MENU[0].group);
-  const [sheetResult, setSheetResult] = useState<{ label: string; msg: string; errors: string[] } | null>(null);
+  const [sheetResult, setSheetResult] = useState<{ label: string; msg: string; errors: string[]; notes?: string[] } | null>(null);
   const [pubTabs, setPubTabs] = useState<{ name: string; cols: [string, string][] }[]>([]);
   useEffect(() => {
     if (tab === "sheet" && isAdmin && SHEETS.publications.buildTabs) {
@@ -540,6 +540,12 @@ export default function Admin() {
                     <button className="btn ghost sm" data-testid="sheet-result-clear" onClick={() => setSheetResult(null)}>지우기</button>
                   </div>
                   <div className="io" style={{ marginTop: 0 }} data-testid="sheet-result-msg">{sheetResult.msg}</div>
+                  {!!sheetResult.notes?.length && (
+                    <div className="io" style={{ marginTop: 8, maxHeight: 220, overflow: "auto" }} data-testid="sheet-result-notes">
+                      <div className="small" style={{ fontWeight: 700, marginBottom: 4 }}>발급 정보 ({sheetResult.notes.length}건) — 지금만 보입니다</div>
+                      {sheetResult.notes.map((e, i) => <div key={i} className="small">{e}</div>)}
+                    </div>
+                  )}
                   {!!sheetResult.errors.length && (
                     <div className="form-err" style={{ marginTop: 8, maxHeight: 220, overflow: "auto" }} data-testid="sheet-result-errors">
                       <div className="small" style={{ fontWeight: 700, marginBottom: 4 }}>실패한 행 ({sheetResult.errors.length}건)</div>

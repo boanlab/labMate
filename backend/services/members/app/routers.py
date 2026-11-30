@@ -101,6 +101,11 @@ def _clear_account_fails(email: str) -> None:
         pass
 
 
+def _now_iso() -> str:
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).isoformat()
+
+
 def _revoke_sessions(user: User) -> None:
     """지금까지 발급된 refresh·다운로드 토큰을 모두 무효로 만든다(비밀번호 변경·초기화·비활성화)."""
     user.token_version = (user.token_version or 0) + 1
@@ -322,7 +327,9 @@ def change_password(
 ):
     """비밀번호 변경 — 다른 기기의 기존 세션은 모두 끊고, 이 기기에는 새 토큰을 준다."""
     row = db.get(User, user.id)
-    if not row or not verify_password(body.current_password, row.password_hash):
+    if not row or not row.active or user.tv != (row.token_version or 0):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "다시 로그인하세요")   # 비활성화·끊긴 세션으로 새 토큰을 받지 못하게
+    if not verify_password(body.current_password, row.password_hash):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "현재 비밀번호가 올바르지 않습니다")
     if body.new_password == body.current_password:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "새 비밀번호가 기존과 동일합니다")
@@ -413,6 +420,10 @@ def update_user(user_id: str, body: schemas.UserUpdate, actor: CurrentUser = Dep
         _check_temp_password(tmp)
     for k, v in data.items():
         setattr(user, k, v)
+    if any(k in changes for k in PRIV_FIELDS):
+        # 역할·위임·인프라 권한이 바뀌면 그 사람의 세션을 끊는다 — 옛 권한이 실린 토큰을 refresh 로 계속 받지 않게.
+        # (다른 서비스는 access 토큰의 권한을 믿으므로 남은 access 토큰 수명(최대 15분)만큼은 옛 권한이 남는다)
+        _revoke_sessions(user)
     # 임시 비밀번호 입력 시 비밀번호 초기화 + 첫 로그인 변경 강제 + 기존 세션 종료
     if tmp:
         user.password_hash = hash_password(tmp)
@@ -427,7 +438,8 @@ def update_user(user_id: str, body: schemas.UserUpdate, actor: CurrentUser = Dep
         from datetime import date as _date
         if data["active"] is False:
             _revoke_sessions(user)
-            emit(db, USER_STREAM, {"type": "deactivated", "user_id": user.id, "org": user.org_id})   # 푸시 구독 정리
+            emit(db, USER_STREAM, {"type": "deactivated", "user_id": user.id, "org": user.org_id,
+                                   "at": _now_iso()})   # 푸시 구독 정리
             if not user.exit_date:
                 user.exit_date = _date.today()
         elif data["active"] is True:
@@ -466,7 +478,7 @@ def delete_user(user_id: str, actor: CurrentUser = Depends(_require_manage), db:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "본인 계정은 삭제할 수 없습니다")
     _guard_target(actor, user)
     record(db, actor, "구성원 삭제", user.name, user.email)
-    emit(db, USER_STREAM, {"type": "deleted", "user_id": user.id, "org": user.org_id})
+    emit(db, USER_STREAM, {"type": "deleted", "user_id": user.id, "org": user.org_id, "at": _now_iso()})
     db.delete(user)
     db.commit()
 

@@ -150,7 +150,7 @@ export default function Members() {
   // 검색·상태 필터(클라이언트) — admin 계정은 목록에서 숨김
   const q = query.trim().toLowerCase();
   const visible = users
-    .filter((u) => u.role !== "admin")
+    .filter((u) => u.role !== "admin" || me?.role === "admin")   // 관리자 계정은 관리자에게만(다른 관리자 초기화·비활성화)
     .filter((u) => (statusFilter === "all" ? true : statusFilter === "active" ? u.active : !u.active))
     .filter((u) => !q || [u.name, u.name_en, u.email, u.dept, u.student_id, u.major, u.phone].some((f) => (f || "").toLowerCase().includes(q)))
     .sort(sortMembers);

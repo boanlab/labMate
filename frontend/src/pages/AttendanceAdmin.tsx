@@ -178,8 +178,10 @@ export default function AttendanceAdmin() {
                 <td className="muted small">{r.requested_status} · {r.check_in || "—"}~{r.check_out || "—"}</td>
                 <td>{r.reason}</td>
                 <td>
-                  <button className="btn ghost sm" data-testid={`aa-ok-${r.id}`} onClick={() => decideReq(r, "승인")}>승인</button>{" "}
-                  <button className="btn ghost sm" style={{ color: "var(--bad-text)" }} onClick={() => decideReq(r, "반려")}>반려</button>
+                  {r.uid === me?.id && me?.role !== "prof"
+                    ? <span className="muted small" title="본인 요청은 다른 관리자가 처리합니다">본인 요청</span>
+                    : <><button className="btn ghost sm" data-testid={`aa-ok-${r.id}`} onClick={() => decideReq(r, "승인")}>승인</button>{" "}
+                      <button className="btn ghost sm" style={{ color: "var(--bad-text)" }} onClick={() => decideReq(r, "반려")}>반려</button></>}
                 </td>
               </tr>
             ))}

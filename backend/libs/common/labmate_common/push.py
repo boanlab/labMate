@@ -91,7 +91,11 @@ def on_user_event(db: Session, ev: dict) -> None:
     계속 가던 문제. 다시 활성화되면 다음 로그인 때 화면이 구독을 새로 등록한다.
     """
     if ev.get("type") in ("deactivated", "deleted") and ev.get("user_id"):
-        db.execute(delete(PushSubscription).where(PushSubscription.user_id == ev["user_id"]))
+        q = delete(PushSubscription).where(PushSubscription.user_id == ev["user_id"])
+        if ev.get("at"):
+            # 이벤트 이후에 생긴 구독(재활성화 뒤 다시 로그인)은 남긴다 — 처리가 늦어도 새 구독을 지우지 않게
+            q = q.where(PushSubscription.created_at <= datetime.fromisoformat(ev["at"]))
+        db.execute(q)
 
 
 # ── 구독 API ──
