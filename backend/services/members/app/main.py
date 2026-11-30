@@ -15,6 +15,7 @@ from labmate_common.tenancy import OrgMiddleware
 from labmate_common.dataadmin import make_data_admin_router
 from .models import UserPref  # noqa: F401 — create_all 대상 등록
 from .routers import router
+from .oauth import router as oauth_router
 from labmate_common.events import OutboxEvent, run_relay, start_background  # noqa: F401 — create_all 대상
 
 
@@ -61,6 +62,7 @@ def health():
 
 
 app.include_router(router)
+app.include_router(oauth_router)
 def _after_restore(db):
     """복구로 users 행이 옛 값이 되면 끊었던 세션(토큰 버전)이 되살아날 수 있다 — 전원 다시 로그인하게 한다.
 

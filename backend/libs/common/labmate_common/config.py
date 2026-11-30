@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     # 사용자가 첨부를 눌렀을 때 갑자기 막히지 않는다. 로그아웃하면 즉시 폐기된다.
     download_token_hours: int = 12
 
+    # 외부에서 접속하는 주소(예: https://lab.example.ac.kr). Claude 연결(OAuth·MCP)이 자기 주소를 알려 줄 때 쓴다.
+    # 비워 두면 요청의 Host·X-Forwarded-Proto 로 짐작한다 — 앞단에 HTTPS 프록시를 두면 꼭 적으세요.
+    public_url: str = ""
+
     upload_dir: str = "/data/uploads"
     # 첨부 한 개당 상한(MB). gateway 의 client_max_body_size 보다 작아야 의미가 있다.
     max_upload_mb: int = 30

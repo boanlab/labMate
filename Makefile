@@ -6,6 +6,7 @@ GATEWAY_PORT  := $(shell grep -E '^GATEWAY_PORT=' .env 2>/dev/null | cut -d= -f2
 GATEWAY_PORT  := $(or $(GATEWAY_PORT),8080)
 BASE          := http://localhost:$(GATEWAY_PORT)
 SERVICES      := members projects funds attendance boards resource mentor
+IMAGE_SERVICES := $(SERVICES) mcp      # mcp 는 DB 가 없다(이미지만)
 APP_SERVICES  := members-service projects-service funds-service attendance-service boards-service resource-service mentor-service
 TS            := $(shell date +%Y%m%d-%H%M%S)
 
@@ -60,7 +61,7 @@ gateway-restart: ## 게이트웨이 재시작(백엔드 재빌드 후 stale-IP �
 ## ─── 이미지 배포(레지스트리) ───
 .PHONY: build-images
 build-images: ## 배포용 이미지 빌드 → $(ORG)/labmate-<service>:{$(VERSION),latest}
-	@for s in $(SERVICES); do \
+	@for s in $(IMAGE_SERVICES); do \
 	  echo "build $(ORG)/labmate-$$s:$(VERSION) (+latest)"; \
 	  docker build -f backend/services/$$s/Dockerfile \
 	    -t $(ORG)/labmate-$$s:$(VERSION) -t $(ORG)/labmate-$$s:latest backend || exit 1; \
@@ -70,7 +71,7 @@ build-images: ## 배포용 이미지 빌드 → $(ORG)/labmate-<service>:{$(VERS
 
 .PHONY: push-images
 push-images: ## 빌드된 이미지 푸시($(VERSION) + latest, docker login 필요)
-	@for s in $(SERVICES); do \
+	@for s in $(IMAGE_SERVICES); do \
 	  docker push $(ORG)/labmate-$$s:$(VERSION) || exit 1; \
 	  docker push $(ORG)/labmate-$$s:latest || exit 1; \
 	done

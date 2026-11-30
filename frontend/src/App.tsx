@@ -32,6 +32,7 @@ import Approvals from "./pages/Approvals";
 import Assets from "./pages/Assets";
 import Infra from "./pages/Infra";
 import Booking from "./pages/Booking";
+import OAuthAuthorize from "./pages/OAuthAuthorize";
 import { ReactNode } from "react";
 
 // 연구원 전체(학사 포함) 접근 가능 라우트. 연구비집행·예산은 교수·행정만(별도 지정).
@@ -66,6 +67,7 @@ function App() {
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/change-password" element={<ChangePassword />} />
+          <Route path="/oauth/authorize" element={<OAuthAuthorize />} />
           <Route path="/" element={<Protected><Dashboard /></Protected>} />
           <Route path="/grants" element={<Protected roles={STUDENT5}><Projects key="grant" kind="grant" /></Protected>} />
           <Route path="/projects" element={<Protected roles={NO_STAFF}><Projects key="activity" kind="activity" /></Protected>} />

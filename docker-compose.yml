@@ -13,6 +13,7 @@ x-common-env: &common-env
   VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
   VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
   VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:admin@labmate.local}
+  PUBLIC_URL: ${PUBLIC_URL:-}          # 외부 접속 주소(https://...) — Claude 연결(MCP)에 필요
 
 services:
   postgres:
@@ -171,6 +172,21 @@ services:
       postgres:
         condition: service_healthy
 
+  # Claude 연결 — 사용자가 자기 계정으로 Claude 에서 LabMate 업무를 보게 하는 MCP 서버.
+  # DB 없이 각 서비스 API 를 사용자 권한 그대로 부른다(토큰은 members 의 OAuth 가 발급).
+  mcp-service:
+    image: ${ORG:-boanlab}/labmate-mcp:${VERSION:-latest}
+    build:
+      context: ./backend
+      dockerfile: services/mcp/Dockerfile
+    restart: unless-stopped
+    environment:
+      <<: *common-env
+      SERVICE_NAME: mcp
+    depends_on:
+      redis:
+        condition: service_started
+
   gateway:
     image: nginx:1.27-alpine
     restart: unless-stopped
@@ -187,4 +203,5 @@ services:
       - boards-service
       - resource-service
       - mentor-service
+      - mcp-service
       - frontend

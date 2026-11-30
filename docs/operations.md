@@ -23,6 +23,7 @@ VAPID_PRIVATE_KEY=                 # 공개키=uncompressed point, 개인키=raw
 
 MAX_UPLOAD_MB=30                   # 첨부 한 개당 상한
 DOWNLOAD_TOKEN_HOURS=12            # 첨부 다운로드 쿠키 수명(로그아웃 시 즉시 폐기)
+PUBLIC_URL=https://lab.example.ac.kr  # 외부 주소 — Claude 연결(MCP)에 필요(docs/claude.md)
 ```
 
 `JWT_SECRET` 은 인증 서명과 OpenRouter 키 암호화에 함께 쓰입니다 — 바꾸면 저장된 AI 키를 풀 수 없어 다시 등록해야 합니다.
