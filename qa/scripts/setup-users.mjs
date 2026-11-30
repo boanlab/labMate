@@ -1,5 +1,5 @@
 // 페르소나 계정 생성 + 초기 비밀번호 변경(must_change_password 해제)
-import { API, PERSONAS, PW, j, login } from "./personas.mjs";
+import { API, PERSONAS, STAFF, PW, j, login } from "./personas.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { OUT_DIR } from "./lib.mjs";
@@ -14,7 +14,7 @@ const H = (t) => ({ Authorization: `Bearer ${t}` });
 const existing = await j(`${API}/users`, { headers: H(admin.access) });
 const byEmail = new Map((existing.body || []).map((u) => [u.email, u]));
 
-for (const p of PERSONAS) {
+for (const p of [...PERSONAS, STAFF]) {
   let u = byEmail.get(p.email);
   if (!u) {
     const r = await j(`${API}/users`, {
