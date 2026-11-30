@@ -43,8 +43,8 @@ export default function Payroll() {
     let min = Infinity, max = -Infinity;
     projects.forEach((p) => {
       const m = p.meta || {};
-      const sy = Number(String(m.year_start || p.start || "").slice(0, 4)) || 0;   // 해당 연도 기간(시작)
-      const ey = Number(String(m.year_end || p.end || "").slice(0, 4)) || 0;       // 해당 연도 기간(종료)
+      const sy = Number(String(p.start || m.year_start || "").slice(0, 4)) || 0;   // 총 과제기간(없으면 해당 연도 기간) 시작
+      const ey = Number(String(p.end || m.year_end || "").slice(0, 4)) || 0;       // 총 과제기간 종료
       if (sy) { min = Math.min(min, sy); max = Math.max(max, sy); }
       if (ey) { min = Math.min(min, ey); max = Math.max(max, ey); }
     });
@@ -84,8 +84,9 @@ export default function Payroll() {
     const b: any = budgets.find((x) => x.project_id === projId && x.category === "학생인건비");
     return b ? { allocated: b.allocated + (b.carry_in || 0) - (b.carry_out || 0), spent: b.spent } : { allocated: 0, spent: 0 };
   };
-  // 기간 판정은 해당 연도 기간 기준(미입력 시 총 과제기간 폴백)
-  const projPeriod = (p: Project): [string, string] => { const m = p.meta || {}; return (m.year_start || m.year_end) ? [m.year_start || "", m.year_end || ""] : [p.start || "", p.end || ""]; };
+  // 기간 판정은 총 과제기간 기준 — 해당 연도 기간으로 보면 다음 연차 달이 '과제 기간 외'로 잠기고,
+  // 저장할 때 잠긴 달을 0 으로 보내 지난 연차 미확정 참여율이 지워졌다. 총기간이 없을 때만 해당 연도 기간
+  const projPeriod = (p: Project): [string, string] => { const m = p.meta || {}; return (!(p.start || p.end) && (m.year_start || m.year_end)) ? [m.year_start || "", m.year_end || ""] : [p.start || "", p.end || ""]; };
   // 과제 기간이 선택 연도를 포함하는지 / 특정 월이 과제 기간 내인지
   const projInYear = (p: Project) => { const [s, e] = projPeriod(p); return (!s || s.slice(0, 4) <= year) && (!e || e.slice(0, 4) >= year); };
   const monthInProj = (p: Project | undefined, mm: string) => { if (!p) return false; const [s, e] = projPeriod(p); return (!s || `${year}-${mm}` >= s.slice(0, 7)) && (!e || `${year}-${mm}` <= e.slice(0, 7)); };

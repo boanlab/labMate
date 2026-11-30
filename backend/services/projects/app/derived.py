@@ -38,7 +38,8 @@ def derive(user: CurrentUser, db: Session) -> list[Derived]:
 
     # 내가 맡은 세부업무의 마감. 회의록 액션아이템은 알려주는데 정작 업무는 조용해서
     # 마감을 지나고서야 알게 되는 일이 있었다.
-    live = {p.id: p.kind for p in db.scalars(select(Project))}    # 삭제된 과제의 업무는 알리지 않는다
+    # 삭제·종료한 과제의 업무는 알리지 않는다(종료 과제는 읽기 전용이라 고칠 수도 없다)
+    live = {p.id: p.kind for p in db.scalars(select(Project)) if p.status != "종료"}
     for t in db.scalars(select(Task).where(
         Task.assignee_id == user.id, Task.status != "완료", Task.deleted_at.is_(None), Task.due.isnot(None)
     )):
@@ -55,7 +56,8 @@ def derive(user: CurrentUser, db: Session) -> list[Derived]:
     # 내가 참여하는, 아직 끝나지 않은 과제만(끝난 과제의 미완료 마일스톤을 계속 '지남'으로 알리지 않게).
     # 마일스톤은 한 번에 읽는다(과제마다 따로 조회하던 N+1 제거)
     mine = {p.id: p for p in db.scalars(select(Project))
-            if (user.id in (p.lead_id, p.pm_id) or user.id in (p.members or [])) and not (p.end and p.end < today)}
+            if (user.id in (p.lead_id, p.pm_id) or user.id in (p.members or [])) and not (p.end and p.end < today)
+            and p.status != "종료"}
     ms_rows = list(db.scalars(select(Milestone).where(Milestone.project_id.in_(list(mine)), Milestone.done.is_(False),
                                                       Milestone.due.isnot(None)))) if mine else []
     for m in ms_rows:
@@ -69,7 +71,7 @@ def derive(user: CurrentUser, db: Session) -> list[Derived]:
 
     if user.role not in MANAGER and not user.delegated_admin:
         return out
-    for p in db.scalars(select(Project).where(Project.kind == "grant", Project.deleted_at.is_(None))):
+    for p in db.scalars(select(Project).where(Project.kind == "grant", Project.deleted_at.is_(None), Project.status != "종료")):
         end = _parse((p.meta or {}).get("year_end")) or p.end
         if not end:
             continue

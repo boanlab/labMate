@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 
 from pydantic import BaseModel, Field
 from labmate_common.uploads import SafeFiles  # 첨부는 /uploads/… 만, 링크는 http(s)·앱 경로만
@@ -126,6 +126,10 @@ class PeriodOut(BaseModel):
     start: date
     end: date
     current: bool = False
+    closed: bool = False
+    closed_by: str = ""
+    closed_at: datetime | None = None
+    closed_reason: str = ""
     model_config = {"from_attributes": True}
 
 
@@ -136,3 +140,32 @@ class CarryoverIn(BaseModel):
     from_year: int
     amount: int
     reason: str = ""
+
+
+class YearCloseIn(BaseModel):
+    project_id: str
+    year_no: int
+    reason: str = ""
+
+
+class SettlementRow(BaseModel):
+    category: str
+    allocated: int = 0
+    carry_in: int = 0
+    carry_out: int = 0
+    spent: int = 0
+    balance: int = 0
+
+
+class SettlementOut(BaseModel):
+    project_id: str
+    year_no: int
+    start: date | None = None
+    end: date | None = None
+    closed: bool = False
+    closed_at: datetime | None = None
+    rows: list[SettlementRow] = []
+    expenses: list[dict] = []
+    payroll: list[dict] = []
+    pending: int = 0                 # 결재 중(작성중·상신) 집행 건수 — 남아 있으면 마감할 수 없다
+    pending_payroll: list[str] = []  # 지급확정하지 않은 인건비가 남은 달(마감 전 확인용 — 막지는 않는다)

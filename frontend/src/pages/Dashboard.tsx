@@ -40,13 +40,15 @@ function liveStatus(start: string | null, end: string | null): string {
   if (end && t > end) return "완료";
   return "진행 중";
 }
-// 연구과제 상태·기한은 해당 연도 기간 기준(미입력 시 총 과제기간)
+// 연차는 총 과제기간으로 자동으로 나뉜다(funds periods). 해당 연도 기간만 보면 연차가 바뀌는 날 과제가 '완료'로 보였다 —
+// 그래서 상태·기간은 총 과제기간 기준, 총기간이 없을 때만 해당 연도 기간.
 function grantStatus(p: Project): string {
   const m = p.meta || {};
-  if (m.year_start || m.year_end) return liveStatus(m.year_start || null, m.year_end || null);
+  if (p.status === "종료") return "완료";
+  if (!(p.start || p.end) && (m.year_start || m.year_end)) return liveStatus(m.year_start || null, m.year_end || null);
   return liveStatus(p.start, p.end);
 }
-const grantEnd = (p: Project): string | null => (p.meta?.year_end) || p.end;
+const grantEnd = (p: Project): string | null => p.end || (p.meta?.year_end) || null;
 interface DTask { id: string; project_id: string; title: string; status: string; due: string | null; assignee_id: string; }
 interface Att { uid: string; status: string; check_in: string; check_out: string; }
 interface Appr { id: string; doc_no: string; type: string; title: string; by_id: string; amount: number; steps: any[]; status: string; }

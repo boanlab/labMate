@@ -11,6 +11,7 @@ from labmate_common.db import Base, engine, wait_for_db
 from labmate_common.migrate import add_columns, rename_columns
 
 from . import models  # noqa: F401
+from labmate_common.notifications import Notification, make_notifications_router  # noqa: F401
 from labmate_common.configstore import make_config_router
 
 from .masters import DEFAULTS
@@ -67,6 +68,7 @@ def health():
 
 
 app.include_router(router)
+app.include_router(make_notifications_router())   # 마감 해제·결재 보류·지급확정 알림
 app.include_router(make_data_admin_router("funds"))
 app.include_router(make_audit_router("funds"))
 app.include_router(make_config_router(DEFAULTS))

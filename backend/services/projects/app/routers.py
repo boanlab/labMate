@@ -52,8 +52,11 @@ def _can_manage(user: CurrentUser) -> bool:
 
 
 def _can_manage_project(user: CurrentUser) -> bool:
-    """연구과제 추가/수정/삭제 — 교수·위임 연구원, 또는 시스템관리자(일괄 데이터 관리)."""
-    return user.role in ("prof", "admin") or bool(user.delegated_admin)
+    """연구과제 추가/수정/삭제 — 교수·행정(협약·참여연구원 관리)·위임 연구원, 또는 시스템관리자(일괄 데이터 관리)."""
+    return user.role in ("prof", "staff", "admin") or bool(user.delegated_admin)
+
+
+PERIOD_KEYS = ("year_start", "year_end")
 
 
 def _can_edit_pj(user: CurrentUser, p: Project) -> bool:
@@ -102,6 +105,8 @@ def create_project(body: schemas.ProjectIn, user: CurrentUser = Depends(get_curr
     if body.kind == "grant" and not _can_manage_project(user):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "연구과제 생성 권한이 없습니다 (교수·위임 연구원만)")
     p = Project(**body.model_dump())
+    if p.status == CLOSED:
+        p.status = "진행 중"                 # 종료는 '과제 종료' 절차로만(연차 마감이 함께 돈다)
     if not (p.code or "").strip():        # 관리코드 미입력 시 랜덤 코드 자동 부여
         p.code = _gen_code(db)
     # 활동 프로젝트: 생성자를 참여자로 자동 포함(가시성 보장)
@@ -132,7 +137,7 @@ def _check_assignee(p: Project, uid: str) -> None:
         raise HTTPException(400, "담당자는 과제 참여자(책임자·실무담당·참여 연구원)여야 합니다 — 먼저 참여자로 추가하세요")
 
 
-def _emit_grant(db: Session, p: Project, deleted: bool = False) -> None:
+def _emit_grant(db: Session, p: Project, deleted: bool = False, by: CurrentUser | None = None) -> None:
     """연구과제 기간을 funds 에 알린다(연차별 예산·집행 구간). 프로젝트(activity)는 예산이 없어 보내지 않는다."""
     if p.kind != "grant":
         return
@@ -141,7 +146,18 @@ def _emit_grant(db: Session, p: Project, deleted: bool = False) -> None:
         "type": "grant", "org": p.org_id, "project_id": p.id, "deleted": deleted,
         "start": p.start.isoformat() if p.start else "", "end": p.end.isoformat() if p.end else "",
         "year_start": m.get("year_start") or "", "year_end": m.get("year_end") or "",
+        "closed": p.status == CLOSED,          # 과제 종료 → funds 가 모든 연차를 마감한다
+        "by": {"id": by.id, "name": by.name} if by else None,   # 기간 변경으로 연차 마감이 풀리면 funds 가 기록·알림
     })
+
+
+CLOSED = "종료"
+
+
+def _guard_closed(p: Project | None, what: str = "수정") -> None:
+    """종료한 연구과제는 읽기 전용 — 지도교수가 다시 열어야 고칠 수 있다."""
+    if p is not None and p.kind == "grant" and p.status == CLOSED:
+        raise HTTPException(409, f"종료한 연구과제라 {what}할 수 없습니다 — 지도교수가 과제를 다시 열어야 합니다")
 
 
 def _in_project(user: CurrentUser, p: Project) -> bool:
@@ -164,11 +180,21 @@ def update_project(pid: str, body: schemas.ProjectIn, user: CurrentUser = Depend
         raise HTTPException(404, "과제 없음")
     if not _can_edit_pj(user, p):
         raise HTTPException(403, "수정 권한이 없습니다")
+    _guard_closed(p)
     if body.kind != p.kind and "kind" in body.model_fields_set:
         # 프로젝트 → 연구과제로 바꾸면 '연구과제는 교수·위임만 만든다'를 우회하고, 반대는 예산 연차 구간이 남는다
         raise HTTPException(400, "연구과제·프로젝트 구분은 바꿀 수 없습니다 — 새로 만드세요")
+    if p.kind == "grant" and not _can_manage_project(user):
+        # 과제 기간은 연차 구간·연차 마감을 정한다 — 책임자·실무담당 학생이 바꾸면 교수 전용인 마감 해제를 우회한다
+        sent = body.model_dump(exclude_unset=True)
+        new_meta = sent.get("meta") or {}
+        if (("start" in sent and sent["start"] != p.start) or ("end" in sent and sent["end"] != p.end)
+                or ("meta" in sent and any((new_meta.get(k) or "") != ((p.meta or {}).get(k) or "") for k in PERIOD_KEYS))):
+            raise HTTPException(403, "연구과제 기간은 지도교수·행정·위임 연구원만 바꿀 수 있습니다")
     before = set(_project_members(p))
     for k, v in body.model_dump(exclude_unset=True).items():       # 보낸 필드만 갱신(미입력 필드 보존)
+        if k == "status" and v == CLOSED:
+            continue                         # 종료는 '과제 종료' 절차로만
         setattr(p, k, v)
     after = set(_project_members(p))
     _label = "연구과제" if p.kind == "grant" else "프로젝트"
@@ -188,7 +214,7 @@ def update_project(pid: str, body: schemas.ProjectIn, user: CurrentUser = Depend
            body=f"{user.name}님이 '{p.name}' {_label}에 회원님을 참여자로 지정했습니다", link=_link, actor=user, ref_id=p.id)
     notify(db, recipients=[u for u in before if u not in after], kind="project", title=f"{_label} 제외",
            body=f"{user.name}님이 '{p.name}' {_label}에서 회원님을 제외했습니다", link=_link, actor=user, ref_id=p.id)
-    _emit_grant(db, p)
+    _emit_grant(db, p, by=user)
     db.commit()
     db.refresh(p)
     return p
@@ -199,6 +225,7 @@ def delete_project(pid: str, user: CurrentUser = Depends(get_current_user), db: 
     p = db.get(Project, pid)
     if p and not _can_edit_pj(user, p):
         raise HTTPException(403, "삭제 권한이 없습니다")
+    _guard_closed(p, "삭제")              # 종료 과제를 지우면 연차 마감·정산 기록까지 사라진다 — 다시 연 뒤에만
     if p and p.kind == "grant" and not _can_manage_project(user):
         # 연구과제 삭제는 만들 수 있는 사람(교수·위임)만 — 실무담당 학생이 과제·업무·예산 연차를 통째로 지우지 못하게
         raise HTTPException(403, "연구과제 삭제는 지도교수·위임 연구원만 할 수 있습니다")
@@ -218,6 +245,45 @@ def delete_project(pid: str, user: CurrentUser = Depends(get_current_user), db: 
             m.deleted_at = now
         _emit_grant(db, p, deleted=True)
         db.commit()
+
+
+@router.post("/projects/{pid}/close", response_model=schemas.ProjectOut)
+def close_project(pid: str, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    """연구과제 종료 — 읽기 전용으로 바꾸고 모든 연차를 마감한다(지도교수·행정·위임).
+    남은 업무·마일스톤은 그대로 기록으로 남는다(지우지 않는다)."""
+    p = db.get(Project, pid)
+    if not p or p.kind != "grant":
+        raise HTTPException(404, "연구과제 없음")
+    if user.role not in ("prof", "staff"):
+        # 모든 연차를 마감하는 일이라 연차 마감 권한(교수·행정)과 같게 — 위임 연구원은 교수만 풀 수 있는 잠금을 걸 수 없다
+        raise HTTPException(403, "과제 종료는 지도교수·행정만 할 수 있습니다")
+    if p.status == CLOSED:
+        raise HTTPException(409, "이미 종료한 과제입니다")
+    p.status = CLOSED
+    open_tasks = db.scalar(select(func.count()).select_from(Task).where(Task.project_id == p.id, Task.status != "완료")) or 0
+    notify(db, recipients=_project_members(p), kind="project", title="연구과제 종료",
+           body=f"{user.name}님이 '{p.name}' 과제를 종료했습니다(읽기 전용)", link=f"/grants?open={p.id}", actor=user, ref_id=p.id)
+    record(db, user, "연구과제 종료", p.code, f"{p.name} · 미완료 업무 {open_tasks}건")
+    _emit_grant(db, p, by=user)
+    db.commit(); db.refresh(p)
+    return p
+
+
+@router.post("/projects/{pid}/reopen", response_model=schemas.ProjectOut)
+def reopen_project(pid: str, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    """종료한 과제를 다시 연다(지도교수만). 마감한 연차는 그대로 두므로 필요한 연차만 예산 화면에서 마감을 푼다."""
+    p = db.get(Project, pid)
+    if not p or p.kind != "grant":
+        raise HTTPException(404, "연구과제 없음")
+    if user.role != "prof":
+        raise HTTPException(403, "종료한 과제는 지도교수만 다시 열 수 있습니다")
+    if p.status != CLOSED:
+        raise HTTPException(409, "종료한 과제가 아닙니다")
+    p.status = "진행 중"
+    record(db, user, "연구과제 다시 열기", p.code, p.name)
+    _emit_grant(db, p, by=user)
+    db.commit(); db.refresh(p)
+    return p
 
 
 # ── 세부업무 ──
@@ -244,6 +310,7 @@ def create_task(pid: str, body: schemas.TaskIn, user: CurrentUser = Depends(get_
         raise HTTPException(404, "과제 없음")
     if not _can_add_task(user, p):
         raise HTTPException(403, "과제 참여자만 업무를 등록할 수 있습니다")
+    _guard_closed(p, "업무를 추가")
     _check_assignee(p, body.assignee_id)
     t = Task(project_id=pid, by_id=user.id, **body.model_dump())
     _fix_done_date(t)
@@ -266,6 +333,7 @@ def update_task(tid: str, body: schemas.TaskIn, user: CurrentUser = Depends(get_
     p = db.get(Project, t.project_id)
     if not (p and _can_manage_task(user, p, t)):
         raise HTTPException(403, "수정 권한이 없습니다")
+    _guard_closed(p, "업무를 수정")
     prev_assignee = t.assignee_id
     if body.assignee_id != prev_assignee:
         _check_assignee(p, body.assignee_id)
@@ -294,6 +362,7 @@ def delete_task(tid: str, user: CurrentUser = Depends(get_current_user), db: Ses
     p = db.get(Project, t.project_id)
     if not (p and _can_manage_task(user, p, t)):
         raise HTTPException(403, "삭제 권한이 없습니다")
+    _guard_closed(p, "업무를 삭제")
     if t.assignee_id:
         notify(db, recipients=[t.assignee_id], kind="task", title="세부업무 삭제",
                body=f"{user.name}님이 회원님 담당 업무 '{t.title}'을(를) 삭제했습니다", link=_task_link(p),
@@ -363,6 +432,7 @@ def create_ms(pid: str, body: schemas.MilestoneIn, user: CurrentUser = Depends(g
         raise HTTPException(404, "과제 없음")
     if not _can_add_task(user, p):          # 세부업무와 같은 범위(교수·행정·위임 + 과제 참여자)
         raise HTTPException(403, "과제 참여자만 마일스톤을 등록할 수 있습니다")
+    _guard_closed(p, "마일스톤을 추가")
     if not body.name.strip():
         raise HTTPException(400, "마일스톤 이름을 입력하세요")
     _check_ms_due(p, body.due)
@@ -382,6 +452,7 @@ def update_ms(mid: str, body: schemas.MilestonePatch, user: CurrentUser = Depend
     p = db.get(Project, m.project_id)
     if not (p and _can_add_task(user, p)):
         raise HTTPException(403, "수정 권한이 없습니다")
+    _guard_closed(p, "마일스톤을 수정")
     data = body.model_dump(exclude_unset=True)
     if "name" in data and not (data["name"] or "").strip():
         raise HTTPException(400, "마일스톤 이름을 입력하세요")
@@ -402,6 +473,7 @@ def delete_ms(mid: str, user: CurrentUser = Depends(get_current_user), db: Sessi
     p = db.get(Project, m.project_id)
     if not (p and _can_add_task(user, p)):
         raise HTTPException(403, "삭제 권한이 없습니다")
+    _guard_closed(p, "마일스톤을 삭제")
     record(db, user, "마일스톤 삭제", p.code, m.name)
     m.deleted_at = datetime.now(timezone.utc)
     db.commit()

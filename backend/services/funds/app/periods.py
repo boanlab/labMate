@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from .models import Budget, Expense, GrantPeriod, GrantSync, Payslip
+from .models import Budget, Expense, GrantPeriod, GrantSync, Payslip, YearClose
 
 STUDENT_PAYROLL_CAT = "학생인건비"
 COUNTED = ("집행", "승인", "지급")          # 예산에 반영된 집행 상태
@@ -86,6 +86,44 @@ def current_year(db: Session, project_id: str) -> int:
     return year_of(db, project_id, today_kst())
 
 
+def closes_of(db: Session, project_id: str) -> dict[int, YearClose]:
+    """마감한 연차 {연차: 마감 기록}."""
+    return {c.year_no: c for c in db.scalars(select(YearClose).where(YearClose.project_id == project_id))}
+
+
+def is_closed(db: Session, project_id: str, year_no: int) -> bool:
+    return bool(year_no) and db.scalar(select(YearClose.id).where(YearClose.project_id == project_id,
+                                                                  YearClose.year_no == year_no)) is not None
+
+
+def _remap_closes(db: Session, pid: str, new: list[tuple[int, date, date]], close_all: bool, by: dict | None = None) -> None:
+    """기간이 바뀐 뒤 마감 기록을 같은 구간의 새 연차로 옮긴다. 구간이 달라진 연차는 마감이 풀린다.
+    과제 종료(close_all)면 아직 마감하지 않은 연차를 모두 마감한다."""
+    by_range = {(s, e): no for no, s, e in new}
+    kept: set[int] = set()
+    for c in db.scalars(select(YearClose).where(YearClose.project_id == pid)):
+        no = by_range.get((c.start, c.end))
+        if no is None:
+            log.warning("과제 %s 기간 변경으로 %d차 마감이 풀렸습니다(%s~%s)", pid, c.year_no, c.start, c.end)
+            # 조용히 풀리면 정산이 끝난 연차를 다시 고칠 수 있게 된다 — 감사로그와 마감한 사람에게 알림
+            from labmate_common.audit import record
+            from labmate_common.deps import CurrentUser
+            from labmate_common.notifications import notify
+            who = CurrentUser(id=(by or {}).get("id") or "", role="", name=(by or {}).get("name") or "과제 기간 변경")
+            record(db, who, "연차 마감 해제(기간 변경)", f"{pid} {c.year_no}차", f"{c.start}~{c.end} 구간이 바뀜")
+            notify(db, recipients=[c.by_id], kind="budget", title="연차 마감이 풀렸습니다",
+                   body=f"과제 기간이 바뀌어 마감했던 {c.year_no}차({c.start}~{c.end})의 마감이 풀렸습니다 — 다시 확인하고 마감하세요",
+                   link="/budget", actor=who, ref_id=pid)
+            db.delete(c)
+        else:
+            c.year_no = no
+            kept.add(no)
+    if close_all:
+        for no, s, e in new:
+            if no not in kept:
+                db.add(YearClose(project_id=pid, year_no=no, start=s, end=e, by_id="", reason="과제 종료"))
+
+
 def on_project(db: Session, ev: dict) -> None:
     """projects 이벤트 소비 — 연차 구간을 '지금 이 기간'으로 덮어쓰고, 예산·집행을 새 구간에 맞춘다.
 
@@ -108,11 +146,13 @@ def on_project(db: Session, ev: dict) -> None:
     old = {p.year_no: (p.start, p.end) for p in periods_of(db, pid)}
     db.execute(delete(GrantPeriod).where(GrantPeriod.project_id == pid))
     if ev.get("deleted"):
+        db.execute(delete(YearClose).where(YearClose.project_id == pid))
         return
     d = lambda k: date.fromisoformat(ev[k]) if ev.get(k) else None    # noqa: E731
     new = compute_periods(d("start"), d("end"), d("year_start"), d("year_end"))
     for no, s, e in new:
         db.add(GrantPeriod(project_id=pid, year_no=no, start=s, end=e))
+    _remap_closes(db, pid, new, close_all=bool(ev.get("closed")), by=ev.get("by"))
     db.flush()
     cur = current_year(db, pid)
     if not cur:
