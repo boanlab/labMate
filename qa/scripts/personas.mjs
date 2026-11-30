@@ -10,6 +10,8 @@ export const PERSONAS = [
   { key: "under",  email: "under.qa@qa.kloud.zone",  name: "정학부",  role: "under",  label: "학부연구생", delegated: false },
   { key: "deleg",  email: "deleg.qa@qa.kloud.zone",  name: "한위임",  role: "master", label: "권한위임",   delegated: true  },
 ];
+// 행정조교 — 기존 스크립트가 PERSONAS 를 돌며 세는 결과가 바뀌지 않게 따로 둔다(시나리오 검증에서 쓴다)
+export const STAFF = { key: "staff", email: "staff.qa@qa.kloud.zone", name: "윤행정", role: "staff", label: "행정조교", delegated: false };
 
 export async function j(url, opts = {}) {
   const r = await fetch(url, { ...opts, headers: { "Content-Type": "application/json", ...(opts.headers || {}) } });

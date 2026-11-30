@@ -55,7 +55,38 @@ def _overlaps_other(db: Session, lv: Leave) -> bool:
     return any(not (lv.end_date < o.start_date or lv.start_date > o.end_date) for o in others)
 
 
+def on_request(db: Session, ev: dict) -> None:
+    """출장 품의 최종 승인 → 기안자 근태에 '출장'(비차감, 승인)을 넣는다. 승인이 취소되면 그 출장을 취소한다.
+    같은 기간에 이미 신청한 휴가·출장이 있으면 겹쳐 넣지 않는다(본인이 따로 신청한 것이 우선)."""
+    from datetime import date
+    if ev.get("doc_type") != "출장 품의" or not (ev.get("period_start") and ev.get("period_end")):
+        return
+    aid, uid = ev.get("approval_id", ""), ev.get("drafter_id", "")
+    lv = db.scalar(select(Leave).where(Leave.approval_id == aid, Leave.uid == uid, Leave.type == "출장"))
+    if ev.get("status") != "승인":
+        if lv and lv.status == "승인":
+            lv.status = "취소"
+            log.info("출장 품의 %s 승인 취소 — 출장 근태 취소", ev.get("doc_no"))
+        return
+    if lv:
+        if lv.status != "승인":
+            lv.status = "승인"                    # 승인취소 뒤 다시 승인
+        return
+    s, e = date.fromisoformat(ev["period_start"]), date.fromisoformat(ev["period_end"])
+    clash = db.scalar(select(Leave).where(Leave.uid == uid, Leave.status.in_(("대기", "승인")),
+                                          Leave.start_date <= e, Leave.end_date >= s))
+    if clash:
+        log.warning("출장 품의 %s: 같은 기간 신청(%s~%s)이 있어 출장 근태를 넣지 않음", ev.get("doc_no"), clash.start_date, clash.end_date)
+        return
+    db.add(Leave(uid=uid, type="출장", start_date=s, end_date=e, days=float((e - s).days + 1), status="승인",
+                 reason=f"출장 품의 {ev.get('doc_no', '')} — {ev.get('title', '')}"[:500], approval_id=aid))
+    record(db, CurrentUser(id=uid, role="", name="전자결재", org=ev.get("org") or "lab1"), "출장 근태(품의)", ev.get("doc_no", ""), f"{s}~{e}")
+
+
 def on_approval(db: Session, ev: dict) -> None:
+    if ev.get("type") == "request":
+        on_request(db, ev)
+        return
     kind, _, ref = (ev.get("source_ref") or "").partition(":")
     if kind != "leave" or not ref:
         return

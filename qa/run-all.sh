@@ -34,6 +34,7 @@ run() {
 run "전 페르소나 라우트 크롤"      node scripts/crawl.mjs
 run "업무 시나리오 1"              env TAIL=4 node scripts/sc-workday.mjs
 run "업무 시나리오 2"              env TAIL=6 node scripts/sc-workday2.mjs
+run "연구실 1년 운영(페르소나)"     env TAIL=4 node scripts/sc-lab-year.mjs
 run "뷰포트 스윕(레이아웃)"       env TAIL=3 node scripts/responsive.mjs
 run "대비(WCAG AA)"                node scripts/contrast.mjs
 run "라벨-입력 연결"               node scripts/a11y-labels.mjs

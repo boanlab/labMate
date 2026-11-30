@@ -354,6 +354,8 @@ def update_expense(eid: str, body: schemas.ExpenseIn, user: CurrentUser = Depend
         raise HTTPException(404, "집행 내역 없음")
     if e.by_id != user.id and not _fin_admin(user):
         raise HTTPException(403, "수정 권한이 없습니다")
+    if not e.by_id:
+        e.by_id = user.id          # 품의에서 온 초안 — 처리하는 행정이 맡는다(이후 상신은 이 사람이)
     _guard_in_approval(db, e, "수정")
     _guard_open(db, e.project_id, e.year_no, "집행을 수정")
     counted = e.status in ("집행", "승인", "지급")                       # 예산에 이미 반영된 상태인가

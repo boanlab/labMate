@@ -96,6 +96,18 @@ class Approval(OrgScoped, SoftDelete, Base):
     content: Mapped[str] = mapped_column(Text, default="")
     steps: Mapped[list] = mapped_column(JSON, default=list)   # [{uid,decision,at}]
     files: Mapped[list] = mapped_column(JSON, default=list)   # 첨부(증빙·견적서 등) [{name,url}]
+    cc_uids: Mapped[list] = mapped_column(JSON, default=list)          # 참조자 — 열람·결과 알림(결재는 안 함)
+    period_start: Mapped[date_t | None] = mapped_column(Date, nullable=True)   # 출장 품의 기간(근태 '출장' 연동)
+    period_end: Mapped[date_t | None] = mapped_column(Date, nullable=True)
     version: Mapped[int] = mapped_column(Integer, default=1)  # 내용 판 — 기안자가 고칠 때마다 1 올린다(결재자가 옛 내용을 보고 결정하지 않게)
     status: Mapped[str] = mapped_column(String(10), default="진행")  # 진행/승인/반려
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AwaySetting(OrgScoped, Base):
+    """결재 부재 설정 — 이 기간에 내 차례가 오는 결재는 대결자에게 자동으로 넘긴다."""
+    __tablename__ = "approval_away"
+    uid: Mapped[str] = mapped_column(String(32), primary_key=True)
+    start: Mapped[date_t] = mapped_column(Date)
+    end: Mapped[date_t] = mapped_column(Date)
+    to_uid: Mapped[str] = mapped_column(String(32))

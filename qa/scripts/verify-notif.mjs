@@ -15,7 +15,7 @@ for (const key of ["prof", "under"]) {
   await settle(page, 2200);
 
   const notif = reqs.filter((r) => /\/notifications$/.test(r.u));
-  chk(notif.length === 3, `${key}: 알림 폴링이 서비스당 1회(총 3회)`, `${notif.length}회 — ${notif.map((n) => n.u).join(", ")}`);
+  chk(notif.length === 4, `${key}: 알림 폴링이 서비스당 1회(총 4회 — projects·boards·attendance·funds)`, `${notif.length}회 — ${notif.map((n) => n.u).join(", ")}`);
   const span = notif.length ? Math.max(...notif.map((n) => n.t)) - Math.min(...notif.map((n) => n.t)) : 0;
   chk(span < 300, `${key}: 3건이 병렬로 나감`, `첫 요청과 마지막 요청 간격 ${span}ms`);
   // 종이 더 이상 목록 API 를 긁지 않는지

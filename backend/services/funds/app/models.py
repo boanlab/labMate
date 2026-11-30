@@ -80,6 +80,7 @@ class Expense(OrgScoped, SoftDelete, Base):
     # 연결된 전자결재 문서와 마지막으로 반영한 이벤트 순번(app/sync.py) — 늦게 온 옛 이벤트를 버린다
     approval_id: Mapped[str] = mapped_column(String(32), default="")
     approval_seq: Mapped[int] = mapped_column(Integer, default=0)
+    source_ref: Mapped[str] = mapped_column(String(60), default="")   # request:<품의 문서 id> — 승인된 품의에서 만든 초안
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

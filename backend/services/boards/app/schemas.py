@@ -109,6 +109,9 @@ class ApprovalIn(BaseModel):
     content: str = ""
     source_ref: str = ""                                           # 외부 연결(예: leave:<id>)
     files: SafeFiles = Field(default_factory=list)                # 첨부 [{name,url}]
+    cc_uids: list[str] = Field(default_factory=list)              # 참조자
+    period_start: date | None = None                              # 출장 품의 기간
+    period_end: date | None = None
     draft: bool = False                                     # 임시저장 여부
     approver_ids: list[str] = Field(default_factory=list)   # 결재선
 
@@ -139,8 +142,21 @@ class ApprovalOut(BaseModel):
     status: str
     version: int = 1
     files: SafeFiles = Field(default_factory=list)
+    cc_uids: list[str] = Field(default_factory=list)
+    period_start: date | None = None
+    period_end: date | None = None
     created_at: datetime | None = None
     model_config = {"from_attributes": True}
+
+
+class AwayIn(BaseModel):
+    start: date
+    end: date
+    to_uid: str
+
+
+class AwayOut(AwayIn):
+    active: bool = False
 
 
 class DecideIn(BaseModel):

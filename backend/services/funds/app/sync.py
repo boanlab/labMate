@@ -37,7 +37,36 @@ def _authorized(decider: dict | None) -> bool:
     return bool(decider) and (decider.get("role", "") in FINANCE_ADMIN or bool(decider.get("delegated")))
 
 
+def on_request(db: Session, ev: dict) -> None:
+    """구매·출장 품의 최종 승인 → 행정 집행 화면에 '작성중' 초안(청구자 비어 있음 — 처리하는 행정이 맡는다).
+    승인이 취소되면 아직 아무도 맡지 않은 초안은 거둔다. 같은 이벤트가 다시 와도 초안은 하나."""
+    from datetime import datetime, timezone
+
+    from sqlalchemy import select
+
+    from .periods import today_kst, year_of
+    aid = ev.get("approval_id", "")
+    ref = f"request:{aid}"
+    e = db.scalar(select(Expense).where(Expense.source_ref == ref).execution_options(include_deleted=True))
+    if ev.get("status") != "승인":
+        if e and not e.deleted_at and e.by_id == "" and e.status == "작성중":
+            e.deleted_at = datetime.now(timezone.utc)
+            log.info("품의 %s 승인 취소 — 집행 초안 거둠", ev.get("doc_no"))
+        return
+    if e or not ev.get("project_id") or int(ev.get("amount") or 0) <= 0:
+        return                                    # 이미 만들었거나, 과제·금액이 없는 품의(집행으로 이어지지 않음)
+    db.add(Expense(project_id=ev["project_id"], category=ev.get("category") or "", title=f"[{ev.get('doc_no', '')}] {ev.get('title', '')}"[:200],
+                   amount=int(ev["amount"]), by_id="", status="작성중", source_ref=ref,
+                   year_no=year_of(db, ev["project_id"], today_kst()),
+                   body=f"{ev.get('doc_type', '품의')} {ev.get('doc_no', '')} 승인 — 기안자 {ev.get('drafter_id', '')}. 증빙을 붙여 처리하세요."))
+    record(db, CurrentUser(id=ev.get("drafter_id") or "", role="", name="전자결재", org=ev.get("org") or "lab1"),
+           "품의 집행 초안", ev.get("doc_no", ""), f"{int(ev['amount']):,}원")
+
+
 def on_approval(db: Session, ev: dict) -> None:
+    if ev.get("type") == "request":
+        on_request(db, ev)
+        return
     kind, _, ref = (ev.get("source_ref") or "").partition(":")
     if kind != "expense" or not ref:
         return

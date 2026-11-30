@@ -1,6 +1,6 @@
 import { useEffect, useState, useId } from "react";
 import { useDirectory } from "../api/directory";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { todayKST } from "../lib/date";
 import { api, apiError } from "../api/client";
 import { confirmDialog } from "../ui/dialog";
@@ -13,7 +13,7 @@ import { safeFileUrl } from "../lib/safeUrl";
 
 
 interface TFile { name: string; url: string; }
-interface Exp { id: string; project_id: string; category: string; subcategory: string; title: string; amount: number; status: string; by_id: string; claim_date?: string; files?: TFile[]; }
+interface Exp { source_ref?: string; id: string; project_id: string; category: string; subcategory: string; title: string; amount: number; status: string; by_id: string; claim_date?: string; files?: TFile[]; }
 interface Proj { id: string; code: string; start?: string | null; end?: string | null; meta?: Record<string, any>; }
 const CATS_FB = [{ name: "인건비", subs: [] }, { name: "학생인건비", subs: [] }, { name: "장비비", subs: [] }, { name: "재료비", subs: [] }, { name: "연구활동비", subs: [] }, { name: "연구수당", subs: [] }, { name: "간접비", subs: [] }];
 const FILTERS = ["전체", "진행 중", "예정", "완료"];
@@ -202,7 +202,11 @@ const EMPTY = { project_id: projects[0]?.id || "", category: "인건비", subcat
   const statusOf = (pid: string) => grantAutoStatus(projects.find((p) => p.id === pid));
   const q = query.trim().toLowerCase();
   const matchQ = (x: Exp) => !q || [code(x.project_id), x.category, x.subcategory, x.title, uname(x.by_id), x.claim_date, String(x.amount)].some((v) => (v || "").toLowerCase().includes(q));
-  const base = items.filter((x) => (!filterPid || x.project_id === filterPid) && matchQ(x));
+  // 승인된 품의에서 만든 초안(아직 아무도 맡지 않음) — 알림에서 ?filter=request 로 들어온다
+  const [qs, setQs] = useSearchParams();
+  const isDraftReq = (x: Exp) => (x.source_ref || "").startsWith("request:") && !x.by_id;
+  const reqOnly = qs.get("filter") === "request";
+  const base = items.filter((x) => (!filterPid || x.project_id === filterPid) && matchQ(x) && (!reqOnly || isDraftReq(x)));
   const shown = sort.apply(base.filter((x) => statusFilter === "전체" || statusOf(x.project_id) === statusFilter),
     { date: (x) => x.claim_date || "", proj: (x) => code(x.project_id), cat: (x) => `${x.category} ${x.subcategory || ""}`,
       title: (x) => x.title, by: (x) => uname(x.by_id), amount: (x) => x.amount, status: (x) => x.status });
@@ -277,7 +281,8 @@ const EMPTY = { project_id: projects[0]?.id || "", category: "인건비", subcat
         <div className="card-h" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
           <span style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
             <b>집행 내역</b>
-            <Chips testid="exp-status-filter" value={statusFilter} onChange={setStatusFilter}
+            {items.some(isDraftReq) && <button className={"btn sm " + (reqOnly ? "primary" : "ghost")} data-testid="exp-filter-request" onClick={() => setQs(reqOnly ? {} : { filter: "request" })}>품의 초안 {items.filter(isDraftReq).length}</button>}
+        <Chips testid="exp-status-filter" value={statusFilter} onChange={setStatusFilter}
               items={FILTERS.map((t) => ({ key: t, count: statusCount(t) }))} />
           </span>
           <span style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
@@ -307,7 +312,7 @@ const EMPTY = { project_id: projects[0]?.id || "", category: "인건비", subcat
                 <td className="small muted">{x.claim_date || "—"}</td>
                 <td className="hide-sm">{code(x.project_id)}</td>
                 <td className="hide-sm">{x.category}{x.subcategory ? <span className="muted small"> · {x.subcategory}</span> : ""}</td>
-                <td className="ell" title={x.title}>{x.title}</td>
+                <td className="ell" title={x.title}>{isDraftReq(x) && <span className="badge s-wait" data-testid={`e-req-${x.id}`} style={{ marginRight: 4 }} title="승인된 품의에서 만든 초안 — 수정해 증빙을 붙이면 내가 맡습니다">품의 초안</span>}{x.title}</td>
                 {isAdmin && <td className="muted hide-sm">{uname(x.by_id)}</td>}
                 <td>{x.amount.toLocaleString()}원</td>
                 <td className="small hide-sm">{x.files?.length ? x.files.map((f, i) => <a key={i} href={safeFileUrl(f.url)} target="_blank" rel="noreferrer" title={f.name} style={{ marginRight: 6 }}>📎{x.files!.length > 1 ? i + 1 : ""}</a>) : <span className="muted">—</span>}</td>
