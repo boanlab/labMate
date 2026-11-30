@@ -327,7 +327,7 @@ def update_pub(uid: str, body: schemas.PublicationIn, user: CurrentUser = Depend
     p = db.get(Publication, uid)
     if not p:
         raise HTTPException(404, "실적 없음")
-    for k, v in body.model_dump().items():
+    for k, v in body.model_dump(exclude_unset=True).items():   # 보낸 필드만 — 안 보낸 첨부(files) 등이 기본값으로 지워지지 않게
         setattr(p, k, v)
     db.commit()
     db.refresh(p)

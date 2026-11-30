@@ -122,9 +122,23 @@ export default function Payroll() {
   }
   async function savePlan() {
     setErr(""); setMsg("");
-    const rows = students.map((u) => ({ uid: u.id, grade: grade(u), monthly: matrix[u.id] || {}, grades: Object.fromEntries(MONTHS.map((mm) => [mm, gradeAt(u, `${year}-${mm}`)])) }));
+    // 잠긴 달(재직·과제 기간 밖)은 화면에서 못 고치므로 예전 값을 그대로 보내면 안 된다.
+    //  · 이미 지급확정된 달 → 보내지 않는다(서버가 그대로 둔다 — 지급 이력 보호)
+    //  · 그 외 → 0 으로 보내 남아 있던 예정분을 지운다(퇴실 후에도 명세가 생기던 문제)
+    const paidKey = new Set(slips.filter((x) => x.status === "지급" && x.project_id === pid).map((x) => `${x.uid}|${x.month}`));
+    const monthlyFor = (u: User) => {
+      const out: Record<string, number> = {};
+      for (const [mm, v] of Object.entries(matrix[u.id] || {})) {
+        const locked = !active(u, mm) || !monthInProj(curProj, mm);
+        if (!locked) out[mm] = v;
+        else if (!paidKey.has(`${u.id}|${year}-${mm}`)) out[mm] = 0;
+      }
+      return out;
+    };
+    // 단가는 서버 설정이 기준 — 설정을 못 불러왔을 때의 화면 폴백 값을 보내지 않는다
+    const rows = students.map((u) => ({ uid: u.id, name: u.name, grade: grade(u), monthly: monthlyFor(u), grades: Object.fromEntries(MONTHS.map((mm) => [mm, gradeAt(u, `${year}-${mm}`)])) }));
     try {
-      await api.post("/funds/payroll/year-matrix", { year, project_id: pid, rows, grade_rates: GRADE_RATES });
+      await api.post("/funds/payroll/year-matrix", { year, project_id: pid, rows });
       setMsg(`${codeOf(pid)} ${year}년 참여율 저장됨`); loadPlan(); loadSlips();
     } catch (e) { setErr(apiError(e)); }
   }

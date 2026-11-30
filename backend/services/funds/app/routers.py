@@ -97,7 +97,9 @@ def update_budget(bid: str, body: schemas.BudgetIn, user: CurrentUser = Depends(
         db.add(BudgetLog(budget_id=b.id, project_id=b.project_id, category=b.category,
                          before=before, after=body.allocated, reason=body.reason, by_id=user.id))
         record(db, user, "예산 변경", b.category, f"{before:,}→{body.allocated:,} ({body.reason})")
-    b.project_id = body.project_id; b.category = body.category; b.allocated = body.allocated; b.spent = body.spent
+    # 집행액(spent)은 집행·인건비 확정이 서버에서 쌓는 값이다. 화면이 열 때 받아 둔 값을 되돌려 보내면
+    # 그사이 반영된 집행이 지워지므로 여기서는 받지 않는다.
+    b.project_id = body.project_id; b.category = body.category; b.allocated = body.allocated
     db.commit(); db.refresh(b)
     return b
 
@@ -306,6 +308,7 @@ def set_participation(body: schemas.ParticipationSetIn, user: CurrentUser = Depe
         raise HTTPException(403, "인건비 관리 권한이 없습니다")
     if body.rate_pct < 0 or body.rate_pct > 100:
         raise HTTPException(400, "참여율은 0~100%")
+    _check_total_rate(db, body.uid, body.project_id, body.month, body.rate_pct)
     p = db.scalar(select(Participation).where(Participation.uid == body.uid, Participation.project_id == body.project_id, Participation.month == body.month))
     if not p:
         db.add(Participation(uid=body.uid, project_id=body.project_id, rate_pct=body.rate_pct, month=body.month))
@@ -322,25 +325,46 @@ def set_participation(body: schemas.ParticipationSetIn, user: CurrentUser = Depe
     return {"detail": "ok"}
 
 
+def _check_total_rate(db: Session, uid: str, project_id: str, month: str, rate_pct: float, who: str = "") -> None:
+    """한 학생의 같은 달 과제 합계 참여율은 100% 를 넘을 수 없다."""
+    if rate_pct <= 0:
+        return
+    other = sum(p.rate_pct for p in db.scalars(select(Participation).where(
+        Participation.uid == uid, Participation.month == month, Participation.project_id != project_id)))
+    if other + rate_pct > 100:
+        raise HTTPException(400, f"{who or uid} {month} 참여율 합계 {other + rate_pct:g}%가 100%를 넘습니다(다른 과제 {other:g}%)")
+
+
 @router.post("/payroll/year-matrix")
 def save_year_matrix(body: schemas.YearMatrixSaveIn, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
-    """연 단위 · 학생별 월 단위 참여율 저장(과제별) → 월별 인건비 자동 산정."""
+    """연 단위 · 학생별 월 단위 참여율 저장(과제별) → 월별 인건비 자동 산정.
+
+    보낸 학생·보낸 달만 바꾼다. 화면 목록에 없는 학생(비활성 등)이나 보내지 않은 달(잠긴 달)의
+    참여율은 그대로 둔다 — 통째로 지우고 다시 쓰면 그 학생의 참여율이 사라지고, 다음 지급확정이
+    이미 지급된 명세까지 지운다.
+    """
     if not _fin_admin(user):
         raise HTTPException(403, "인건비 관리 권한이 없습니다")
-    months = [f"{body.year}-{m:02d}" for m in range(1, 13)]
     for r in body.rows:
         for mm, rate_pct in r.monthly.items():
             if rate_pct < 0 or rate_pct > 100:
-                raise HTTPException(400, f"참여율은 0~100% (uid={r.uid}, {mm}월={rate_pct})")
-    rates = {**_grade_rates(db), **(body.grade_rates or {})}
-    # 해당 과제·연도 12개월 예정분만 교체(확정분 보호)
-    db.execute(delete(Participation).where(Participation.project_id == body.project_id, Participation.month.in_(months)))
-    db.execute(delete(Payslip).where(Payslip.project_id == body.project_id, Payslip.month.in_(months), Payslip.status == "예정"))
+                raise HTTPException(400, f"참여율은 0~100% ({r.name or r.uid}, {mm}월={rate_pct})")
+    rates = _grade_rates(db)       # 단가는 서버 설정만 따른다(화면 폴백 값이 서버 단가를 덮지 않도록)
+    for r in body.rows:
+        months = [f"{body.year}-{int(mm):02d}" for mm in r.monthly]
+        if not months:
+            continue
+        db.execute(delete(Participation).where(Participation.project_id == body.project_id,
+                                               Participation.uid == r.uid, Participation.month.in_(months)))
+        db.execute(delete(Payslip).where(Payslip.project_id == body.project_id, Payslip.uid == r.uid,
+                                         Payslip.month.in_(months), Payslip.status == "예정"))
+    db.flush()
     for r in body.rows:
         for mm, rate_pct in r.monthly.items():
             if rate_pct <= 0:
                 continue
             month_str = f"{body.year}-{int(mm):02d}"
+            _check_total_rate(db, r.uid, body.project_id, month_str, rate_pct, r.name)
             db.add(Participation(uid=r.uid, project_id=body.project_id, rate_pct=rate_pct, month=month_str))
             grade_mm = r.grades.get(mm, r.grade)   # 월별 등급(진급 반영), 없으면 기본 등급
             amt = round(rates.get(grade_mm, 0) * rate_pct / 100)

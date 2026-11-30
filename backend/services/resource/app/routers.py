@@ -51,7 +51,7 @@ def update_asset(aid: str, body: schemas.AssetIn, user: CurrentUser = Depends(ge
     a = db.get(Asset, aid)
     if not a:
         raise HTTPException(404, "자산 없음")
-    for k, v in body.model_dump().items():
+    for k, v in body.model_dump(exclude_unset=True).items():   # 보낸 필드만 — 시트 재업로드가 시트에 없는 항목을 지우지 않게
         setattr(a, k, v)
     db.commit(); db.refresh(a)
     return a

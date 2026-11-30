@@ -3,6 +3,22 @@ import { useRef, useState } from "react";
 import * as XLSX from "xlsx";
 import { api, apiError } from "../api/client";
 
+/** 기존 행 갱신용 병합 — 시트에 없는 정보를 지우지 않는다.
+ *  · 빈 배열(예: 첨부 files:[])은 보내지 않는다 — 재업로드로 첨부가 사라지던 문제
+ *  · 객체(meta·spec)는 기존 값 위에 시트의 '채워진' 칸만 덮는다 — 통합인건비 그룹(payroll_pool) 등 보존 */
+function mergeForUpdate(ex: any, rec: any): any {
+  const out: any = { ...rec };
+  for (const [k, v] of Object.entries(rec)) {
+    const old = ex?.[k];
+    if (Array.isArray(v) && v.length === 0 && Array.isArray(old) && old.length) delete out[k];
+    else if (v && typeof v === "object" && !Array.isArray(v) && old && typeof old === "object" && !Array.isArray(old)) {
+      const filled = Object.fromEntries(Object.entries(v as Record<string, any>).filter(([, x]) => x !== "" && x != null));
+      out[k] = { ...old, ...filled };
+    }
+  }
+  return out;
+}
+
 // 하나의 시트(탭) 정의
 export type SheetDef = {
   name: string;                   // 탭(시트) 이름
@@ -150,7 +166,7 @@ export function SheetImport({ entity, onDone, onResult, testid = "sheet" }: { en
           try {
             const recKey = keyOf ? String(keyOf(rec)) : "";
             const ex = keyOf ? byKey[recKey] : null;
-            if (ex && entity.patchBase) { await api.patch(`${entity.patchBase}${ex.id}`, rec); updated++; }   // 매칭키 포함 전송(ProjectIn.code 등 필수 필드 보존)
+            if (ex && entity.patchBase) { await api.patch(`${entity.patchBase}${ex.id}`, mergeForUpdate(ex, rec)); updated++; }   // 매칭키 포함 전송(ProjectIn.code 등 필수 필드 보존)
             else {
               const cr = await api.post(entity.create, { ...rec, ...(d.createDefaults || entity.createDefaults || {}) }); added++;
               if (keyOf && cr?.data?.id) byKey[recKey] = cr.data;   // 같은 파일 내 중복 방지

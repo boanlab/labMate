@@ -100,6 +100,7 @@ class MatrixSaveIn(BaseModel):
 
 class YearMatrixRow(BaseModel):
     uid: str
+    name: str = ""                                           # 오류 메시지 표시용
     grade: str = ""
     monthly: dict[str, float] = Field(default_factory=dict)  # "01".."12" -> rate_pct
     grades: dict[str, str] = Field(default_factory=dict)     # "01".."12" -> 등급(진급 반영), 없으면 grade
@@ -109,4 +110,4 @@ class YearMatrixSaveIn(BaseModel):
     year: str
     project_id: str
     rows: list[YearMatrixRow]
-    grade_rates: dict[str, int] = Field(default_factory=dict)
+    grade_rates: dict[str, int] = Field(default_factory=dict)   # 더는 쓰지 않음(단가는 서버 설정) — 구버전 화면 호환

@@ -6,7 +6,7 @@ import os
 from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from sqlalchemy import func, select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -528,10 +528,21 @@ def _doc_prefix(db: Session, doc_type: str) -> str:
 
 
 def _make_doc_no(db: Session, doc_type: str) -> str:
+    """문서번호 = 접두어-연도-순번. 순번은 같은 접두어·연도에서 이미 쓴 가장 큰 번호 + 1.
+
+    예전에는 전체 건수(count)로 매겨, 삭제(소프트삭제는 자동 필터로 빠짐)가 있으면 이미 쓴 번호가
+    다시 나왔다. 삭제된 문서까지 포함해 최댓값을 보고, 동시에 두 건이 같은 번호를 받지 않도록
+    트랜잭션 잠금을 건다(Postgres).
+    """
     year = _kst_now().year
     prefix = _doc_prefix(db, doc_type)
-    seq = (db.scalar(select(func.count(Approval.id))) or 0) + 1
-    return f"{prefix}-{year}-{seq:03d}"
+    head = f"{prefix}-{year}-"
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": "approval_doc_no:" + head})
+    used = db.scalars(select(Approval.doc_no).where(Approval.doc_no.like(head + "%"))
+                      .execution_options(include_deleted=True))
+    seq = max((int(n[len(head):]) for n in used if n[len(head):].isdigit()), default=0) + 1
+    return f"{head}{seq:03d}"
 
 
 @router.post("/approvals", response_model=schemas.ApprovalOut, status_code=201)
