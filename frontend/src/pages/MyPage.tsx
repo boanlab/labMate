@@ -26,8 +26,9 @@ export default function MyPage() {
 
   function startEdit() {
     setForm({
-      name: p.name || "", name_en: p.name_en || "", gender: p.gender || "", birth: p.birth || "", phone: p.phone || "",
+      name_en: p.name_en || "", gender: p.gender || "", birth: p.birth || "", phone: p.phone || "",
       dept: p.dept || "", student_id: p.student_id || "", researcher_no: p.researcher_no || "", degree: p.degree || "", major: p.major || "", grad_year: p.grad_year || "",
+      bank_account: p.bank_account || "",
     });
     setEdit(true); setMsg(""); setErr("");
   }
@@ -65,13 +66,13 @@ export default function MyPage() {
             {[["영문이름", p.name_en], ["성별", p.gender], ["생년월일", p.birth], ["휴대폰", p.phone],
               ["학과", p.dept], ["학번", p.student_id], ["과학기술인번호", p.researcher_no],
               ["최종학위", p.degree], ["전공", p.major], ["학위취득년도", p.grad_year],
-              ["입실(입사)일", p.join_date]].map(([k, v]) => <tr key={k as string}><th>{k}</th><td>{v || "—"}</td></tr>)}
+              ["입실(입사)일", p.join_date], ["인건비 계좌", p.bank_account]].map(([k, v]) => <tr key={k as string}><th>{k}</th><td>{v || "—"}</td></tr>)}
           </tbody></table>
         ) : (
           <>
             <div className="bd grid2" style={{ padding: 0 }}>
               <div className="fsec first">신원</div>
-              <div><label htmlFor={`${uid}-1`}>이름</label><input id={`${uid}-1`} data-testid="mp-name" value={form.name} onChange={(e) => up("name", e.target.value)} /></div>
+              <div><label htmlFor={`${uid}-1`}>이름</label><input id={`${uid}-1`} data-testid="mp-name" value={p.name} readOnly disabled title="이름 변경은 행정·지도교수에게 요청하세요" /></div>
               <div><label htmlFor={`${uid}-2`}>영문이름</label><input id={`${uid}-2`} value={form.name_en} onChange={(e) => up("name_en", e.target.value)} /></div>
               <div><label htmlFor={`${uid}-3`}>성별</label><select id={`${uid}-3`} value={form.gender} onChange={(e) => up("gender", e.target.value)}><option value="">(선택)</option><option>남</option><option>여</option></select></div>
               <div><label htmlFor={`${uid}-4`}>생년월일</label><input id={`${uid}-4`} type="date" value={form.birth} onChange={(e) => up("birth", e.target.value)} /></div>
@@ -84,6 +85,7 @@ export default function MyPage() {
               <div><label htmlFor={`${uid}-9`}>최종학위</label><input id={`${uid}-9`} value={form.degree} onChange={(e) => up("degree", e.target.value)} placeholder="예: 석사" /></div>
               <div><label htmlFor={`${uid}-10`}>전공</label><input id={`${uid}-10`} value={form.major} onChange={(e) => up("major", e.target.value)} /></div>
               <div><label htmlFor={`${uid}-11`}>학위취득년도</label><input id={`${uid}-11`} value={form.grad_year} onChange={(e) => up("grad_year", e.target.value)} placeholder="예: 2024" /></div>
+              <div><label htmlFor={`${uid}-12`}>인건비 계좌</label><input id={`${uid}-12`} data-testid="mp-bank" value={form.bank_account} onChange={(e) => up("bank_account", e.target.value)} placeholder="예: 국민 123456-01-234567" maxLength={60} /></div>
             </div>
             <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
               <button className="btn primary" data-testid="mp-save" onClick={saveProfile}>저장</button>

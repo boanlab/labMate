@@ -147,3 +147,8 @@ class DecideIn(BaseModel):
     decision: str  # 승인/반려
     comment: str = ""
     version: int | None = None   # 결재자가 본 문서 판 — 그사이 기안자가 고쳤으면 409
+
+
+class HandoverIn(BaseModel):
+    from_uid: str
+    to_uid: str

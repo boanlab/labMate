@@ -196,9 +196,15 @@ def _guard_target(actor: CurrentUser, target: User, *, changes: dict | None = No
     allowed = _manageable_roles(actor)
     if target.role not in allowed:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "이 계정을 관리할 권한이 없습니다")
+    if actor.role not in ("prof", "admin", "staff") and target.delegated_admin:
+        # 위임 학생끼리 서로의 비밀번호 초기화·비활성화로 다른 랩장 계정을 넘겨받지 못하게
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "다른 위임(랩장) 계정은 지도교수·행정만 관리할 수 있습니다")
     if changes:
         if actor.role not in ("prof", "admin", "staff") and any(k in changes for k in GRANT_FIELDS):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "위임·인프라 권한은 교수/행정/관리자만 바꿀 수 있습니다")
+        if actor.role not in ("prof", "admin") and "delegated_admin" in changes:
+            # 위임은 연구과제 관리 등 행정보다 넓은 권한을 포함한다 — 부여·해제는 지도교수만
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "위임(랩장) 권한은 지도교수만 부여·해제할 수 있습니다")
         if "role" in changes and changes["role"] not in allowed:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "그 역할을 부여할 권한이 없습니다")
 
@@ -431,6 +437,7 @@ def update_user(user_id: str, body: schemas.UserUpdate, actor: CurrentUser = Dep
         _revoke_sessions(user)
         _clear_account_fails(user.email)
         record(db, actor, "비밀번호 초기화", user.name, "")
+        emit(db, USER_STREAM, {"type": "password_reset", "user_id": user.id, "org": user.org_id, "at": _now_iso()})
     # 역할 변경 시 직급·인건비등급도 함께 갱신(역할이 단일 기준)
     user.position = user.grade = ROLE_POSITION.get(user.role, "")
     # 비활성화(오프보딩) 시 퇴실일 자동 기록 / 재활성화 시 해제
@@ -438,12 +445,18 @@ def update_user(user_id: str, body: schemas.UserUpdate, actor: CurrentUser = Dep
         from datetime import date as _date
         if data["active"] is False:
             _revoke_sessions(user)
+            # 퇴실하면 위임·인프라 권한도 내려놓는다 — 재활성화(재입학 등) 때 옛 권한이 그대로 되살아나지 않게
+            if user.delegated_admin or user.infra_manager:
+                record(db, actor, "퇴실로 권한 해제", user.name, f"위임={user.delegated_admin} 인프라={user.infra_manager}")
+                user.delegated_admin = False
+                user.infra_manager = False
             emit(db, USER_STREAM, {"type": "deactivated", "user_id": user.id, "org": user.org_id,
                                    "at": _now_iso()})   # 푸시 구독 정리
             if not user.exit_date:
                 user.exit_date = _date.today()
         elif data["active"] is True:
             user.exit_date = None
+            emit(db, USER_STREAM, {"type": "reactivated", "user_id": user.id, "org": user.org_id, "at": _now_iso()})
     detail = ", ".join(f"{k}={v}" if k in PRIV_FIELDS + ("active",) else k for k, v in changes.items())
     record(db, actor, "구성원 수정", user.name, detail)
     db.commit()
@@ -464,6 +477,8 @@ def reset_password(user_id: str, body: schemas.ResetPasswordIn, actor: CurrentUs
     _revoke_sessions(user)
     _clear_account_fails(user.email)
     record(db, actor, "비밀번호 초기화", user.name, "")
+    # 폰 분실 등으로 초기화했다면 그 기기의 푸시도 끊는다(새로 로그인하면 다시 구독된다)
+    emit(db, USER_STREAM, {"type": "password_reset", "user_id": user.id, "org": user.org_id, "at": _now_iso()})
     db.commit()
     return schemas.MessageOut(detail=f"{user.name} 비밀번호가 초기화되었습니다(첫 로그인 시 변경 필요)")
 
@@ -476,7 +491,12 @@ def delete_user(user_id: str, actor: CurrentUser = Depends(_require_manage), db:
         return
     if user.id == actor.id:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "본인 계정은 삭제할 수 없습니다")
+    if actor.role not in ("prof", "admin"):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "계정 삭제는 지도교수·관리자만 할 수 있습니다 — 퇴실은 '비활성화'를 쓰세요")
     _guard_target(actor, user)
+    if user.last_login_at:
+        # 한 번이라도 쓴 계정을 지우면 결재·근태·인건비·노트에 이름 없는 기록이 남는다 — 비활성화로 보존
+        raise HTTPException(status.HTTP_409_CONFLICT, "사용 이력이 있는 계정은 삭제할 수 없습니다 — 비활성화(퇴실)하세요")
     record(db, actor, "구성원 삭제", user.name, user.email)
     emit(db, USER_STREAM, {"type": "deleted", "user_id": user.id, "org": user.org_id, "at": _now_iso()})
     db.delete(user)

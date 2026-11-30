@@ -379,24 +379,40 @@ def set_balance(uid: str, body: schemas.BalanceSetIn, user: CurrentUser = Depend
 
 
 @router.post("/leaves/balances/reset-year")
-def reset_year(granted: int | None = None, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
-    """새해 연차 초기화 — 모든 구성원 사용 0, 부여는 지정값(없으면 기본 부여 일수)."""
+def reset_year(granted: int | None = None, year: int | None = None, keep_granted: bool = False,
+               user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    """새해 연차 초기화 — 대상 연도의 사용분만 남기고, 부여는 지정값(없으면 기본 부여 일수).
+
+    · year: 대상 연도. 비우면 12월에는 다음 해, 그 외에는 올해(12월에 미리 누르는 경우가 많다)
+    · 사용분 = 대상 연도에 걸친 승인 휴가(차감 종류)의 그 해 안쪽 근무일 — 12/30~1/2 같은 휴가는 새해 몫만 남는다
+    · keep_granted: 개인별로 조정한 부여 일수(입사 비례·학부생 0일 등)를 그대로 둔다
+    """
     if user.role not in ("prof", "staff"):
         raise HTTPException(403, "지도교수·행정만 초기화할 수 있습니다")
+    t = _today()
+    yr = year or (t.year + 1 if t.month == 12 else t.year)
     g = granted if granted is not None else _annual_default(db)
-    # 새해에 시작하는 이미 승인된 휴가(12월에 미리 승인받은 1월 휴가 등)는 새해 사용분으로 남긴다
-    year_start = date(_today().year, 1, 1)
+    y0, y1 = date(yr, 1, 1), date(yr, 12, 31)
     carried: dict[str, float] = {}
-    for lv in db.scalars(select(Leave).where(Leave.status == "승인", Leave.start_date >= year_start)):
-        if _leave_rule(db, lv.type).get("deduct", True):
-            carried[lv.uid] = carried.get(lv.uid, 0) + lv.days
+    for lv in db.scalars(select(Leave).where(Leave.status == "승인", Leave.end_date >= y0, Leave.start_date <= y1)):
+        rule = _leave_rule(db, lv.type)
+        if not rule.get("deduct", True):
+            continue
+        if lv.start_date >= y0 and lv.end_date <= y1:
+            days = lv.days                                    # 그 해 안쪽 휴가는 신청 때 정한 일수 그대로(반차 포함)
+        else:
+            days = _work_days(db, max(lv.start_date, y0), min(lv.end_date, y1)) * float(rule.get("fraction", 1.0) or 1.0)
+        carried[lv.uid] = carried.get(lv.uid, 0) + days
     n = 0
     for b in db.scalars(select(LeaveBalance)):
-        b.used, b.granted = carried.get(b.uid, 0), g
+        b.used = carried.get(b.uid, 0)
+        if not keep_granted:
+            b.granted = g
         n += 1
-    record(db, user, "연차 연도 초기화", "", f"{n}명 · 부여 {g}일 · 새해 승인분 {sum(carried.values()):g}일 유지")
+    how = "개별 부여 유지" if keep_granted else f"부여 {g}일"
+    record(db, user, "연차 연도 초기화", str(yr), f"{n}명 · {how} · {yr}년 승인분 {sum(carried.values()):g}일 반영")
     db.commit()
-    return {"detail": f"{n}명의 연차를 초기화했습니다(부여 {g}일)"}
+    return {"detail": f"{yr}년 기준으로 {n}명의 연차를 초기화했습니다({how})"}
 
 
 @router.get("/leaves/balance", response_model=schemas.LeaveBalanceOut)

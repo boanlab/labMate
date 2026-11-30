@@ -77,8 +77,8 @@ function App() {
           <Route path="/expenses" element={<Protected roles={["prof", "staff"]}><Expenses /></Protected>} />
           <Route path="/payroll" element={<Protected roles={STUDENT5}><Payroll /></Protected>} />
           <Route path="/budget" element={<Protected roles={["prof", "staff"]}><BudgetPage /></Protected>} />
-          <Route path="/admin" element={<Protected roles={["admin"]}><Admin /></Protected>} />
-          <Route path="/audit" element={<Protected roles={["admin"]}><AuditLog /></Protected>} />
+          <Route path="/admin" element={<Protected roles={["admin", "prof", "staff"]} strict><Admin /></Protected>} />
+          <Route path="/audit" element={<Protected roles={["admin", "prof"]} strict><AuditLog /></Protected>} />
           <Route path="/attendance" element={<Protected roles={TRACKED}><Attendance /></Protected>} />
           <Route path="/att-admin" element={<Protected roles={["prof", "staff"]}><AttendanceAdmin /></Protected>} />
           <Route path="/leave" element={<Protected roles={STUDENT5}><Leave /></Protected>} />
@@ -91,7 +91,7 @@ function App() {
           <Route path="/archive" element={<Protected roles={STUDENT5}><Archive /></Protected>} />
           <Route path="/assets" element={<Protected><Assets /></Protected>} />
           <Route path="/infra" element={<Protected><Infra /></Protected>} />
-          <Route path="/booking" element={<Protected roles={NO_STAFF}><Booking /></Protected>} />
+          <Route path="/booking" element={<Protected roles={STUDENT5}><Booking /></Protected>} />
           <Route path="/members" element={<Protected><Members /></Protected>} />
           <Route path="/philosophy" element={<Protected roles={NO_STAFF}><Philosophy /></Protected>} />
           <Route path="/coaching" element={<Protected roles={["prof", "staff", "admin"]} strict><Coaching /></Protected>} />

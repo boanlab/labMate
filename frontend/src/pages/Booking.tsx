@@ -31,7 +31,8 @@ export default function Booking() {
   const [view, setView] = useState<"예정" | "지난" | "전체">("예정");   // 예약 화면의 관심사는 '앞으로'다
   const [resFilter, setResFilter] = useState("전체");
   const RESOURCES = [...new Set([...RESOURCE_MASTERS, ...bookableAssets])];
-  const canEdit = (b: Bk) => !!me && (b.by_id === me.id || me.role === "prof");   // 본인 예약 또는 교수만
+  // 본인 예약 또는 조정 권한자(교수·행정·위임) — 서버 _can_edit_booking 과 같은 기준
+  const canEdit = (b: Bk) => !!me && (b.by_id === me.id || ["prof", "staff"].includes(me.role) || !!me.delegated_admin);
   const uname = useDirectory();
 
   // 정렬 — 예정은 가까운 순, 지난 예약은 최근 순. 기본 뷰는 '예정'.

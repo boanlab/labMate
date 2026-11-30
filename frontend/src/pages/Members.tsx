@@ -3,12 +3,12 @@ import { useAutoPageSize, Pager } from "../ui/pageTable";
 import { api, apiError } from "../api/client";
 import { useColumnResize, useTableSort } from "../ui/tableTools";
 import { todayKST } from "../lib/date";
-import { alertDialog, confirmDialog } from "../ui/dialog";
+import { alertDialog, confirmDialog, promptDialog } from "../ui/dialog";
 import { useAuth } from "../auth/AuthContext";
 import { randomTempPassword } from "../lib/password";
 
 interface User {
-  id: string; email: string; name: string; role: string; position: string; grade: string;
+  id: string; email: string; name: string; role: string; position: string; grade: string; last_login_at?: string | null;
   name_en: string; birth: string | null; gender: string; join_date: string | null; exit_date: string | null; master_start: string | null; phd_start: string | null;
   phone: string; dept: string; student_id: string; researcher_no: string; degree: string; major: string; grad_year: string;
   bank_account: string; note: string;
@@ -46,6 +46,7 @@ export default function Members() {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("active");   // 기본: 활성 구성원만 표시
   const [err, setErr] = useState("");
+  const waitingRef = useRef(0);            // 오프보딩: 이 사람 차례에서 멈춘 결재 수
   const [adding, setAdding] = useState(false);
   const [editId, setEditId] = useState("");
   const [detail, setDetail] = useState<User | null>(null);
@@ -113,13 +114,14 @@ export default function Members() {
     ]);
     const ap = await api.get<{ drafted: number; waiting: number; waiting_titles: string[] }>(`/boards/approvals/of/${u.id}`)
       .then((r) => r.data).catch(() => ({ drafted: 0, waiting: 0, waiting_titles: [] as string[] }));
+    waitingRef.current = ap.waiting;
     const lines: string[] = [];
     const myTasks = tasks.filter((t) => t.assignee_id === u.id && t.status !== "완료");
     if (myTasks.length) lines.push(`· 진행 중 세부업무 ${myTasks.length}건 — ${myTasks.slice(0, 2).map((t) => t.title).join(", ")}${myTasks.length > 2 ? " 외" : ""}`);
     const myAssets = assets.filter((a) => a.owner_id === u.name || a.owner_id === u.id);
     if (myAssets.length) lines.push(`· 책임 자산 ${myAssets.length}건 — ${myAssets.slice(0, 2).map((a) => a.name).join(", ")}${myAssets.length > 2 ? " 외" : ""}`);
     if (ap.drafted) lines.push(`· 올린 결재 중 진행 중인 문서 ${ap.drafted}건`);
-    if (ap.waiting) lines.push(`· 이 사람 차례에서 멈춘 결재 ${ap.waiting}건 — ${ap.waiting_titles.join(", ")}${ap.waiting > 3 ? " 외" : ""} (지도교수·행정이 전자결재에서 [결재자 변경]으로 넘기세요)`);
+    if (ap.waiting) lines.push(`· 이 사람 차례에서 멈춘 결재 ${ap.waiting}건 — ${ap.waiting_titles.join(", ")}${ap.waiting > 3 ? " 외" : ""} — 다음 단계에서 넘겨받을 사람을 고릅니다`);
     const myBk = bookings.filter((b) => b.by_id === u.id && b.date >= today);
     if (myBk.length) lines.push(`· 예정된 자원예약 ${myBk.length}건`);
     const myProj = projects.filter((p) => p.pm_id === u.id || (p.members || []).includes(u.id));
@@ -139,6 +141,18 @@ export default function Members() {
         "비활성화하면 로그인이 차단되고 퇴실일이 오늘로 기록됩니다. 계속할까요?",
       ].join("\n");
       if (!await confirmDialog(msg, { title: "구성원 오프보딩", danger: true })) return;
+      // 이 사람 차례에서 멈춘 결재를 한 번에 넘긴다(결재 목록에 없는 문서라 결재 화면에서는 열 수 없었다)
+      if (waitingRef.current > 0) {
+        const cands = users.filter((x) => x.active && x.id !== u.id && ["prof", "staff"].includes(x.role)).concat(users.filter((x) => x.active && x.id !== u.id && x.delegated_admin && !["prof", "staff"].includes(x.role)));
+        const pick = await promptDialog(`멈춘 결재 ${waitingRef.current}건을 넘겨받을 사람의 이름을 입력하세요\n후보: ${cands.map((x) => x.name).join(", ")}\n(비우면 넘기지 않고 진행)`, cands[0]?.name || "", { title: "결재 인수인계" });
+        if (pick === null) return;
+        const to = cands.find((x) => x.name === pick.trim());
+        if (pick.trim() && !to) return setErr(`'${pick}' 을(를) 후보에서 찾지 못했습니다`);
+        if (to) {
+          try { const r = await api.post<{ detail: string }>("/boards/approvals/handover", { from_uid: u.id, to_uid: to.id }); await alertDialog(r.data.detail, { title: "결재 인수인계" }); }
+          catch (e) { setErr(apiError(e)); return; }
+        }
+      }
     }
     try { await api.patch(`/members/users/${u.id}`, { active: !u.active }); load(); } catch (e) { setErr(apiError(e)); }
   }
@@ -213,6 +227,7 @@ export default function Members() {
             <div><label htmlFor={`${uid}-16`}>최종학위</label><input id={`${uid}-16`} data-testid="m-degree" value={form.degree} onChange={(e) => up("degree", e.target.value)} placeholder="예: 석사" /></div>
             <div><label htmlFor={`${uid}-17`}>전공</label><input id={`${uid}-17`} data-testid="m-major" value={form.major} onChange={(e) => up("major", e.target.value)} /></div>
             <div><label htmlFor={`${uid}-18`}>학위취득년도</label><input id={`${uid}-18`} value={form.grad_year} onChange={(e) => up("grad_year", e.target.value)} placeholder="예: 2023" /></div>
+            <div><label htmlFor={`${uid}-19`}>인건비 계좌</label><input id={`${uid}-19`} data-testid="m-bank" value={form.bank_account} onChange={(e) => up("bank_account", e.target.value)} maxLength={60} /></div>
             <div style={{ gridColumn: "1 / -1" }}><label htmlFor={`${uid}-19`}>비고</label><input id={`${uid}-19`} value={form.note} onChange={(e) => up("note", e.target.value)} /></div>
           </div>
           <div className="bd" style={{ borderTop: "1px solid var(--line2)", display: "flex", gap: 8, alignItems: "center" }}>
@@ -223,7 +238,7 @@ export default function Members() {
               if (!u) return null;
               const canRole = isRealAdmin && !["prof", "staff", "admin"].includes(u.role);
               return <>
-                {canRole && <button type="button" className="btn ghost" data-testid={`m-delegate-${u.email}`}
+                {canRole && ["prof", "admin"].includes(me?.role || "") && <button type="button" className="btn ghost" data-testid={`m-delegate-${u.email}`}
                   onClick={() => toggleDelegate(u)}>{u.delegated_admin ? "위임해제" : "행정위임"}</button>}
                 {canRole && <button type="button" className="btn ghost" data-testid={`m-infra-${u.email}`}
                   onClick={() => toggleInfra(u)}>{u.infra_manager ? "인프라해제" : "인프라담당"}</button>}
@@ -231,7 +246,7 @@ export default function Members() {
                   onClick={async () => { await toggleActive(u); closeForm(); }}>비활성화</button>}
               </>;
             })()}
-            {editId && <button type="button" data-testid="member-del" onClick={async () => { const u = users.find((x) => x.id === editId); if (u && await delUser(u)) closeForm(); }} style={{ marginLeft: "auto", background: "none", border: "none", color: "var(--bad-text)", fontSize: 11.5, textDecoration: "underline", cursor: "pointer", opacity: 0.85 }}>삭제</button>}
+            {editId && ["prof", "admin"].includes(me?.role || "") && !users.find((x) => x.id === editId)?.last_login_at && <button type="button" data-testid="member-del" title="로그인한 적 없는 계정만 지울 수 있습니다(사용한 계정은 비활성화)" onClick={async () => { const u = users.find((x) => x.id === editId); if (u && await delUser(u)) closeForm(); }} style={{ marginLeft: "auto", background: "none", border: "none", color: "var(--bad-text)", fontSize: 11.5, textDecoration: "underline", cursor: "pointer", opacity: 0.85 }}>삭제</button>}
           </div>
         </form>
       )}

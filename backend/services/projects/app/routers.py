@@ -24,7 +24,7 @@ from labmate_common.deps import CurrentUser, get_current_user
 from labmate_common.notifications import notify
 
 from . import schemas
-from .models import (ArchivePage, DailyLog, KeyResult, Milestone, NotePage, Objective, Project,
+from .models import (ArchivePage, DepartedUser, DailyLog, KeyResult, Milestone, NotePage, Objective, Project,
                      Publication, Task)
 
 router = APIRouter()
@@ -536,9 +536,16 @@ def delete_pub(uid: str, user: CurrentUser = Depends(get_current_user), db: Sess
 
 
 # ── 연구노트(트리형 문서) ──
-def _note_visible(user: CurrentUser, p: NotePage) -> bool:
-    """소유자 또는 공유 대상 사용자만 열람."""
-    return p.owner_id == user.id or user.id in (p.share_uids or [])
+def _note_visible(user: CurrentUser, p: NotePage, departed: frozenset[str] | set[str] = frozenset()) -> bool:
+    """소유자 또는 공유 대상 사용자만 열람. 퇴실한 구성원의 노트는 지도교수가 열람(읽기)할 수 있다 — 연구노트 보존."""
+    return (p.owner_id == user.id or user.id in (p.share_uids or [])
+            or (user.role == "prof" and p.owner_id in departed))
+
+
+def _departed(db: Session, user: CurrentUser) -> set[str]:
+    if user.role != "prof":
+        return set()
+    return {d.uid for d in db.scalars(select(DepartedUser))}
 
 
 def _note_can_edit(user: CurrentUser, p: NotePage) -> bool:
@@ -549,7 +556,8 @@ def _note_can_edit(user: CurrentUser, p: NotePage) -> bool:
 @router.get("/notes", response_model=list[schemas.NotePageOut])
 def list_notes(user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
     """열람 가능한 전체 노트(트리는 프론트에서 parent_id로 구성)."""
-    return [p for p in db.scalars(select(NotePage).order_by(NotePage.sort)) if _note_visible(user, p)]
+    gone = _departed(db, user)
+    return [p for p in db.scalars(select(NotePage).order_by(NotePage.sort)) if _note_visible(user, p, gone)]
 
 
 @router.post("/notes", response_model=schemas.NotePageOut, status_code=201)
@@ -640,7 +648,7 @@ def lock_note(nid: str, lock: bool = True, user: CurrentUser = Depends(get_curre
     잠긴 노트는 내용·제목을 고치거나 지울 수 없다 — 기록의 사후 변경을 막는다(연구노트 확인 절차).
     """
     p = db.get(NotePage, nid)
-    if not p or not _note_visible(user, p):
+    if not p or not _note_visible(user, p, _departed(db, user)):
         raise HTTPException(404, "노트 없음")
     if lock:
         if not (p.owner_id == user.id or user.role == "prof"):

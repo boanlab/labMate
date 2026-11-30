@@ -172,3 +172,10 @@ class DailyLog(OrgScoped, SoftDelete, Base):
     note: Mapped[str] = mapped_column(Text, default="")                   # 수행 내용·결과
     order: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class DepartedUser(OrgScoped, Base):
+    """퇴실(비활성화)한 구성원 — members 이벤트로 채운다. 지도교수가 그 사람의 연구노트를 열람(보존)할 수 있게."""
+    __tablename__ = "departed_users"
+    uid: Mapped[str] = mapped_column(String(32), primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

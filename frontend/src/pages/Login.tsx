@@ -69,6 +69,9 @@ export default function Login() {
         <button className="btn primary" data-testid="login-submit" disabled={busy} style={{ marginTop: 12, width: "100%" }}>
           {busy ? "로그인 중…" : "로그인"}
         </button>
+        <p className="muted small" data-testid="login-help" style={{ marginTop: 10, textAlign: "center" }}>
+          비밀번호를 잊었거나 계정이 잠겼다면 행정 담당 또는 지도교수에게 임시 비밀번호 재발급을 요청하세요.
+        </p>
       </form>
     </div>
   );
