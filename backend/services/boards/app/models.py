@@ -95,5 +95,6 @@ class Approval(OrgScoped, SoftDelete, Base):
     source_ref: Mapped[str] = mapped_column(String(60), default="")        # 외부 연결(예: leave:<id>)
     content: Mapped[str] = mapped_column(Text, default="")
     steps: Mapped[list] = mapped_column(JSON, default=list)   # [{uid,decision,at}]
+    files: Mapped[list] = mapped_column(JSON, default=list)   # 첨부(증빙·견적서 등) [{name,url}]
     status: Mapped[str] = mapped_column(String(10), default="진행")  # 진행/승인/반려
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

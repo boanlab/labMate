@@ -91,6 +91,7 @@ export default function Expenses() {
         content: `<p>과제 ${code(x.project_id)} · ${x.category}${x.subcategory ? " · " + x.subcategory : ""}</p><p>집행일자 ${x.claim_date || "-"}</p>`,
         project_id: x.project_id,
         amount: x.amount,                                         // 서버가 결재 금액과 집행 금액을 대조한다
+        files: x.files || [],                                     // 증빙을 결재 문서에도 붙여 결재자가 바로 본다
         approver_ids: [approver.id],
         source_ref: `expense:${x.id}`,
       });

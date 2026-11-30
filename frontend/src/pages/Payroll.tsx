@@ -6,6 +6,7 @@ import { useAuth } from "../auth/AuthContext";
 import { PageHeader, Card, won } from "../ui/kit";
 import { useConfig } from "../api/config";
 import { useColumnResize, useTableSort } from "../ui/tableTools";
+import { confirmDialog } from "../ui/dialog";
 
 
 interface User { id: string; name: string; role: string; grade: string; join_date: string | null; exit_date: string | null; master_start?: string | null; phd_start?: string | null; active?: boolean; }
@@ -143,10 +144,18 @@ export default function Payroll() {
     } catch (e) { setErr(apiError(e)); }
   }
   // 미확정 월 일괄 확정
+  async function unconfirm(mm: string) {
+    if (!await confirmDialog(`${year}년 ${Number(mm)}월 지급확정을 취소할까요?\n명세가 '예정'으로 돌아가고 학생인건비 집행액이 복원됩니다.`, { danger: true })) return;
+    try { const r = await api.post<{ detail: string }>(`/funds/payroll/unconfirm?month=${year}-${mm}`); setMsg(r.data.detail); loadSlips(); loadBase(); }
+    catch (e) { setErr(apiError(e)); }
+  }
   async function confirmAll() {
     setErr(""); setMsg("");
     const months = MONTHS.filter((mm) => monthPend(mm) > 0);
     if (!months.length) return;
+    const future = months.filter((mm) => `${year}-${mm}` > todayKST().slice(0, 7));
+    if (!await confirmDialog(`${year}년 ${months.length}개월(${months.map((m) => Number(m) + "월").join(", ")})을 지급확정할까요?`
+      + (future.length ? `\n아직 오지 않은 달 ${future.length}개월이 포함되어 있습니다.` : ""), { title: "전체 지급확정" })) return;
     try {
       for (const mm of months) await api.post(`/funds/payroll/confirm?month=${year}-${mm}`);
       setMsg(`${year}년 ${months.length}개월 지급확정 완료`); loadSlips(); loadBase();
@@ -324,7 +333,7 @@ export default function Payroll() {
                   {MONTHS.map((m) => <th key={m} {...paySort.th(`m${m}`)} style={{ textAlign: "center" }}>{Number(m)}월{paySort.mark(`m${m}`)}</th>)}
                   <th {...paySort.th("annual", "col-stick-r")}>연 합계{paySort.mark("annual")}</th>
                 </tr>
-                <tr style={{ background: "var(--soft)" }}><th className="muted small col-stick-l">지급확정</th>{MONTHS.map((mm) => <th key={mm} style={{ textAlign: "center" }} className="muted small">{monthPend(mm) > 0 ? `미확정 ${monthPend(mm)}` : (payMonthTotal(mm) ? "완료" : "—")}</th>)}<th className="col-stick-r"></th></tr>
+                <tr style={{ background: "var(--soft)" }}><th className="muted small col-stick-l">지급확정</th>{MONTHS.map((mm) => <th key={mm} style={{ textAlign: "center" }} className="muted small">{monthPend(mm) > 0 ? `미확정 ${monthPend(mm)}` : (payMonthTotal(mm) ? <>완료{(me?.role === "prof" || me?.role === "staff") && <> · <a className="lnk" data-testid={`pay-unconfirm-${mm}`} onClick={() => unconfirm(mm)}>취소</a></>}</> : "—")}</th>)}<th className="col-stick-r"></th></tr>
               </thead>
               <tbody>
                 {paySort.apply(payStudents, {

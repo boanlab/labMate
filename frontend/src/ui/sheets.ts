@@ -127,8 +127,12 @@ export const SHEETS: Record<string, SheetEntity> = {
     intFields: ["year", "month", "amount"],
     exportList: "/funds/participations/all",
     exportResolve: async (rows) => {   // {project_id,uid,month,rate_pct} → 관리코드·구성원·연월 + 금액(등급단가×참여율)
-      const [grants, users, cfg] = await Promise.all([api.get<any[]>("/projects/projects?kind=grant"), api.get<any[]>("/members/users"), api.get<any>("/funds/config")]);
+      const [grants, users, cfg, slips] = await Promise.all([api.get<any[]>("/projects/projects?kind=grant"), api.get<any[]>("/members/users"), api.get<any>("/funds/config"),
+        api.get<any[]>("/funds/payslips").catch(() => ({ data: [] as any[] }))]);
       const codeById: Record<string, string> = Object.fromEntries(grants.data.map((g) => [g.id, g.code]));
+      // 정산은 실제 명세 금액으로 — 지급확정분이 있으면 그것, 없으면 예정분(진급·단가 변경 후 재계산 금액이 섞이지 않게)
+      const slipAmt: Record<string, number> = {};
+      for (const sl of slips.data || []) { const k = `${sl.uid}|${sl.project_id}|${sl.month}`; if (sl.status === "지급" || !(k in slipAmt)) slipAmt[k] = sl.amount; }
       const userById: Record<string, any> = Object.fromEntries(users.data.map((u) => [u.id, u]));
       const rates: Record<string, number> = (cfg.data && cfg.data.grade_rates) || {};
       const gradeOf = (u: any) => u?.grade || (u?.role === "phd" ? "박사과정" : u?.role === "master" ? "석사과정" : "학사과정");
@@ -138,7 +142,7 @@ export const SHEETS: Record<string, SheetEntity> = {
         year: String(p.month || "").slice(0, 4),
         month: Number(String(p.month || "").slice(5, 7)) || "",
         rate_pct: p.rate_pct,
-        amount: Math.round((rates[gradeOf(userById[p.uid])] || 0) * (p.rate_pct || 0) / 100),
+        amount: slipAmt[`${p.uid}|${p.project_id}|${p.month}`] ?? Math.round((rates[gradeOf(userById[p.uid])] || 0) * (p.rate_pct || 0) / 100),
       }));
     },
     resolver: async () => {

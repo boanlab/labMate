@@ -5,7 +5,7 @@ import { richHtml } from "../ui/richHtml";
 import { api, apiError } from "../api/client";
 import { confirmDialog } from "../ui/dialog";
 import { htmlToPlain, plainToHtml } from "../ui/html";
-import { confirmDiscard } from "../ui/kit";
+import { ATTACH_ACCEPT, confirmDiscard } from "../ui/kit";
 import { useAuth } from "../auth/AuthContext";
 import { useConfig, names } from "../api/config";
 import HtmlEditor from "../ui/HtmlEditorLazy";
@@ -15,7 +15,8 @@ import { printDoc } from "../ui/pdf";
 import { todayKST, dateKST } from "../lib/date";
 
 interface Step { uid: string; decision: string | null; at: string; comment?: string; }
-interface Appr { id: string; doc_no: string; type: string; title: string; by_id: string; project_id: string; content: string; steps: Step[]; status: string; source_ref?: string; created_at?: string; }
+interface TFile { name: string; url: string; }
+interface Appr { id: string; doc_no: string; type: string; title: string; by_id: string; project_id: string; content: string; steps: Step[]; status: string; source_ref?: string; amount?: number; files?: TFile[]; created_at?: string; }
 interface Project { id: string; code: string; name: string; kind: string; start?: string | null; end?: string | null; meta?: Record<string, any>; lead_id?: string; pm_id?: string; members?: string[]; }
 // 진행 중 여부 — 연구과제는 해당 연도 기간(미입력 시 총 기간), 프로젝트는 총 기간 기준.
 function isOngoing(p: Project): boolean {
@@ -64,7 +65,16 @@ export default function Approvals() {
   const [reject, setReject] = useState<null | Appr>(null);
   const [rejectMsg, setRejectMsg] = useState("");
   const [addApprover, setAddApprover] = useState("");
-  const [form, setForm] = useState({ type: "구매", title: "", project_id: "", approver_ids: [] as string[] });
+  const [form, setForm] = useState({ type: "구매", title: "", project_id: "", approver_ids: [] as string[], files: [] as TFile[] });
+  async function uploadFiles(e: React.ChangeEvent<HTMLInputElement>) {
+    const fl = e.target.files; if (!fl || !fl.length) return;
+    const fd = new FormData(); Array.from(fl).forEach((f) => fd.append("files", f));
+    try {
+      const r = await api.post<TFile[]>("/projects/uploads", fd, { headers: { "Content-Type": "multipart/form-data" } });
+      setForm((f) => ({ ...f, files: [...f.files, ...r.data] }));
+    } catch (err) { setErr(apiError(err)); }
+    e.target.value = "";
+  }
   const [body, setBody] = useState("");
   const inboxRef = useColumnResize("appr-inbox");
   const mineRef = useColumnResize("appr-mine");
@@ -99,12 +109,12 @@ export default function Approvals() {
   function defaultLine(): string[] { const prof = users.find((u) => u.role === "prof" && u.id !== me?.id); return prof ? [prof.id] : []; }
   function openNew() {
     const t0 = TYPES[0] || "구매";
-    setForm({ type: t0, title: "", project_id: "", approver_ids: defaultLine() });
+    setForm({ type: t0, title: "", project_id: "", approver_ids: defaultLine(), files: [] });
     setEditing({}); setAddApprover(""); setErr("");
     setBody(TEMPLATES[t0] || "");
   }
   function openEdit(a: Appr, resubmit = false) {
-    setForm({ type: a.type, title: a.title, project_id: a.project_id, approver_ids: a.steps.map((s) => s.uid) });
+    setForm({ type: a.type, title: a.title, project_id: a.project_id, approver_ids: a.steps.map((s) => s.uid), files: a.files || [] });
     setEditing({ id: a.id, resubmit, status: a.status }); setAddApprover(""); setErr("");
     setBody(a.content || "");
   }
@@ -134,7 +144,7 @@ export default function Approvals() {
     if (!form.title.trim()) { setErr("제목을 입력하세요"); return; }
     if (!draft && !form.approver_ids.length) { setErr("결재선에 최소 1명의 결재자를 지정하세요"); return; }
     const content = body;
-    const payload = { type: form.type, title: form.title, project_id: form.project_id, amount: 0, deduct_account: "", content, draft, approver_ids: form.approver_ids };
+    const payload = { type: form.type, title: form.title, project_id: form.project_id, amount: 0, deduct_account: "", content, draft, approver_ids: form.approver_ids, files: form.files };
     try {
       if (editing?.resubmit && editing.id) await api.post(`/boards/approvals/${editing.id}/resubmit`, payload);
       else if (editing?.id) await api.put(`/boards/approvals/${editing.id}`, payload);
@@ -255,6 +265,17 @@ export default function Approvals() {
               <button type="button" className="btn ghost sm" data-testid="a-template" onClick={loadTemplate} style={{ fontWeight: 400, marginLeft: "auto" }}>문서유형 양식 불러오기</button>
             </label>
             <HtmlEditor value={body} onChange={setBody} testid="a-doc" minHeight={300} />
+            <label htmlFor={`${uid}-files`} style={{ marginTop: 10 }}>첨부 <span className="muted small">(견적서·증빙 등)</span></label>
+            <input id={`${uid}-files`} type="file" multiple accept={ATTACH_ACCEPT} data-testid="a-files" onChange={uploadFiles} />
+            {!!form.files.length && (
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+                {form.files.map((f, i) => (
+                  <span key={i} className="badge s-info">📎 {f.name}
+                    <button type="button" aria-label="첨부 빼기" onClick={() => setForm((ff) => ({ ...ff, files: ff.files.filter((_, j) => j !== i) }))} style={{ background: "none", border: "none", cursor: "pointer", color: "inherit", marginLeft: 4 }}>✕</button>
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
           <div className="bd field-head" style={{ borderTop: "1px solid var(--line2)", marginBottom: 0 }}>
             {/* 점검·개선안은 왼쪽, 저장·상신은 오른쪽 — 글을 다듬는 일과 넘기는 일을 갈라 둔다 */}
@@ -443,6 +464,11 @@ export default function Approvals() {
                 </div>
               </div>
               <div style={{ borderTop: "1px solid var(--line)", paddingTop: 12, lineHeight: 1.7 }} dangerouslySetInnerHTML={{ __html: richHtml(viewing.content) || "<span class='muted'>본문 없음</span>" }} />
+              {!!viewing.files?.length && (
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }} data-testid="v-files">
+                  {viewing.files.map((f, i) => <a key={i} className="badge s-info" href={f.url} target="_blank" rel="noreferrer" style={{ textDecoration: "none", padding: "5px 10px" }}>📎 {f.name}</a>)}
+                </div>
+              )}
             </div>
             {vCanReassign && (
               <div className="modal-f" style={{ gap: 6, alignItems: "center" }}>

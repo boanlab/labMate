@@ -107,6 +107,7 @@ class ApprovalIn(BaseModel):
     deduct_account: str = ""
     content: str = ""
     source_ref: str = ""                                           # 외부 연결(예: leave:<id>)
+    files: list[dict] = Field(default_factory=list)                # 첨부 [{name,url}]
     draft: bool = False                                     # 임시저장 여부
     approver_ids: list[str] = Field(default_factory=list)   # 결재선
 
@@ -135,6 +136,7 @@ class ApprovalOut(BaseModel):
     content: str
     steps: list[dict]
     status: str
+    files: list[dict] = Field(default_factory=list)
     created_at: datetime | None = None
     model_config = {"from_attributes": True}
 

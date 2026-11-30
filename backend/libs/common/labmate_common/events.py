@@ -36,6 +36,7 @@ from .tenancy import current_org
 log = logging.getLogger("labmate.events")
 
 APPROVAL_STREAM = "labmate:approvals"
+MAX_DELIVERIES = 20             # 이만큼 거듭 실패하면 dead-letter 로 옮기고 넘어간다(무한 재시도 방지)
 STREAM_MAXLEN = 50_000          # 대략값(~) — 오래된 이벤트는 잘라 낸다(소비 측은 desired state 라 문제없음)
 
 
@@ -94,11 +95,25 @@ def _consumer_name() -> str:
     return f"{socket.gethostname()}-{os.getpid()}"
 
 
+def _deliveries(r: redis.Redis, stream: str, group: str, msg_id: str) -> int:
+    try:
+        info = r.xpending_range(stream, group, min=msg_id, max=msg_id, count=1)
+        return int(info[0]["times_delivered"]) if info else 0
+    except (redis.ResponseError, KeyError, IndexError):
+        return 0
+
+
 def _handle(stream: str, group: str, handler, r: redis.Redis, entries, session_factory) -> tuple[int, int]:
     ok = bad = 0
     for msg_id, fields in entries:
         if not fields:                  # 이미 잘려 나간 pending
             r.xack(stream, group, msg_id)
+            continue
+        if _deliveries(r, stream, group, msg_id) > MAX_DELIVERIES:
+            # 계속 실패하는 이벤트 — 따로 남겨 두고(운영자가 확인) 뒤의 이벤트를 막지 않게 넘어간다
+            r.xadd(f"{stream}:dead:{group}", {**fields, "id": msg_id}, maxlen=10_000, approximate=True)
+            r.xack(stream, group, msg_id)
+            log.error("event %s %s: %d회 실패 — dead-letter(%s:dead:%s)로 옮김", stream, msg_id, MAX_DELIVERIES, stream, group)
             continue
         payload = json.loads(fields.get("data") or "{}")
         token = current_org.set(payload.get("org") or None)
@@ -136,7 +151,7 @@ def consume_once(stream: str, group: str, handler: Callable[[Session, dict], Non
     except redis.ResponseError:
         pass
     ok = bad = 0
-    pending = r.xreadgroup(group, me, {stream: "0"}, count=100) or []
+    pending = r.xreadgroup(group, me, {stream: "0"}, count=500) or []
     had_pending = False
     for _s, entries in pending:         # 받아 놓고 처리 못 한 것 먼저
         had_pending = had_pending or bool(entries)

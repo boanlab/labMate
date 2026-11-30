@@ -344,6 +344,12 @@ def philosophy_categories(_: CurrentUser = Depends(_require_prof)):
     return {"categories": CATEGORIES}
 
 
+def _require_feature(db: Session, key: str) -> None:
+    """기능별 스위치 — 관리자가 끈 기능은 과금되는 호출을 하지 않는다."""
+    if not (cfg(db, "ai_features") or {}).get(key):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "이 기능은 관리자가 꺼 두었습니다.")
+
+
 @router.get("/philosophy/interview", response_model=schemas.TurnOut)
 def interview_history(category: str, user: CurrentUser = Depends(_require_prof), db: Session = Depends(get_db)):
     rows = db.scalars(select(InterviewTurn)
@@ -354,6 +360,7 @@ def interview_history(category: str, user: CurrentUser = Depends(_require_prof),
 
 @router.post("/philosophy/interview", response_model=schemas.TurnOut)
 async def interview_step(body: schemas.TurnIn, user: CurrentUser = Depends(_require_prof), db: Session = Depends(get_db)):
+    _require_feature(db, "philosophy")
     if body.category not in CATEGORIES:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "알 수 없는 주제입니다")
     rows = list(db.scalars(select(InterviewTurn)
@@ -390,6 +397,7 @@ def interview_reset(category: str, user: CurrentUser = Depends(_require_prof), d
 
 @router.post("/philosophy/extract", response_model=schemas.ExtractOut)
 async def philosophy_extract(category: str, user: CurrentUser = Depends(_require_prof), db: Session = Depends(get_db)):
+    _require_feature(db, "philosophy")
     """대화에서 지침 초안을 뽑는다. 저장은 하되 approved=False — 교수가 검토해야 학생에게 반영된다."""
     rows = list(db.scalars(select(InterviewTurn)
                            .where(InterviewTurn.user_id == user.id, InterviewTurn.category == category)
@@ -494,6 +502,8 @@ async def compare(body: dict, user: CurrentUser = Depends(require_roles("admin")
     import asyncio
     import time
 
+    if not cfg(db, "ai_enabled"):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "AI 멘토가 꺼져 있습니다.")
     cap = float(cfg(db, "ai_monthly_cost_cap_usd") or 0)       # 비교도 사용량에 잡히므로 월 상한을 따른다
     if cap and _month_cost(db) >= cap:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, f"이번 달 AI 사용 한도(${cap:g})를 다 썼습니다.")
@@ -522,7 +532,17 @@ async def compare(body: dict, user: CurrentUser = Depends(require_roles("admin")
         return {"model": mid, "ok": True, "text": out["text"], "cost_usd": out["cost_usd"],
                 "tokens": out["prompt_tokens"] + out["completion_tokens"], "seconds": round(time.monotonic() - t0, 1)}
 
-    results = await asyncio.gather(*[one(m) for m in ids])
+    if cap:
+        # 월 상한이 있으면 한 모델씩 — 동시에 부르면 한도를 넘겨 쓸 수 있다
+        results = []
+        for m in ids:
+            if _month_cost(db) >= cap:
+                results.append({"model": m, "ok": False, "detail": f"이번 달 사용 한도(${cap:g})에 닿아 건너뜀"})
+                continue
+            results.append(await one(m))
+            db.flush()
+    else:
+        results = await asyncio.gather(*[one(m) for m in ids])
     db.commit()
     return {"sample": text, "results": list(results)}
 

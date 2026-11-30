@@ -26,6 +26,7 @@ async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
     add_columns(engine, [
         ("posts", "min_role", "VARCHAR(20) DEFAULT ''"),   # 게시판 공개 범위(직급 이상 접근 제어)
+        ("approvals", "files", "JSON DEFAULT '[]'::json"),   # 결재 첨부
         # 작성/수정 이력 — 마지막 수정자·수정일(+회의록 작성일)
         ("notices", "updated_by", "VARCHAR(32) DEFAULT ''"), ("notices", "updated_at", "TIMESTAMPTZ DEFAULT now()"),
         ("posts", "updated_by", "VARCHAR(32) DEFAULT ''"), ("posts", "updated_at", "TIMESTAMPTZ DEFAULT now()"),
