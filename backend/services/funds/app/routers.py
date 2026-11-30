@@ -14,8 +14,8 @@ from labmate_common.deps import CurrentUser, get_current_user
 
 from . import schemas
 from .masters import DEFAULTS
-from .models import Budget, BudgetLog, Expense, Participation, Payslip
-from .periods import STUDENT_PAYROLL_CAT, current_year, periods_of, year_of
+from .models import Budget, BudgetLog, Expense, Participation, Payslip, YearClose
+from .periods import COUNTED, STUDENT_PAYROLL_CAT, closes_of, current_year, is_closed, periods_of, year_of
 
 router = APIRouter()
 FINANCE_ADMIN = ("prof", "staff", "admin")   # 예산·인건비 관리·승인 권한
@@ -54,6 +54,12 @@ def _valid_year(db: Session, project_id: str, year_no: int) -> int:
     return year_no
 
 
+def _guard_open(db: Session, project_id: str, year_no: int, what: str) -> None:
+    """마감한 연차는 고치지 못한다 — 정산이 끝난 숫자가 바뀌지 않게."""
+    if is_closed(db, project_id, year_no):
+        raise HTTPException(409, f"{year_no}차는 마감된 연차라 {what}할 수 없습니다 — 지도교수가 마감을 풀어야 합니다")
+
+
 def _available(b: Budget) -> int:
     return (b.allocated or 0) + (b.carry_in or 0) - (b.carry_out or 0) - (b.spent or 0)
 
@@ -82,7 +88,12 @@ def list_periods(project_id: str, user: CurrentUser = Depends(get_current_user),
     if not _fin_admin(user):
         raise HTTPException(403, "예산 조회 권한이 없습니다")
     cur = current_year(db, project_id)
-    return [schemas.PeriodOut(year_no=p.year_no, start=p.start, end=p.end, current=p.year_no == cur) for p in periods_of(db, project_id)]
+    cl = closes_of(db, project_id)
+    return [schemas.PeriodOut(year_no=p.year_no, start=p.start, end=p.end, current=p.year_no == cur,
+                              closed=p.year_no in cl, closed_by=cl[p.year_no].by_id if p.year_no in cl else "",
+                              closed_at=cl[p.year_no].at if p.year_no in cl else None,
+                              closed_reason=cl[p.year_no].reason if p.year_no in cl else "")
+            for p in periods_of(db, project_id)]
 
 
 @router.post("/budgets/set", response_model=schemas.BudgetOut)
@@ -93,6 +104,7 @@ def set_budget(body: schemas.BudgetSetIn, user: CurrentUser = Depends(get_curren
     yr = _valid_year(db, body.project_id, body.year_no if body.year_no is not None else current_year(db, body.project_id))
     b = _budget_row(db, body.project_id, body.category, yr)
     if b.allocated != body.allocated:
+        _guard_open(db, body.project_id, yr, "편성을 바꿀")
         reason = body.reason or "시트 일괄 편성"
         db.add(BudgetLog(budget_id=b.id, project_id=b.project_id, category=b.category, year_no=yr,
                          before=b.allocated, after=body.allocated, reason=reason, by_id=user.id))
@@ -125,6 +137,8 @@ def update_budget(bid: str, body: schemas.BudgetIn, user: CurrentUser = Depends(
     if not b:
         raise HTTPException(404, "예산 없음")
     before = b.allocated
+    if body.allocated != before:
+        _guard_open(db, b.project_id, b.year_no, "편성을 바꿀")
     if body.allocated != before:        # 편성액 변경 시 사유 이력 기록
         if not body.reason.strip():
             raise HTTPException(400, "편성액 변경 시 사유를 입력하세요")
@@ -156,6 +170,8 @@ def carryover(body: schemas.CarryoverIn, user: CurrentUser = Depends(get_current
     to_year = body.from_year + 1
     if not any(p.year_no == to_year for p in periods_of(db, body.project_id)):
         raise HTTPException(400, f"{to_year}차 연차가 없습니다 — 마지막 연차는 이월할 곳이 없습니다")
+    _guard_open(db, body.project_id, body.from_year, "이월")
+    _guard_open(db, body.project_id, to_year, "이월")
     src = _budget_row(db, body.project_id, body.category, body.from_year, lock=True)
     dst = _budget_row(db, body.project_id, body.category, to_year, lock=True)
     if body.amount > 0:
@@ -186,6 +202,77 @@ def budget_logs(user: CurrentUser = Depends(get_current_user), db: Session = Dep
 
 
 # ── 연구비집행: 교수·행정·위임만 등록(화면 /expenses 와 같은 범위) ──
+# ── 연차 마감·정산 ──
+def _settlement(db: Session, project_id: str, year_no: int) -> schemas.SettlementOut:
+    per = next((p for p in periods_of(db, project_id) if p.year_no == year_no), None)
+    cl = closes_of(db, project_id).get(year_no)
+    rows = []
+    for b in db.scalars(select(Budget).where(Budget.project_id == project_id, Budget.year_no == year_no).order_by(Budget.category)):
+        spent = b.allocated if b.category == "간접비" else (b.spent or 0)      # 간접비는 편성 전액을 집행으로 본다
+        rows.append(schemas.SettlementRow(category=b.category, allocated=b.allocated or 0, carry_in=b.carry_in or 0,
+                                          carry_out=b.carry_out or 0, spent=spent,
+                                          balance=(b.allocated or 0) + (b.carry_in or 0) - (b.carry_out or 0) - spent))
+    exps = list(db.scalars(select(Expense).where(Expense.project_id == project_id, Expense.year_no == year_no)
+                           .order_by(Expense.claim_date, Expense.created_at)))
+    pay: dict[str, int] = {}
+    for sl in db.scalars(select(Payslip).where(Payslip.project_id == project_id, Payslip.status == "지급")):
+        if year_of(db, project_id, date(int(sl.month[:4]), int(sl.month[5:7]), 1)) == year_no:
+            pay[sl.month] = pay.get(sl.month, 0) + (sl.amount or 0)
+    return schemas.SettlementOut(
+        project_id=project_id, year_no=year_no, start=per.start if per else None, end=per.end if per else None,
+        closed=cl is not None, closed_at=cl.at if cl else None, rows=rows,
+        expenses=[{"id": e.id, "claim_date": e.claim_date.isoformat() if e.claim_date else "", "category": e.category,
+                   "subcategory": e.subcategory, "title": e.title, "amount": e.amount, "status": e.status}
+                  for e in exps if e.status in COUNTED or e.status in ("작성중", "상신")],
+        payroll=[{"month": m, "amount": a} for m, a in sorted(pay.items())],
+        pending=sum(1 for e in exps if e.status in ("작성중", "상신")))
+
+
+@router.get("/budgets/settlement", response_model=schemas.SettlementOut)
+def settlement(project_id: str, year_no: int, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    """연차 정산 — 비목별 편성·이월·집행·잔액, 그 연차 집행 내역과 월별 인건비 지급."""
+    if not _fin_admin(user):
+        raise HTTPException(403, "예산 조회 권한이 없습니다")
+    return _settlement(db, project_id, _valid_year(db, project_id, year_no))
+
+
+@router.post("/budgets/close", response_model=list[schemas.PeriodOut])
+def close_year(body: schemas.YearCloseIn, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    """연차 마감(지도교수·행정) — 결재 중 집행이 남아 있으면 먼저 끝내야 한다."""
+    if user.role not in ("prof", "staff"):
+        raise HTTPException(403, "연차 마감은 지도교수·행정만 할 수 있습니다")
+    per = next((p for p in periods_of(db, body.project_id) if p.year_no == body.year_no), None)
+    if not per:
+        raise HTTPException(400, "그 연차가 없습니다 — 과제 기간을 먼저 넣으세요")
+    if is_closed(db, body.project_id, body.year_no):
+        raise HTTPException(409, f"{body.year_no}차는 이미 마감했습니다")
+    st = _settlement(db, body.project_id, body.year_no)
+    if st.pending:
+        raise HTTPException(409, f"{body.year_no}차에 결재 중(작성중·상신) 집행이 {st.pending}건 있습니다 — 승인·반려·삭제한 뒤 마감하세요")
+    db.add(YearClose(project_id=body.project_id, year_no=body.year_no, start=per.start, end=per.end,
+                     by_id=user.id, reason=body.reason.strip()))
+    left = sum(r.balance for r in st.rows)
+    record(db, user, "연차 마감", f"{body.project_id} {body.year_no}차", f"잔액 {left:,}원 {body.reason}".strip())
+    db.commit()
+    return list_periods(body.project_id, user, db)
+
+
+@router.post("/budgets/reopen", response_model=list[schemas.PeriodOut])
+def reopen_year(body: schemas.YearCloseIn, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    """연차 마감 해제 — 지도교수만, 사유 필수(감사로그)."""
+    if user.role != "prof":
+        raise HTTPException(403, "마감 해제는 지도교수만 할 수 있습니다")
+    if not body.reason.strip():
+        raise HTTPException(400, "마감 해제 사유를 입력하세요")
+    c = closes_of(db, body.project_id).get(body.year_no)
+    if not c:
+        raise HTTPException(409, f"{body.year_no}차는 마감되어 있지 않습니다")
+    db.delete(c)
+    record(db, user, "연차 마감 해제", f"{body.project_id} {body.year_no}차", body.reason.strip())
+    db.commit()
+    return list_periods(body.project_id, user, db)
+
+
 @router.get("/expenses", response_model=list[schemas.ExpenseOut])
 def list_expenses(user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
     q = select(Expense).order_by(Expense.created_at.desc())
@@ -211,6 +298,7 @@ def create_expense(body: schemas.ExpenseIn, user: CurrentUser = Depends(get_curr
         raise HTTPException(403, "연구비 집행 등록 권한이 없습니다")
     approval = _approval_on(db)
     yr = year_of(db, body.project_id, body.claim_date)          # 집행일이 속한 연차 예산에서 쓴다
+    _guard_open(db, body.project_id, yr, "집행을 등록")
     _check_budget(db, body.project_id, body.category, body.amount, yr)
     e = Expense(by_id=user.id, status="작성중" if approval else "집행", year_no=yr, **body.model_dump())
     db.add(e); db.flush()
@@ -260,6 +348,7 @@ def update_expense(eid: str, body: schemas.ExpenseIn, user: CurrentUser = Depend
     if e.by_id != user.id and not _fin_admin(user):
         raise HTTPException(403, "수정 권한이 없습니다")
     _guard_in_approval(db, e, "수정")
+    _guard_open(db, e.project_id, e.year_no, "집행을 수정")
     counted = e.status in ("집행", "승인", "지급")                       # 예산에 이미 반영된 상태인가
     if counted:
         _apply_budget_spend(db, e.project_id, e.category, -e.amount, e.year_no)    # 기존 집행액 되돌림
@@ -267,6 +356,7 @@ def update_expense(eid: str, body: schemas.ExpenseIn, user: CurrentUser = Depend
     for k, v in body.model_dump(exclude_unset=True).items():       # 보낸 필드만 갱신
         setattr(e, k, v)
     e.year_no = year_of(db, e.project_id, e.claim_date)            # 집행일을 바꾸면 연차도 따라간다
+    _guard_open(db, e.project_id, e.year_no, "집행을 옮길")
     db.flush()
     _check_budget(db, e.project_id, e.category, e.amount, e.year_no, exclude_id=e.id)
     record(db, user, "집행 수정", e.title, f"{before} → {e.category} {e.amount:,}원")
@@ -287,6 +377,7 @@ def delete_expense(eid: str, user: CurrentUser = Depends(get_current_user), db: 
     if e.by_id != user.id and not _fin_admin(user):
         raise HTTPException(403, "삭제 권한이 없습니다")
     _guard_in_approval(db, e, "삭제")
+    _guard_open(db, e.project_id, e.year_no, "집행을 삭제")
     if e.status in ("집행", "승인", "지급"):                             # 예산에 반영된 건만 되돌린다
         _apply_budget_spend(db, e.project_id, e.category, -e.amount, e.year_no)
     record(db, user, "집행 삭제", e.title, f"{e.category} {e.amount:,}원 ({e.status})")
@@ -307,6 +398,7 @@ def submit_expense(eid: str, user: CurrentUser = Depends(get_current_user), db: 
         raise HTTPException(404, "청구 없음")
     if e.status not in ("작성중", "반려"):
         raise HTTPException(409, "작성중이거나 반려된 건만 상신할 수 있습니다")
+    _guard_open(db, e.project_id, e.year_no, "상신")
     if e.amount > 0 and not e.files:              # 증빙 미첨부 시 상신 차단
         raise HTTPException(400, "증빙 파일을 첨부해야 상신할 수 있습니다")
     return e
@@ -527,6 +619,7 @@ def confirm_month(month: str, user: CurrentUser = Depends(get_current_user), db:
     for pid in set(list(prev_by_proj.keys()) + list(new_by_proj.keys())):
         delta = new_by_proj.get(pid, 0) - prev_by_proj.get(pid, 0)
         if delta:
+            _guard_open(db, pid, _month_year(db, pid, month), f"{month} 인건비를 확정")
             _apply_budget_spend(db, pid, STUDENT_PAYROLL_CAT, delta, _month_year(db, pid, month))
     record(db, user, "인건비 지급확정", month, f"{confirmed}건")
     db.commit()
@@ -554,6 +647,7 @@ def unconfirm_month(month: str, user: CurrentUser = Depends(get_current_user), d
             sl.status = "예정"
         n += 1
     for pid, amt in by_proj.items():
+        _guard_open(db, pid, _month_year(db, pid, month), f"{month} 지급확정을 취소")
         _apply_budget_spend(db, pid, STUDENT_PAYROLL_CAT, -amt, _month_year(db, pid, month))
     record(db, user, "인건비 지급확정 취소", month, f"{n}건")
     db.commit()

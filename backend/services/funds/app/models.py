@@ -45,6 +45,22 @@ class GrantPeriod(OrgScoped, Base):
     end: Mapped[date] = mapped_column(Date)
 
 
+class YearClose(OrgScoped, Base):
+    """연차 마감 — 마감한 연차는 편성·집행·이월·인건비 확정을 막는다(지도교수만 풀 수 있다).
+
+    연차 번호는 순번이라 과제 기간이 바뀌면 밀린다. 그래서 마감할 때의 구간(시작·종료)도 적어 두고,
+    기간이 바뀌면 같은 구간을 가진 새 연차로 옮긴다(구간이 달라지면 마감이 풀린다 — periods.py)."""
+    __tablename__ = "year_closes"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    project_id: Mapped[str] = mapped_column(String(32), index=True)
+    year_no: Mapped[int] = mapped_column(Integer)
+    start: Mapped[date] = mapped_column(Date)
+    end: Mapped[date] = mapped_column(Date)
+    by_id: Mapped[str] = mapped_column(String(32), default="")     # 빈 값 = 과제 종료로 자동 마감
+    reason: Mapped[str] = mapped_column(String(200), default="")
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class Expense(OrgScoped, SoftDelete, Base):
     __tablename__ = "expenses"
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)

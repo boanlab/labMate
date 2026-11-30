@@ -268,6 +268,19 @@ export default function Projects({ kind = "grant" }: { kind?: "grant" | "activit
       setAdding(false); setEditId(""); setForm(emptyForm); load();
     } catch (e) { setErr(apiError(e)); }
   }
+  // 연구과제 종료 — 읽기 전용 + 모든 연차 예산 마감(서버). 다시 열기는 지도교수만
+  async function closeGrant() {
+    if (!open) return;
+    if (!await confirmDialog(`'${open.name}' 과제를 종료할까요?\n\n· 과제 정보·세부업무·마일스톤이 읽기 전용이 됩니다\n· 모든 연차 예산이 마감되어 집행·편성·이월이 막힙니다\n· 지도교수만 다시 열 수 있습니다`)) return;
+    try { const r = await api.post<Project>(`/projects/projects/${open.id}/close`); setOpen(r.data); load(); setErr(""); }
+    catch (e) { setErr(apiError(e)); }
+  }
+  async function reopenGrant() {
+    if (!open) return;
+    if (!await confirmDialog(`'${open.name}' 과제를 다시 열까요?\n(마감된 연차 예산은 그대로입니다 — 필요한 연차만 예산 화면에서 마감을 푸세요)`)) return;
+    try { const r = await api.post<Project>(`/projects/projects/${open.id}/reopen`); setOpen(r.data); load(); setErr(""); }
+    catch (e) { setErr(apiError(e)); }
+  }
   async function delDetail() {
     if (!open) return;
     if (open.code && open.code.trim()) {                 // 관리코드 있으면 코드 입력 확인(실수 방지)
@@ -345,15 +358,16 @@ export default function Projects({ kind = "grant" }: { kind?: "grant" | "activit
     });
   }
   const progress = () => { if (!tasks.length) return 0; return Math.round(tasks.filter((t) => t.status === "완료").length / tasks.length * 100); };
-  const canTasks = canManageWork || (!!open && !!me && [open.lead_id, open.pm_id, ...(open.members || [])].includes(me.id));
+  const closedG = isGrant && open?.status === "종료";   // 종료한 연구과제는 읽기 전용(서버도 409)
+  const canTasks = !closedG && (canManageWork || (!!open && !!me && [open.lead_id, open.pm_id, ...(open.members || [])].includes(me.id)));
   // 수정·삭제·이동: 교수·행정·위임·책임자·실무담당, 참여 연구원은 본인이 추가했거나 맡은 업무만
   // 담당자도 자기 업무를 옮기고 고칠 수 있다(서버 _can_manage_task 와 같은 기준)
-  const canEditTask = (t: Task) => canManageWork || (!!open && !!me && [open.lead_id, open.pm_id].includes(me.id)) || t.by_id === me?.id || t.assignee_id === me?.id;
+  const canEditTask = (t: Task) => !closedG && (canManageWork || (!!open && !!me && [open.lead_id, open.pm_id].includes(me.id)) || t.by_id === me?.id || t.assignee_id === me?.id);
   // 수정·삭제: 교수·위임 또는 책임자·담당자(연구과제·활동 동일)
   const canEdit = canManageProject || (!!open && !!me && [open.lead_id, open.pm_id].includes(me.id));
   // 상태 산정: 연구과제=해당 연도 기간 / 활동=총 기간
   const liveStatus = (p: Project) => isGrant
-    ? grantAutoStatus(p.meta?.year_start || "", p.meta?.year_end || "", p.start || "", p.end || "")
+    ? (p.status === "종료" ? "종료" : grantAutoStatus(p.meta?.year_start || "", p.meta?.year_end || "", p.start || "", p.end || ""))
     : autoStatus(p.start || "", p.end || "");
   const ql = q.trim().toLowerCase();
   const shown = items
@@ -386,11 +400,15 @@ export default function Projects({ kind = "grant" }: { kind?: "grant" | "activit
       <div data-testid="page-project-detail">
         <PageHeader crumb={`업무 › ${LABEL}`} title={`${open.code} · ${open.name}`} action={
           <span style={{ display: "flex", gap: 6 }}>
-            {canEdit && <button className="btn ghost" data-testid="proj-edit" onClick={() => startEdit(open)}>수정</button>}
+            {canEdit && !closedG && <button className="btn ghost" data-testid="proj-edit" onClick={() => startEdit(open)}>수정</button>}
+            {isGrant && !closedG && (canManageProject || me?.role === "staff") &&
+              <button className="btn ghost" data-testid="proj-close" onClick={closeGrant}>과제 종료</button>}
+            {closedG && me?.role === "prof" && <button className="btn ghost" data-testid="proj-reopen" onClick={reopenGrant}>다시 열기</button>}
             <button className="btn ghost" data-testid="proj-back" onClick={backToList}>목록</button>
           </span>
         } />
         {err && <div className="form-err">{err}</div>}
+        {closedG && <div className="io" data-testid="proj-closed-banner" style={{ marginBottom: 12 }}>종료한 연구과제입니다 — 읽기 전용이며 모든 연차 예산이 마감되었습니다.{me?.role === "prof" ? " 고치려면 '다시 열기'를 누르세요." : ""}</div>}
 
         <div className={isGrant ? "pdgrid" : ""} style={{ marginBottom: 14 }}>
           <Card title={`${LABEL} 정보`} extra={<a style={{ cursor: "pointer", fontSize: 12 }} data-testid="proj-allinfo" onClick={() => setAllInfo(true)}>모두 보기 →</a>}>
@@ -686,7 +704,7 @@ export default function Projects({ kind = "grant" }: { kind?: "grant" | "activit
       )}
       <div style={{ marginBottom: 10, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
         <Chips testid="proj-filter" value={filter} onChange={setFilter}
-          items={["진행 중", "예정", "완료", "전체"].map((f) => ({ key: f, count: f === "전체" ? items.length : items.filter((p) => liveStatus(p) === f).length }))} />
+          items={(isGrant ? ["진행 중", "예정", "완료", "종료", "전체"] : ["진행 중", "예정", "완료", "전체"]).map((f) => ({ key: f, count: f === "전체" ? items.length : items.filter((p) => liveStatus(p) === f).length }))} />
         <input className="tsearch" data-testid="proj-search" aria-label="연구과제·프로젝트 검색" placeholder={`${LABEL} 검색 (코드·명칭·기관·담당자)`} value={q} onChange={(e) => setQ(e.target.value)} style={{ marginLeft: "auto", maxWidth: 280 }} />
       </div>
       <div className="card scroll" ref={listRef}>

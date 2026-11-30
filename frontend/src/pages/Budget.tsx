@@ -6,14 +6,19 @@ import { useAuth } from "../auth/AuthContext";
 import { PageHeader, Card, Chips, won, statusClass, Req, wonKo } from "../ui/kit";
 import { useColumnResize, useTableSort } from "../ui/tableTools";
 import { useConfig, names } from "../api/config";
-import { promptDialog } from "../ui/dialog";
+import { promptDialog, confirmDialog } from "../ui/dialog";
+import * as XLSX from "xlsx";
 
 
 interface Budget { id: string; project_id: string; category: string; year_no: number; allocated: number; carry_in: number; carry_out: number; spent: number; }
-interface Period { year_no: number; start: string; end: string; current: boolean; }
+interface Period { year_no: number; start: string; end: string; current: boolean; closed?: boolean; closed_at?: string | null; closed_reason?: string; }
+interface Settlement { year_no: number; start: string | null; end: string | null; closed: boolean; pending: number;
+  rows: { category: string; allocated: number; carry_in: number; carry_out: number; spent: number; balance: number }[];
+  expenses: { id: string; claim_date: string; category: string; subcategory: string; title: string; amount: number; status: string }[];
+  payroll: { month: string; amount: number }[]; }
 interface Project { id: string; code: string; name: string; agency: string; category: string; status: string; start: string | null; end: string | null; meta?: Record<string, any>; }
 const STD_FB = ["인건비", "학생인건비", "장비비", "재료비", "연구활동비", "연구수당", "간접비"];
-const FILTERS = ["진행 중", "예정", "완료", "전체"];
+const FILTERS = ["진행 중", "예정", "완료", "종료", "전체"];
 function autoStatus(start: string | null, end: string | null): string {
   const today = todayKST();
   if (start && today < start) return "예정";
@@ -22,6 +27,7 @@ function autoStatus(start: string | null, end: string | null): string {
 }
 // 연구과제 상태는 해당 연도 기간 기준(미입력 시 총 과제기간)
 function grantAutoStatus(p: Project): string {
+  if (p.status === "종료") return "종료";
   const m = p.meta || {};
   if (m.year_start || m.year_end) return autoStatus(m.year_start || "", m.year_end || "");
   return autoStatus(p.start, p.end);
@@ -44,6 +50,7 @@ export default function BudgetPage() {
   const [periods, setPeriods] = useState<Period[]>([]);
   const [yr, setYr] = useState<number | null>(null);
   const canCarry = !!me && ["prof", "staff"].includes(me.role);
+  const [settle, setSettle] = useState<Settlement | null>(null);   // 정산 보기(열려 있을 때만)
 
   async function load() {
     try {
@@ -88,6 +95,38 @@ export default function BudgetPage() {
   const allocOf = (pid: string, category: string) => rowsOf(pid).find((b) => b.category === category && b.year_no === (yr ?? 0)) || { ...EMPTY_B, category };
   const carryNet = (b: { carry_in: number; carry_out: number }) => (b.carry_in || 0) - (b.carry_out || 0);
   const curPeriod = periods.find((p) => p.year_no === yr);
+  const yrClosed = !!curPeriod?.closed;          // 마감한 연차는 편성·이월을 막는다(서버도 409)
+  async function reloadPeriods() {
+    const r = await api.get<Period[]>(`/funds/budgets/periods?project_id=${sel}`); setPeriods(r.data);
+  }
+  async function closeYear() {
+    if (!await confirmDialog(`${yr}차를 마감할까요?\n마감하면 이 연차의 편성·집행·이월·인건비 확정이 막힙니다(지도교수만 풀 수 있음).\n남은 잔액은 정산 보기에 그대로 표시됩니다.`)) return;
+    const why = await promptDialog("마감 메모(선택)", "", { title: `${yr}차 마감` });
+    if (why === null) return;
+    try { await api.post("/funds/budgets/close", { project_id: sel, year_no: yr, reason: why }); setErr(""); await reloadPeriods(); }
+    catch (e) { setErr(apiError(e)); }
+  }
+  async function reopenYear() {
+    const why = await promptDialog(`${yr}차 마감을 풀 사유(필수, 감사로그에 남습니다)`, "", { title: "마감 해제" });
+    if (!why?.trim()) return;
+    try { await api.post("/funds/budgets/reopen", { project_id: sel, year_no: yr, reason: why }); setErr(""); await reloadPeriods(); }
+    catch (e) { setErr(apiError(e)); }
+  }
+  async function openSettle() {
+    try { setSettle((await api.get<Settlement>(`/funds/budgets/settlement?project_id=${sel}&year_no=${yr}`)).data); }
+    catch (e) { setErr(apiError(e)); }
+  }
+  function exportSettle() {
+    if (!settle || !proj) return;
+    const wb = XLSX.utils.book_new();
+    const sum = settle.rows.map((r) => ({ 비목: r.category, 편성: r.allocated, 이월받음: r.carry_in, 이월보냄: r.carry_out, 집행: r.spent, 잔액: r.balance }));
+    const t = settle.rows.reduce((a, r) => ({ 편성: a.편성 + r.allocated, 이월받음: a.이월받음 + r.carry_in, 이월보냄: a.이월보냄 + r.carry_out, 집행: a.집행 + r.spent, 잔액: a.잔액 + r.balance }), { 편성: 0, 이월받음: 0, 이월보냄: 0, 집행: 0, 잔액: 0 });
+    sum.push({ 비목: "합계", ...t });
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sum), "비목별 정산");
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(settle.expenses.map((e) => ({ 집행일: e.claim_date, 비목: e.category, 세목: e.subcategory, 내용: e.title, 금액: e.amount, 상태: e.status }))), "집행 내역");
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(settle.payroll.map((p) => ({ 월: p.month, 학생인건비_지급: p.amount }))), "학생인건비");
+    XLSX.writeFile(wb, `정산-${proj.code}-${settle.year_no}차.xlsx`);
+  }
   const hasNext = periods.some((p) => p.year_no === (yr ?? 0) + 1);
   async function carry(c: string) {
     const b = allocOf(sel, c);
@@ -175,13 +214,19 @@ export default function BudgetPage() {
         <Card testid="budget-detail" title={<>{proj.code} <span className="muted small">{proj.name}</span></>} extra={
           isAdmin && (editing
             ? <span style={{ display: "flex", gap: 6 }}><button className="btn primary sm" data-testid="bg-save" onClick={saveEdit}>저장</button><button className="btn ghost sm" onClick={() => setEditing(false)}>취소</button></span>
-            : <button className="btn primary sm" data-testid="bg-edit" onClick={startEdit}>예산 편성</button>)
+            : <span style={{ display: "flex", gap: 6 }}>
+                {!!periods.length && <button className="btn ghost sm" data-testid="bg-settle" onClick={openSettle}>정산 보기</button>}
+                {canCarry && !!periods.length && !yrClosed && <button className="btn ghost sm" data-testid="bg-close-year" onClick={closeYear}>{yr}차 마감</button>}
+                {me?.role === "prof" && yrClosed && <button className="btn ghost sm" data-testid="bg-reopen-year" onClick={reopenYear}>마감 해제</button>}
+                {!yrClosed && <button className="btn primary sm" data-testid="bg-edit" onClick={startEdit}>예산 편성</button>}
+              </span>)
         }>
           {periods.length > 0 && (
             <div className="bd" style={{ paddingBottom: 0 }}>
               <Chips testid="bg-years" value={String(yr ?? 0)} onChange={(k) => { setYr(Number(k)); setEditing(false); }}
-                items={periods.map((p) => ({ key: String(p.year_no), label: `${p.year_no}차${p.current ? " · 지금" : ""}` }))} />
-              {curPeriod && <div className="muted small" style={{ marginTop: 6 }} data-testid="bg-year-range">{yr}차년도 {curPeriod.start} ~ {curPeriod.end}</div>}
+                items={periods.map((p) => ({ key: String(p.year_no), label: `${p.year_no}차${p.current ? " · 지금" : ""}${p.closed ? " 🔒" : ""}` }))} />
+              {curPeriod && <div className="muted small" style={{ marginTop: 6 }} data-testid="bg-year-range">{yr}차년도 {curPeriod.start} ~ {curPeriod.end}
+                {yrClosed && <span className="badge s-wait" data-testid="bg-year-closed" style={{ marginLeft: 6 }}>마감{curPeriod.closed_reason ? ` · ${curPeriod.closed_reason}` : ""}</span>}</div>}
             </div>
           )}
           {!periods.length && <div className="bd muted small" style={{ paddingBottom: 0 }}>과제 기간이 없어 연차를 나누지 못했습니다 — 연구과제에 총 과제기간·해당 연도 기간을 넣으면 연차별로 나뉩니다.</div>}
@@ -220,7 +265,7 @@ export default function BudgetPage() {
                     </td>
                     <td>{won(sp)}</td>
                     <td style={{ color: a - sp < 0 ? "var(--bad-text)" : "inherit" }}>{won(a - sp)}
-                      {canCarry && !editing && hasNext && c !== "간접비" && (a - sp > 0 || b.carry_out > 0) &&
+                      {canCarry && !editing && hasNext && !yrClosed && !periods.find((p) => p.year_no === (yr ?? 0) + 1)?.closed && c !== "간접비" && (a - sp > 0 || b.carry_out > 0) &&
                         <button className="btn ghost sm" data-testid={`bg-carry-btn-${c}`} style={{ marginLeft: 6 }} onClick={() => carry(c)}>이월</button>}</td>
                     <td><div className="bar" style={{ width: 70, display: "inline-block", verticalAlign: "middle" }}><i style={{ width: `${Math.min(r, 100)}%`, background: r > 90 ? "var(--bad)" : "var(--brand)" }} /></div> {r}%</td>
                   </tr>
@@ -254,6 +299,41 @@ export default function BudgetPage() {
               })()}
             </tbody>
           </table>
+          {settle && (
+            <div className="modal-ovl" onClick={(e) => { if (e.target === e.currentTarget) setSettle(null); }}>
+              <div className="modal" style={{ maxWidth: 820, width: "100%" }} data-testid="bg-settle-modal">
+                <div className="modal-h"><b>{proj.code} · {settle.year_no}차 정산</b> <span className="muted small">{settle.start} ~ {settle.end}</span>
+                  {settle.closed ? <span className="badge s-wait" style={{ marginLeft: 6 }}>마감</span> : <span className="badge s-info" style={{ marginLeft: 6 }}>진행 중</span>}</div>
+                <div className="modal-b" style={{ maxHeight: "70vh", overflow: "auto" }}>
+                  {!!settle.pending && <div className="form-err">결재 중(작성중·상신) 집행 {settle.pending}건 — 끝내야 마감할 수 있습니다</div>}
+                  <div style={{ overflowX: "auto" }}>
+                    <table className="tbl" data-testid="bg-settle-table">
+                      <thead><tr><th>비목</th><th>편성</th><th>이월받음</th><th>이월보냄</th><th>집행</th><th>잔액</th></tr></thead>
+                      <tbody>
+                        {settle.rows.map((r) => <tr key={r.category}><td><b>{r.category}</b></td><td>{won(r.allocated)}</td><td>{r.carry_in ? won(r.carry_in) : "—"}</td><td>{r.carry_out ? won(r.carry_out) : "—"}</td><td>{won(r.spent)}</td><td style={{ color: r.balance < 0 ? "var(--bad-text)" : "inherit" }}>{won(r.balance)}</td></tr>)}
+                        {(() => { const t = settle.rows.reduce((a, r) => [a[0] + r.allocated, a[1] + r.carry_in, a[2] + r.carry_out, a[3] + r.spent, a[4] + r.balance], [0, 0, 0, 0, 0]);
+                          return <tr style={{ fontWeight: 700, background: "var(--soft)" }}><td>합계</td>{t.map((v, i) => <td key={i} data-testid={i === 4 ? "bg-settle-left" : undefined}>{won(v)}</td>)}</tr>; })()}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="small" style={{ fontWeight: 700, margin: "12px 0 4px" }}>집행 내역 ({settle.expenses.length}건)</div>
+                  <div style={{ overflowX: "auto" }}>
+                    <table className="tbl"><thead><tr><th>집행일</th><th>비목</th><th>내용</th><th>금액</th><th>상태</th></tr></thead>
+                      <tbody>{settle.expenses.map((e) => <tr key={e.id}><td>{e.claim_date || "—"}</td><td>{e.category}{e.subcategory ? ` · ${e.subcategory}` : ""}</td><td>{e.title}</td><td>{won(e.amount)}</td><td><span className={statusClass(e.status)}>{e.status}</span></td></tr>)}
+                        {!settle.expenses.length && <tr><td colSpan={5} className="muted" style={{ textAlign: "center" }}>집행 없음</td></tr>}</tbody></table>
+                  </div>
+                  {!!settle.payroll.length && <>
+                    <div className="small" style={{ fontWeight: 700, margin: "12px 0 4px" }}>학생인건비 지급(월별)</div>
+                    <div className="small">{settle.payroll.map((p) => `${p.month} ${won(p.amount)}`).join(" · ")}</div>
+                  </>}
+                </div>
+                <div className="modal-f">
+                  <button className="btn primary" data-testid="bg-settle-export" onClick={exportSettle}>엑셀로 내보내기</button>
+                  <button className="btn ghost" onClick={() => setSettle(null)}>닫기</button>
+                </div>
+              </div>
+            </div>
+          )}
           {editing && (
             <div className="bd" style={{ display: "flex", gap: 8, alignItems: "center" }}>
               <label style={{ margin: 0 }}>변경 사유<Req/></label>
