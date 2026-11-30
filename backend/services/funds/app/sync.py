@@ -22,7 +22,10 @@ from sqlalchemy.orm import Session
 from labmate_common.audit import record
 from labmate_common.deps import CurrentUser
 
+from labmate_common.notifications import notify
+
 from .models import Expense
+from .periods import is_closed
 from .routers import FINANCE_ADMIN, _apply_budget_spend, _approval_on
 
 log = logging.getLogger("labmate.funds.sync")
@@ -73,6 +76,15 @@ def on_approval(db: Session, ev: dict) -> None:
     decider = ev.get("decider")
     if target == "승인" and not _authorized(decider):
         log.warning("집행 %s: 최종 결재자 권한 없음(%s) — 승인 반영 안 함", ref, decider)
+        return
+    if (e.status == "승인" or target == "승인") and is_closed(db, e.project_id, e.year_no):
+        # 마감한 연차의 집행액을 결재 결과로 바꾸면 정산이 끝난 숫자가 조용히 바뀐다 — 반영을 보류하고 알린다
+        who = CurrentUser(id=(decider or {}).get("id") or "", role="", name=(decider or {}).get("name") or "전자결재",
+                          org=ev.get("org") or "lab1")
+        record(db, who, "마감 연차 결재 반영 보류", e.title, f"{e.status}→{target} · {e.year_no}차 · 결재문서 {aid}")
+        notify(db, recipients=[e.by_id], kind="expense", title="마감 연차 결재 반영 보류",
+               body=f"'{e.title}' 결재 결과({target})가 마감된 {e.year_no}차라 집행에 반영되지 않았습니다 — 지도교수가 마감을 풀고 다시 동기화하세요",
+               link="/expenses", actor=who, ref_id=e.id)
         return
     if e.status == "승인":                          # 승인 해제(승인취소·반려 등) → 집행액 복원
         _apply_budget_spend(db, e.project_id, e.category, -e.amount, e.year_no)

@@ -48,7 +48,8 @@ function autoStatus(start: string, end: string): string {
 }
 // 연구과제 상태는 해당 연도 기간으로 산정(미입력 시 총 과제기간 폴백)
 function grantAutoStatus(yearStart: string, yearEnd: string, start: string, end: string): string {
-  if (yearStart || yearEnd) return autoStatus(yearStart, yearEnd);
+  // 총 과제기간 기준 — 연차는 총기간으로 자동으로 나뉘므로 해당 연도 기간이 끝나도 과제는 진행 중이다
+  if (!(start || end) && (yearStart || yearEnd)) return autoStatus(yearStart, yearEnd);
   return autoStatus(start, end);
 }
 // 구성원 선택 기준 기간 — 연구과제는 해당 연도 기간(폴백 총기간), 프로젝트는 총기간
@@ -93,7 +94,7 @@ export default function Projects({ kind = "grant" }: { kind?: "grant" | "activit
   const LABEL = isGrant ? "연구과제" : "프로젝트";
   const { me } = useAuth();
   // 권한 — 생성: 연구과제=교수·위임/활동=구성원 · 수정삭제: 교수·위임 또는 책임자·담당자(공통)
-  const canManageProject = !!me && (me.role === "prof" || !!me.delegated_admin);
+  const canManageProject = !!me && (["prof", "staff"].includes(me.role) || !!me.delegated_admin);   // 행정도 협약·참여연구원 관리
   const canCreate = !!me && (isGrant ? canManageProject : me.role !== "admin");
   const canManageWork = !!me && (["prof", "staff"].includes(me.role) || !!me.delegated_admin);
   const [items, setItems] = useState<Project[]>([]);
@@ -271,7 +272,17 @@ export default function Projects({ kind = "grant" }: { kind?: "grant" | "activit
   // 연구과제 종료 — 읽기 전용 + 모든 연차 예산 마감(서버). 다시 열기는 지도교수만
   async function closeGrant() {
     if (!open) return;
-    if (!await confirmDialog(`'${open.name}' 과제를 종료할까요?\n\n· 과제 정보·세부업무·마일스톤이 읽기 전용이 됩니다\n· 모든 연차 예산이 마감되어 집행·편성·이월이 막힙니다\n· 지도교수만 다시 열 수 있습니다`)) return;
+    // 결재 중 집행·미확정 인건비가 남아 있으면 먼저 보여 준다(종료하면 모든 연차가 마감돼 처리하지 못한다)
+    let warn = "";
+    try {
+      const ps = (await api.get<any[]>(`/funds/budgets/periods?project_id=${open.id}`)).data;
+      const sts = await Promise.all(ps.filter((p) => !p.closed).map((p) => api.get<any>(`/funds/budgets/settlement?project_id=${open.id}&year_no=${p.year_no}`).then((r) => r.data)));
+      const pend = sts.reduce((a, s) => a + (s.pending || 0), 0);
+      const months = sts.flatMap((s) => s.pending_payroll || []);
+      if (pend) warn += `\n\n⚠ 결재 중(작성중·상신) 집행 ${pend}건 — 종료 뒤에는 승인돼도 집행에 반영되지 않습니다`;
+      if (months.length) warn += `\n⚠ 지급확정하지 않은 학생인건비: ${months.join(", ")}`;
+    } catch { /* 연구비 권한이 없으면 건너뛴다 */ }
+    if (!await confirmDialog(`'${open.name}' 과제를 종료할까요?\n\n· 과제 정보·세부업무·마일스톤이 읽기 전용이 됩니다\n· 모든 연차 예산이 마감되어 집행·편성·이월이 막힙니다\n· 지도교수만 다시 열 수 있습니다${warn}`)) return;
     try { const r = await api.post<Project>(`/projects/projects/${open.id}/close`); setOpen(r.data); load(); setErr(""); }
     catch (e) { setErr(apiError(e)); }
   }
@@ -389,7 +400,8 @@ export default function Projects({ kind = "grant" }: { kind?: "grant" | "activit
   const cur = Math.min(page, pages - 1);
   const view = sorted.slice(cur * pageSize, cur * pageSize + pageSize);
   // 담당자·구성원 후보 — 기간 내 재직자. 수정 시 기존 담당자는 후보에서 빠져도 유지
-  const memberOpts = users.filter((u) => u.role !== "admin" && memberInProjectPeriod(u, ...formPeriod(form, isGrant)));
+  // 이미 참여자인 사람은 기간과 상관없이 보인다 — 졸업생 칩이 숨으면 빼지도 못했다
+  const memberOpts = users.filter((u) => u.role !== "admin" && (memberInProjectPeriod(u, ...formPeriod(form, isGrant)) || form.members.includes(u.id)));
   const pmOpts = (form.pm_id && !memberOpts.some((u) => u.id === form.pm_id) && users.find((u) => u.id === form.pm_id))
     ? [users.find((u) => u.id === form.pm_id)!, ...memberOpts] : memberOpts;
 
@@ -401,7 +413,7 @@ export default function Projects({ kind = "grant" }: { kind?: "grant" | "activit
         <PageHeader crumb={`업무 › ${LABEL}`} title={`${open.code} · ${open.name}`} action={
           <span style={{ display: "flex", gap: 6 }}>
             {canEdit && !closedG && <button className="btn ghost" data-testid="proj-edit" onClick={() => startEdit(open)}>수정</button>}
-            {isGrant && !closedG && (canManageProject || me?.role === "staff") &&
+            {isGrant && !closedG && ["prof", "staff"].includes(me?.role || "") &&
               <button className="btn ghost" data-testid="proj-close" onClick={closeGrant}>과제 종료</button>}
             {closedG && me?.role === "prof" && <button className="btn ghost" data-testid="proj-reopen" onClick={reopenGrant}>다시 열기</button>}
             <button className="btn ghost" data-testid="proj-back" onClick={backToList}>목록</button>

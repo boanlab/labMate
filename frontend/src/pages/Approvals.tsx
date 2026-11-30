@@ -23,7 +23,9 @@ interface Project { id: string; code: string; name: string; kind: string; start?
 function isOngoing(p: Project): boolean {
   const t = todayKST();
   const m = p.meta || {};
-  const [s, e] = (p.kind === "grant" && (m.year_start || m.year_end)) ? [m.year_start || "", m.year_end || ""] : [p.start || "", p.end || ""];
+  // 총 과제기간 기준(연차가 바뀌어도 과제는 진행 중) — 총기간이 없을 때만 해당 연도 기간
+  if ((p as any).status === "종료") return false;
+  const [s, e] = (p.kind === "grant" && !(p.start || p.end) && (m.year_start || m.year_end)) ? [m.year_start || "", m.year_end || ""] : [p.start || "", p.end || ""];
   if (s && t < s) return false;   // 예정
   if (e && t > e) return false;   // 완료
   return true;                    // 진행 중

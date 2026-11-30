@@ -53,6 +53,7 @@ run "연구노트 검색·태그"           env TAIL=2 node scripts/verify-notes
 run "연구비 집행 결재"             env TAIL=2 LM_ADMIN_EMAIL="$ADM_E" LM_ADMIN_PW="$ADM_P" node scripts/verify-expense-approval.mjs
 run "마감 알림·캘린더"             env TAIL=2 node scripts/verify-deadlines.mjs
 run "마일스톤"                       env TAIL=2 node scripts/verify-milestones.mjs
+run "연차 마감·정산·과제 종료"      env TAIL=2 node scripts/verify-year-close.mjs
 run "자산 예약 연동"               env TAIL=2 node scripts/verify-bookable.mjs
 run "전역 검색·내 할 일"           env TAIL=2 node scripts/verify-search-todo.mjs
 run "표 정렬·컬럼 폭"              env TAIL=2 node scripts/verify-table-tools.mjs

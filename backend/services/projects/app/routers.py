@@ -52,8 +52,11 @@ def _can_manage(user: CurrentUser) -> bool:
 
 
 def _can_manage_project(user: CurrentUser) -> bool:
-    """연구과제 추가/수정/삭제 — 교수·위임 연구원, 또는 시스템관리자(일괄 데이터 관리)."""
-    return user.role in ("prof", "admin") or bool(user.delegated_admin)
+    """연구과제 추가/수정/삭제 — 교수·행정(협약·참여연구원 관리)·위임 연구원, 또는 시스템관리자(일괄 데이터 관리)."""
+    return user.role in ("prof", "staff", "admin") or bool(user.delegated_admin)
+
+
+PERIOD_KEYS = ("year_start", "year_end")
 
 
 def _can_edit_pj(user: CurrentUser, p: Project) -> bool:
@@ -134,7 +137,7 @@ def _check_assignee(p: Project, uid: str) -> None:
         raise HTTPException(400, "담당자는 과제 참여자(책임자·실무담당·참여 연구원)여야 합니다 — 먼저 참여자로 추가하세요")
 
 
-def _emit_grant(db: Session, p: Project, deleted: bool = False) -> None:
+def _emit_grant(db: Session, p: Project, deleted: bool = False, by: CurrentUser | None = None) -> None:
     """연구과제 기간을 funds 에 알린다(연차별 예산·집행 구간). 프로젝트(activity)는 예산이 없어 보내지 않는다."""
     if p.kind != "grant":
         return
@@ -144,6 +147,7 @@ def _emit_grant(db: Session, p: Project, deleted: bool = False) -> None:
         "start": p.start.isoformat() if p.start else "", "end": p.end.isoformat() if p.end else "",
         "year_start": m.get("year_start") or "", "year_end": m.get("year_end") or "",
         "closed": p.status == CLOSED,          # 과제 종료 → funds 가 모든 연차를 마감한다
+        "by": {"id": by.id, "name": by.name} if by else None,   # 기간 변경으로 연차 마감이 풀리면 funds 가 기록·알림
     })
 
 
@@ -180,6 +184,13 @@ def update_project(pid: str, body: schemas.ProjectIn, user: CurrentUser = Depend
     if body.kind != p.kind and "kind" in body.model_fields_set:
         # 프로젝트 → 연구과제로 바꾸면 '연구과제는 교수·위임만 만든다'를 우회하고, 반대는 예산 연차 구간이 남는다
         raise HTTPException(400, "연구과제·프로젝트 구분은 바꿀 수 없습니다 — 새로 만드세요")
+    if p.kind == "grant" and not _can_manage_project(user):
+        # 과제 기간은 연차 구간·연차 마감을 정한다 — 책임자·실무담당 학생이 바꾸면 교수 전용인 마감 해제를 우회한다
+        sent = body.model_dump(exclude_unset=True)
+        new_meta = sent.get("meta") or {}
+        if (("start" in sent and sent["start"] != p.start) or ("end" in sent and sent["end"] != p.end)
+                or ("meta" in sent and any((new_meta.get(k) or "") != ((p.meta or {}).get(k) or "") for k in PERIOD_KEYS))):
+            raise HTTPException(403, "연구과제 기간은 지도교수·행정·위임 연구원만 바꿀 수 있습니다")
     before = set(_project_members(p))
     for k, v in body.model_dump(exclude_unset=True).items():       # 보낸 필드만 갱신(미입력 필드 보존)
         if k == "status" and v == CLOSED:
@@ -203,7 +214,7 @@ def update_project(pid: str, body: schemas.ProjectIn, user: CurrentUser = Depend
            body=f"{user.name}님이 '{p.name}' {_label}에 회원님을 참여자로 지정했습니다", link=_link, actor=user, ref_id=p.id)
     notify(db, recipients=[u for u in before if u not in after], kind="project", title=f"{_label} 제외",
            body=f"{user.name}님이 '{p.name}' {_label}에서 회원님을 제외했습니다", link=_link, actor=user, ref_id=p.id)
-    _emit_grant(db, p)
+    _emit_grant(db, p, by=user)
     db.commit()
     db.refresh(p)
     return p
@@ -214,6 +225,7 @@ def delete_project(pid: str, user: CurrentUser = Depends(get_current_user), db: 
     p = db.get(Project, pid)
     if p and not _can_edit_pj(user, p):
         raise HTTPException(403, "삭제 권한이 없습니다")
+    _guard_closed(p, "삭제")              # 종료 과제를 지우면 연차 마감·정산 기록까지 사라진다 — 다시 연 뒤에만
     if p and p.kind == "grant" and not _can_manage_project(user):
         # 연구과제 삭제는 만들 수 있는 사람(교수·위임)만 — 실무담당 학생이 과제·업무·예산 연차를 통째로 지우지 못하게
         raise HTTPException(403, "연구과제 삭제는 지도교수·위임 연구원만 할 수 있습니다")
@@ -242,8 +254,9 @@ def close_project(pid: str, user: CurrentUser = Depends(get_current_user), db: S
     p = db.get(Project, pid)
     if not p or p.kind != "grant":
         raise HTTPException(404, "연구과제 없음")
-    if not (_can_manage_project(user) or user.role == "staff"):
-        raise HTTPException(403, "과제 종료는 지도교수·행정·위임 연구원만 할 수 있습니다")
+    if user.role not in ("prof", "staff"):
+        # 모든 연차를 마감하는 일이라 연차 마감 권한(교수·행정)과 같게 — 위임 연구원은 교수만 풀 수 있는 잠금을 걸 수 없다
+        raise HTTPException(403, "과제 종료는 지도교수·행정만 할 수 있습니다")
     if p.status == CLOSED:
         raise HTTPException(409, "이미 종료한 과제입니다")
     p.status = CLOSED
@@ -251,7 +264,7 @@ def close_project(pid: str, user: CurrentUser = Depends(get_current_user), db: S
     notify(db, recipients=_project_members(p), kind="project", title="연구과제 종료",
            body=f"{user.name}님이 '{p.name}' 과제를 종료했습니다(읽기 전용)", link=f"/grants?open={p.id}", actor=user, ref_id=p.id)
     record(db, user, "연구과제 종료", p.code, f"{p.name} · 미완료 업무 {open_tasks}건")
-    _emit_grant(db, p)
+    _emit_grant(db, p, by=user)
     db.commit(); db.refresh(p)
     return p
 
@@ -268,7 +281,7 @@ def reopen_project(pid: str, user: CurrentUser = Depends(get_current_user), db: 
         raise HTTPException(409, "종료한 과제가 아닙니다")
     p.status = "진행 중"
     record(db, user, "연구과제 다시 열기", p.code, p.name)
-    _emit_grant(db, p)
+    _emit_grant(db, p, by=user)
     db.commit(); db.refresh(p)
     return p
 

@@ -168,3 +168,4 @@ class SettlementOut(BaseModel):
     expenses: list[dict] = []
     payroll: list[dict] = []
     pending: int = 0                 # 결재 중(작성중·상신) 집행 건수 — 남아 있으면 마감할 수 없다
+    pending_payroll: list[str] = []  # 지급확정하지 않은 인건비가 남은 달(마감 전 확인용 — 막지는 않는다)

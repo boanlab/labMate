@@ -27,7 +27,8 @@ function autoStatus(start?: string | null, end?: string | null): string {
 function grantAutoStatus(p?: Proj): string {
   if (!p) return "";
   const m = p.meta || {};
-  if (m.year_start || m.year_end) return autoStatus(m.year_start || null, m.year_end || null);
+  if ((p as any).status === "종료") return "완료";
+  if (!(p.start || p.end) && (m.year_start || m.year_end)) return autoStatus(m.year_start || null, m.year_end || null);   // 총기간 우선
   return autoStatus(p.start, p.end);
 }
 
@@ -153,11 +154,17 @@ const EMPTY = { project_id: projects[0]?.id || "", category: "인건비", subcat
     try { await api.delete(`/funds/expenses/${x.id}`); load(); return true; } catch (e) { setErr(apiError(e)); return false; }
   }
 
+  // 승인된 청구를 실제로 돈을 보낸 뒤 '지급'으로 — 지급된 건은 결재 승인취소로 되돌아가지 않는다
+  async function payExpense(x: Exp) {
+    if (!await confirmDialog(`'${x.title}' ${x.amount.toLocaleString()}원을 지급 처리할까요?\n(청구자에게 알림이 갑니다)`)) return;
+    try { await api.post(`/funds/expenses/${x.id}/pay`); load(); } catch (e) { setErr(apiError(e)); }
+  }
   // 과제 해당 연도 기간(미입력 시 총 기간)이 선택 연도를 포함하면 그 연도 과제로 노출
   const projInYear = (p: Proj, yr: string) => {
     const m = p.meta || {};
-    const s = ((m.year_start || m.year_end) ? (m.year_start || "") : (p.start || ""));
-    const e = ((m.year_start || m.year_end) ? (m.year_end || "") : (p.end || ""));
+    const useYear = !(p.start || p.end) && (m.year_start || m.year_end);   // 총 과제기간 우선(연차는 자동)
+    const s = useYear ? (m.year_start || "") : (p.start || "");
+    const e = useYear ? (m.year_end || "") : (p.end || "");
     return (!s || s.slice(0, 4) <= yr) && (!e || e.slice(0, 4) >= yr);
   };
   // 과제 해당 연도 기간의 최소~최대 연도를 연속 표시(최근 연도부터)
@@ -165,8 +172,8 @@ const EMPTY = { project_id: projects[0]?.id || "", category: "인건비", subcat
     let min = Infinity, max = -Infinity;
     projects.forEach((p) => {
       const m = p.meta || {};
-      const sy = Number(String(m.year_start || p.start || "").slice(0, 4)) || 0;   // 해당 연도 기간(시작)
-      const ey = Number(String(m.year_end || p.end || "").slice(0, 4)) || 0;       // 해당 연도 기간(종료)
+      const sy = Number(String(p.start || m.year_start || "").slice(0, 4)) || 0;   // 총 과제기간(없으면 해당 연도 기간) 시작
+      const ey = Number(String(p.end || m.year_end || "").slice(0, 4)) || 0;       // 총 과제기간 종료
       if (sy) { min = Math.min(min, sy); max = Math.max(max, sy); }
       if (ey) { min = Math.min(min, ey); max = Math.max(max, ey); }
     });
@@ -308,6 +315,8 @@ const EMPTY = { project_id: projects[0]?.id || "", category: "인건비", subcat
                 <td style={{ whiteSpace: "nowrap" }}>
                   {approvalOn && x.by_id === me?.id && ["작성중", "반려"].includes(x.status)
                     && <><button className="btn primary sm" data-testid={`e-submit-${x.id}`} disabled={!!submitting} onClick={() => submitExpense(x)}>{submitting === x.id ? "상신 중…" : "상신"}</button>{" "}</>}
+                  {approvalOn && isAdmin && x.status === "승인"
+                    && <><button className="btn primary sm" data-testid={`e-pay-${x.id}`} onClick={() => payExpense(x)}>지급 처리</button>{" "}</>}
                   {(x.by_id === me?.id || isAdmin) && <button className="btn ghost sm" data-testid={`e-edit-${x.id}`} onClick={() => editExpense(x)}>수정</button>}
                 </td>
               </tr>

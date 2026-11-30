@@ -15,7 +15,7 @@ interface Period { year_no: number; start: string; end: string; current: boolean
 interface Settlement { year_no: number; start: string | null; end: string | null; closed: boolean; pending: number;
   rows: { category: string; allocated: number; carry_in: number; carry_out: number; spent: number; balance: number }[];
   expenses: { id: string; claim_date: string; category: string; subcategory: string; title: string; amount: number; status: string }[];
-  payroll: { month: string; amount: number }[]; }
+  payroll: { month: string; amount: number }[]; pending_payroll?: string[]; }
 interface Project { id: string; code: string; name: string; agency: string; category: string; status: string; start: string | null; end: string | null; meta?: Record<string, any>; }
 const STD_FB = ["인건비", "학생인건비", "장비비", "재료비", "연구활동비", "연구수당", "간접비"];
 const FILTERS = ["진행 중", "예정", "완료", "종료", "전체"];
@@ -29,7 +29,7 @@ function autoStatus(start: string | null, end: string | null): string {
 function grantAutoStatus(p: Project): string {
   if (p.status === "종료") return "종료";
   const m = p.meta || {};
-  if (m.year_start || m.year_end) return autoStatus(m.year_start || "", m.year_end || "");
+  if (!(p.start || p.end) && (m.year_start || m.year_end)) return autoStatus(m.year_start || "", m.year_end || "");   // 총기간 우선
   return autoStatus(p.start, p.end);
 }
 
@@ -306,6 +306,7 @@ export default function BudgetPage() {
                   {settle.closed ? <span className="badge s-wait" style={{ marginLeft: 6 }}>마감</span> : <span className="badge s-info" style={{ marginLeft: 6 }}>진행 중</span>}</div>
                 <div className="modal-b" style={{ maxHeight: "70vh", overflow: "auto" }}>
                   {!!settle.pending && <div className="form-err">결재 중(작성중·상신) 집행 {settle.pending}건 — 끝내야 마감할 수 있습니다</div>}
+                  {!!settle.pending_payroll?.length && <div className="io" data-testid="bg-settle-payroll-pending">지급확정하지 않은 학생인건비가 남은 달: {settle.pending_payroll.join(", ")}</div>}
                   <div style={{ overflowX: "auto" }}>
                     <table className="tbl" data-testid="bg-settle-table">
                       <thead><tr><th>비목</th><th>편성</th><th>이월받음</th><th>이월보냄</th><th>집행</th><th>잔액</th></tr></thead>
