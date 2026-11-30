@@ -210,8 +210,14 @@ def _apply_correction(db, by_id, uid, date, check_in, check_out, status, note, r
     a.check_out = check_out
     a.status = status
     a.note = note
-    a.work_min = _minutes_between(check_in, check_out)   # 보정 근무분 = 출근~퇴근 구간(단일 세션)
-    a.session_start = ""
+    if not check_out and date == _today() and check_in:
+        # 오늘 출근 시각만 고친 경우(아직 근무 중) — 고친 출근 시각부터 세션이 이어지는 것으로 본다.
+        # 예전엔 세션을 끊고 근무분을 0으로 만들어, 이후 퇴근 때 오후 근무만 남았다.
+        a.work_min = 0
+        a.session_start = check_in
+    else:
+        a.work_min = _minutes_between(check_in, check_out)   # 보정 근무분 = 출근~퇴근 구간(단일 세션)
+        a.session_start = ""
     a.corrected = True
     a.corrected_by = by_id
     a.corrected_at = _kst_now().strftime("%Y-%m-%d %H:%M")
@@ -378,11 +384,17 @@ def reset_year(granted: int | None = None, user: CurrentUser = Depends(get_curre
     if user.role not in ("prof", "staff"):
         raise HTTPException(403, "지도교수·행정만 초기화할 수 있습니다")
     g = granted if granted is not None else _annual_default(db)
+    # 새해에 시작하는 이미 승인된 휴가(12월에 미리 승인받은 1월 휴가 등)는 새해 사용분으로 남긴다
+    year_start = date(_today().year, 1, 1)
+    carried: dict[str, float] = {}
+    for lv in db.scalars(select(Leave).where(Leave.status == "승인", Leave.start_date >= year_start)):
+        if _leave_rule(db, lv.type).get("deduct", True):
+            carried[lv.uid] = carried.get(lv.uid, 0) + lv.days
     n = 0
     for b in db.scalars(select(LeaveBalance)):
-        b.used, b.granted = 0, g
+        b.used, b.granted = carried.get(b.uid, 0), g
         n += 1
-    record(db, user, "연차 연도 초기화", "", f"{n}명 · 부여 {g}일")
+    record(db, user, "연차 연도 초기화", "", f"{n}명 · 부여 {g}일 · 새해 승인분 {sum(carried.values()):g}일 유지")
     db.commit()
     return {"detail": f"{n}명의 연차를 초기화했습니다(부여 {g}일)"}
 
@@ -407,6 +419,11 @@ def apply_leave(body: schemas.LeaveIn, user: CurrentUser = Depends(get_current_u
     # 일수는 서버가 기간으로 정한다 — 클라이언트 값을 믿으면 0·음수로 연차를 늘릴 수 있다.
     # (화면 계산과 같은 규칙: 시작~종료 달력일 수. 반차/반반차는 환산값)
     if rule.get("fraction", 1.0) in (0.5, 0.25):
+        # 반차·반반차는 하루짜리, 근무일에만(주말·공휴일에 반차를 내면 0.5일이 그냥 빠졌다)
+        if body.end_date != body.start_date:
+            raise HTTPException(400, f"{body.type}는 하루만 신청할 수 있습니다 — 시작일과 종료일을 같게 하세요")
+        if rule.get("deduct", True) and _work_days(db, body.start_date, body.start_date) == 0:
+            raise HTTPException(400, f"{body.start_date} 는 근무일이 아닙니다(주말·공휴일)")
         days = rule["fraction"]
     elif rule.get("deduct", True):
         # 연차처럼 잔여에서 빼는 휴가는 근무일만 센다(주말·공휴일 제외)

@@ -119,7 +119,7 @@ export default function Members() {
     const myAssets = assets.filter((a) => a.owner_id === u.name || a.owner_id === u.id);
     if (myAssets.length) lines.push(`· 책임 자산 ${myAssets.length}건 — ${myAssets.slice(0, 2).map((a) => a.name).join(", ")}${myAssets.length > 2 ? " 외" : ""}`);
     if (ap.drafted) lines.push(`· 올린 결재 중 진행 중인 문서 ${ap.drafted}건`);
-    if (ap.waiting) lines.push(`· 이 사람 차례에서 멈춘 결재 ${ap.waiting}건 — ${ap.waiting_titles.join(", ")}${ap.waiting > 3 ? " 외" : ""} (전자결재에서 [결재자 변경]으로 넘기세요)`);
+    if (ap.waiting) lines.push(`· 이 사람 차례에서 멈춘 결재 ${ap.waiting}건 — ${ap.waiting_titles.join(", ")}${ap.waiting > 3 ? " 외" : ""} (지도교수·행정이 전자결재에서 [결재자 변경]으로 넘기세요)`);
     const myBk = bookings.filter((b) => b.by_id === u.id && b.date >= today);
     if (myBk.length) lines.push(`· 예정된 자원예약 ${myBk.length}건`);
     const myProj = projects.filter((p) => p.pm_id === u.id || (p.members || []).includes(u.id));

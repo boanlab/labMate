@@ -41,6 +41,15 @@ def _authorized(decider: dict | None, lv: Leave) -> bool:
     return decider.get("id") != lv.uid or role == "prof"
 
 
+def _over_balance(db: Session, lv: Leave) -> bool:
+    if not _leave_rule(db, lv.type).get("deduct", True):
+        return False
+    bal = _ensure_balance(db, lv.uid)
+    pending = sum(x.days for x in db.scalars(select(Leave).where(Leave.uid == lv.uid, Leave.status == "대기", Leave.id != lv.id))
+                  if _leave_rule(db, x.type).get("deduct", True))
+    return bal.used + pending + lv.days > bal.granted
+
+
 def _overlaps_other(db: Session, lv: Leave) -> bool:
     others = db.scalars(select(Leave).where(Leave.uid == lv.uid, Leave.id != lv.id, Leave.status.in_(("대기", "승인"))))
     return any(not (lv.end_date < o.start_date or lv.start_date > o.end_date) for o in others)
@@ -69,6 +78,10 @@ def on_approval(db: Session, ev: dict) -> None:
     if change and lv.status == "반려" and target in ("대기", "승인") and _overlaps_other(db, lv):
         # 반려된 뒤 같은 기간으로 새로 신청한 휴가가 있으면, 옛 신청을 되살려 같은 날을 두 번 쓰지 않는다
         log.warning("휴가 %s: 같은 기간의 다른 신청이 있어 반려 건을 되살리지 않음", ref)
+        change = False
+    if change and lv.status == "반려" and target in ("대기", "승인") and _over_balance(db, lv):
+        # 되살리면 잔여(대기 포함)를 넘는다 — 반려 뒤 다른 휴가를 쓴 경우
+        log.warning("휴가 %s: 되살리면 잔여 연차를 넘어 반려 상태로 둠", ref)
         change = False
     if change and target == "승인" and not _authorized(decider, lv):
         log.warning("휴가 %s: 최종 결재자 권한 없음(%s) — 승인 반영 안 함", ref, decider)

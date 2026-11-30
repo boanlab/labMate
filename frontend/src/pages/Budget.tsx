@@ -57,7 +57,9 @@ export default function BudgetPage() {
   useEffect(() => { load(); /* eslint-disable-next-line */ }, []);
   // 과제를 고르면 연차 구간을 받고 지금 연차를 고른다
   useEffect(() => {
-    if (!sel) { setPeriods([]); setYr(null); return; }
+    // 과제를 바꾸면 연차를 먼저 비운다 — 이전 과제의 연차로 ensure 가 불려 없는 연차 행이 생기던 문제
+    setYr(null); setPeriods([]);
+    if (!sel) return;
     api.get<Period[]>(`/funds/budgets/periods?project_id=${sel}`).then((r) => {
       setPeriods(r.data);
       setYr((r.data.find((p) => p.current) || r.data[r.data.length - 1])?.year_no ?? 0);
@@ -230,7 +232,8 @@ export default function BudgetPage() {
                 const ta = ta0 + tc;
                 const ts = STD.reduce((a, c) => a + (c === "간접비" ? (editing ? (allocated[c] || 0) : allocOf(sel, c).allocated) : allocOf(sel, c).spent), 0);
                 // 비목 편성 합계 vs 과제의 해당 연도 연구비 — 편성 화면에서 즉시 대조.
-                const yearBudget = Number(String(proj?.meta?.budget_year ?? "").replace(/[^0-9]/g, "")) || 0;
+                // 과제의 '해당 연도 연구비'는 값이 하나라 지금 연차일 때만 대조한다(지난 연차는 늘 불일치로 보였다)
+                const yearBudget = (!periods.length || curPeriod?.current) ? (Number(String(proj?.meta?.budget_year ?? "").replace(/[^0-9]/g, "")) || 0) : 0;
                 const gap = yearBudget ? ta0 - yearBudget : 0;   // 해당 연도 연구비와는 편성 합계(이월 제외)로 대조
                 return (<>
                   <tr style={{ fontWeight: 700, background: "var(--soft)" }}><td>합계</td><td>{won(ta0)}{!!ta0 && <div className="muted small" style={{ fontWeight: 400 }}>{wonKo(ta0)}</div>}</td><td className="hide-sm">{tc ? (tc > 0 ? "+" : "−") + won(Math.abs(tc)) : "—"}</td><td>{won(ts)}</td><td>{won(ta - ts)}</td><td>{pctOf(ta, ts)}%</td></tr>

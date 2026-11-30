@@ -25,7 +25,8 @@ class AuditLog(Base):
 def record(db: Session, user: CurrentUser, action: str, entity: str = "", detail: str = "") -> None:
     """감사 항목 기록(호출부 세션에 추가). 호출부의 commit 에 함께 반영된다."""
     try:
-        db.add(AuditLog(actor_id=user.id, actor_name=user.name, action=action, entity=entity, detail=detail))
+        db.add(AuditLog(actor_id=(user.id or "")[:32], actor_name=(user.name or "")[:100], action=action[:60],
+                        entity=(entity or "")[:120], detail=(detail or "")[:500]))   # 길이 초과로 본 동작이 500 나지 않게
     except Exception:  # noqa: BLE001 — 감사 기록 실패가 본 동작을 막지 않도록
         pass
 

@@ -177,7 +177,8 @@ export default function Dashboard() {
   // 균등(YYYY) 과제는 수행 과제 카운트·포트폴리오에서 제외.
   const ps = projects.filter((p) => grantStatus(p) !== "완료" && !/균등\s*\(\d{4}\)/.test(p.code || "") && (seesAll || isMine(p)));
   const budgetOf = (pid: string) => {
-    const b = budgets.filter((x) => x.project_id === pid).reduce((a, x) => ({ allocated: a.allocated + x.allocated, spent: a.spent + x.spent }), { allocated: 0, spent: 0 });
+    // 지금 연차 집행률 — 이월받음·보냄까지 넣은 쓸 수 있는 돈 대비
+    const b = budgets.filter((x) => x.project_id === pid).reduce((a, x: any) => ({ allocated: a.allocated + x.allocated + (x.carry_in || 0) - (x.carry_out || 0), spent: a.spent + x.spent }), { allocated: 0, spent: 0 });
     return b.allocated ? Math.round((b.spent / b.allocated) * 100) : 0;
   };
   const achievedOf = (p: Project) => {

@@ -46,6 +46,14 @@ def _budget_row(db: Session, project_id: str, category: str, year_no: int, lock:
     return b
 
 
+def _valid_year(db: Session, project_id: str, year_no: int) -> int:
+    """연차 값 검사 — 연차 구간을 아는 과제면 그 안의 연차만(시트·API 로 99차 같은 고아 행이 생기지 않게)."""
+    ps = periods_of(db, project_id)
+    if ps and year_no not in {p.year_no for p in ps}:
+        raise HTTPException(400, f"{year_no}차는 이 과제에 없는 연차입니다(1~{ps[-1].year_no}차)")
+    return year_no
+
+
 def _available(b: Budget) -> int:
     return (b.allocated or 0) + (b.carry_in or 0) - (b.carry_out or 0) - (b.spent or 0)
 
@@ -82,7 +90,7 @@ def set_budget(body: schemas.BudgetSetIn, user: CurrentUser = Depends(get_curren
     """과제·비목·연차 편성액 upsert(없으면 생성, 있으면 갱신+이력). 연차를 비우면 지금 연차."""
     if not _fin_admin(user):
         raise HTTPException(403, "예산 편성 권한이 없습니다")
-    yr = body.year_no if body.year_no is not None else current_year(db, body.project_id)
+    yr = _valid_year(db, body.project_id, body.year_no if body.year_no is not None else current_year(db, body.project_id))
     b = _budget_row(db, body.project_id, body.category, yr)
     if b.allocated != body.allocated:
         reason = body.reason or "시트 일괄 편성"
@@ -99,7 +107,7 @@ def ensure_budget(project_id: str, year_no: int | None = None, user: CurrentUser
     """그 연차(기본: 지금 연차)의 표준 예산 비목 중 누락분만 0원으로 생성."""
     if not _fin_admin(user):
         raise HTTPException(403, "예산 편성 권한이 없습니다")
-    yr = year_no if year_no is not None else current_year(db, project_id)
+    yr = _valid_year(db, project_id, year_no if year_no is not None else current_year(db, project_id))
     existing = {b.category for b in db.scalars(select(Budget).where(Budget.project_id == project_id, Budget.year_no == yr))}
     for c in _budget_cat_names(db):
         if c not in existing:
@@ -139,6 +147,8 @@ def carryover(body: schemas.CarryoverIn, user: CurrentUser = Depends(get_current
     """
     if user.role not in ("prof", "staff"):
         raise HTTPException(403, "이월은 지도교수·행정만 할 수 있습니다")
+    if body.category == "간접비":
+        raise HTTPException(400, "간접비는 편성액 전액을 집행으로 보아 이월하지 않습니다")
     if not body.amount:
         raise HTTPException(400, "이월 금액을 입력하세요")
     if not body.reason.strip():
@@ -148,8 +158,10 @@ def carryover(body: schemas.CarryoverIn, user: CurrentUser = Depends(get_current
         raise HTTPException(400, f"{to_year}차 연차가 없습니다 — 마지막 연차는 이월할 곳이 없습니다")
     src = _budget_row(db, body.project_id, body.category, body.from_year, lock=True)
     dst = _budget_row(db, body.project_id, body.category, to_year, lock=True)
-    if body.amount > 0 and body.amount > _available(src):
-        raise HTTPException(409, f"{body.from_year}차 {body.category} 잔액({_available(src):,}원)보다 많이 이월할 수 없습니다")
+    if body.amount > 0:
+        free = _available(src) - _reserved(db, body.project_id, body.category, body.from_year)
+        if body.amount > free:
+            raise HTTPException(409, f"{body.from_year}차 {body.category} 잔액({free:,}원, 결재 중 금액 제외)보다 많이 이월할 수 없습니다")
     if body.amount < 0:
         back = -body.amount
         if back > (src.carry_out or 0) or back > (dst.carry_in or 0):
@@ -209,7 +221,7 @@ def create_expense(body: schemas.ExpenseIn, user: CurrentUser = Depends(get_curr
     return e
 
 
-def _check_budget(db: Session, project_id: str, category: str, amount: int, year_no: int) -> None:
+def _check_budget(db: Session, project_id: str, category: str, amount: int, year_no: int, exclude_id: str | None = None) -> None:
     """그 연차 잔액을 넘는 집행은 막는다(화면 경고만으로는 API·시트 등록을 막지 못했다).
 
     한 번도 편성·이월된 적 없는 행(편성·이월받음·이월보냄이 모두 0)만 미편성으로 보고 넘긴다.
@@ -217,8 +229,20 @@ def _check_budget(db: Session, project_id: str, category: str, amount: int, year
     늦게 들어온 집행이 검사 없이 통과했다(같은 돈을 두 번 쓰게 됨)."""
     b = db.scalar(select(Budget).where(Budget.project_id == project_id, Budget.category == category, Budget.year_no == year_no))
     budgeted = b is not None and bool(b.allocated or b.carry_in or b.carry_out)
-    if budgeted and amount > _available(b):
-        raise HTTPException(409, f"{year_no}차 {category} 잔액({_available(b):,}원)을 넘는 집행입니다 — 예산을 먼저 변경하세요")
+    if budgeted:
+        free = _available(b) - _reserved(db, project_id, category, year_no, exclude_id)
+        if amount > free:
+            raise HTTPException(409, f"{year_no}차 {category} 잔액({free:,}원, 결재 중 금액 제외)을 넘는 집행입니다 — 예산을 먼저 변경하세요")
+
+
+def _reserved(db: Session, project_id: str, category: str, year_no: int, exclude_id: str | None = None) -> int:
+    """결재 중(작성중·상신)이라 아직 차감되지 않았지만 곧 쓸 금액 — 잔액 검사·이월에서 미리 뺀다.
+    빼지 않으면 잔액 안쪽 청구 여러 건이 각자 통과한 뒤 모두 승인돼 초과 집행이 된다."""
+    if not _approval_on(db):
+        return 0
+    q = select(Expense).where(Expense.project_id == project_id, Expense.category == category,
+                              Expense.year_no == year_no, Expense.status.in_(("작성중", "상신")))
+    return sum(e.amount or 0 for e in db.scalars(q) if e.id != exclude_id)
 
 
 def _guard_in_approval(db: Session, e: Expense, what: str) -> None:
@@ -244,7 +268,7 @@ def update_expense(eid: str, body: schemas.ExpenseIn, user: CurrentUser = Depend
         setattr(e, k, v)
     e.year_no = year_of(db, e.project_id, e.claim_date)            # 집행일을 바꾸면 연차도 따라간다
     db.flush()
-    _check_budget(db, e.project_id, e.category, e.amount, e.year_no)
+    _check_budget(db, e.project_id, e.category, e.amount, e.year_no, exclude_id=e.id)
     record(db, user, "집행 수정", e.title, f"{before} → {e.category} {e.amount:,}원")
     if _approval_on(db):
         e.status = "작성중"                                             # 고치면 다시 상신해야 한다

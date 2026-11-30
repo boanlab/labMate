@@ -477,7 +477,8 @@ async def nudge(body: dict, user: CurrentUser = Depends(get_current_user), db: S
         raise HTTPException(status.HTTP_403_FORBIDDEN, "이 기능은 관리자가 꺼 두었습니다.")
     if user.role not in (cfg(db, "ai_roles") or []):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "이 계정은 AI 멘토를 사용할 수 없습니다.")
-    signals = body.get("signals") or []
+    # 화면이 모아 보내는 값이라 그대로 믿지 않는다 — 개수·길이를 잘라 한 번에 큰 비용을 쓰지 못하게, 형식이 틀린 항목은 버린다
+    signals = [_clip(x) for x in (body.get("signals") or [])[:20] if isinstance(x, dict)]
     if not signals:
         return {"text": ""}
     level = int(body.get("level") or 1)
@@ -560,13 +561,29 @@ async def weekly_review(body: dict, user: CurrentUser = Depends(get_current_user
         raise HTTPException(status.HTTP_403_FORBIDDEN, "이 기능은 관리자가 꺼 두었습니다.")
     if user.role not in (cfg(db, "ai_roles") or []):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "이 계정은 AI 멘토를 사용할 수 없습니다.")
-    facts = body.get("facts") or {}
+    raw = body.get("facts") if isinstance(body.get("facts"), dict) else {}
+    facts = {str(k)[:40]: _clip(v) for k, v in list(raw.items())[:12]}
     if not any(facts.values()):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "이번 주 기록이 없어 회고를 만들 수 없습니다.")
     week = str(body.get("week") or "")
     text = await _ask(db, review_messages(user.name, week, facts, _principles(db)), user, "review",
                       max_tokens=budget(db, "review"))
     return {"text": text}
+
+
+def _clip(v, depth: int = 0):
+    """멘토 입력 정리 — 문자열 300자, 목록 50개, 중첩 3단까지. 숫자·참거짓은 그대로."""
+    if isinstance(v, str):
+        return v[:300]
+    if isinstance(v, (int, float, bool)) or v is None:
+        return v
+    if depth >= 3:
+        return None
+    if isinstance(v, list):
+        return [_clip(x, depth + 1) for x in v[:50]]
+    if isinstance(v, dict):
+        return {str(k)[:40]: _clip(x, depth + 1) for k, x in list(v.items())[:30]}
+    return None
 
 
 # ── 상시 대화 ──

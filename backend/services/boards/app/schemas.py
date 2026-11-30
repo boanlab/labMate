@@ -137,6 +137,7 @@ class ApprovalOut(BaseModel):
     content: str
     steps: list[dict]
     status: str
+    version: int = 1
     files: SafeFiles = Field(default_factory=list)
     created_at: datetime | None = None
     model_config = {"from_attributes": True}
@@ -145,3 +146,4 @@ class ApprovalOut(BaseModel):
 class DecideIn(BaseModel):
     decision: str  # 승인/반려
     comment: str = ""
+    version: int | None = None   # 결재자가 본 문서 판 — 그사이 기안자가 고쳤으면 409

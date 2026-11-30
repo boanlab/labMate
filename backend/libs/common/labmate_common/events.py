@@ -38,7 +38,8 @@ log = logging.getLogger("labmate.events")
 APPROVAL_STREAM = "labmate:approvals"
 USER_STREAM = "labmate:users"
 PROJECT_STREAM = "labmate:projects"   # 연구과제 기간 변경 → funds 가 연차 구간을 맞춘다   # 구성원 비활성화·삭제 → 다른 서비스가 그 사람 데이터(푸시 구독 등)를 정리
-MAX_DELIVERIES = 20             # 이만큼 거듭 실패하면 dead-letter 로 옮기고 넘어간다(무한 재시도 방지)
+MAX_DELIVERIES = 400            # 이만큼 거듭 실패하면 dead-letter 로 옮기고 넘어간다(무한 재시도 방지).
+#                                 실패 루프가 약 3초 간격이라 ≈ 20분 — 소비 측 DB 가 잠깐 죽었다 살아나는 정도로는 버리지 않는다
 STREAM_MAXLEN = 50_000          # 대략값(~) — 오래된 이벤트는 잘라 낸다(소비 측은 desired state 라 문제없음)
 
 
@@ -184,3 +185,19 @@ def start_background(*coros) -> list[asyncio.Task]:
     if os.environ.get("LM_EVENTS_OFF"):
         return []
     return [asyncio.create_task(c) for c in coros]
+
+
+def redrive(stream: str, group: str, r: redis.Redis | None = None, limit: int = 10_000) -> int:
+    """dead-letter 로 옮긴 이벤트를 원래 스트림 끝에 다시 넣는다(원인을 고친 뒤 운영자가 실행).
+
+    소비 측은 desired state + seq 비교라, 그사이 더 새 이벤트가 반영됐으면 옛 이벤트는 자연히 버려진다.
+      docker compose exec funds-service python -c "from labmate_common.events import redrive; print(redrive('labmate:approvals','funds'))"
+    """
+    r = r or _redis()
+    dead = f"{stream}:dead:{group}"
+    n = 0
+    for msg_id, fields in r.xrange(dead, count=limit):
+        r.xadd(stream, {"data": fields.get("data", "{}")}, maxlen=STREAM_MAXLEN, approximate=True)
+        r.xdel(dead, msg_id)
+        n += 1
+    return n

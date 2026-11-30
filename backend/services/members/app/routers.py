@@ -4,7 +4,7 @@ from __future__ import annotations
 import jwt
 import redis
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from labmate_common.config import settings
@@ -208,13 +208,17 @@ def login(body: schemas.LoginIn, request: Request, response: Response, db: Sessi
             f"로그인 시도가 너무 많습니다. {max(1, wait // 60)}분 뒤에 다시 시도하거나 관리자에게 비밀번호 재설정을 요청하세요.",
             headers={"Retry-After": str(wait)},
         )
-    user = db.scalar(select(User).where(User.email == body.email))
+    # 이메일은 대소문자를 가리지 않는다(대문자로 입력하면 로그인이 안 되던 문제)
+    user = db.scalar(select(User).where(func.lower(User.email) == body.email.lower()))
     if not user or not user.active or not verify_password(body.password, user.password_hash):
         _note_login_fail(body.email, ip)
-        record(db, CurrentUser(id=user.id if user else "", role="", name=body.email), "로그인 실패", body.email, ip)
-        if _login_locked(body.email, ip):
-            record(db, CurrentUser(id=user.id if user else "", role="", name=body.email), "로그인 잠금", body.email, ip)
-        db.commit()
+        # 감사로그는 있는 계정에만 남긴다 — 없는 이메일로 기록을 마구 채우지 못하게(잠금은 그대로 센다)
+        if user:
+            who = CurrentUser(id=user.id, role="", name=user.name)
+            record(db, who, "로그인 실패", user.email, ip)
+            if _login_locked(body.email, ip):
+                record(db, who, "로그인 잠금", user.email, ip)
+            db.commit()
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않습니다")
     if user.must_change_password and body.password == LEGACY_DEFAULT_PASSWORD:
         # 예전 기본 임시 비밀번호는 모두가 안다 — 첫 로그인 전 계정을 남이 먼저 차지하지 못하게 막는다
@@ -373,7 +377,8 @@ def create_user(body: schemas.UserCreate, actor: CurrentUser = Depends(_require_
     if body.role not in _manageable_roles(actor):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "그 역할의 계정을 만들 권한이 없습니다")
     _check_temp_password(body.temp_password)
-    if db.scalar(select(User).where(User.email == body.email)):
+    body.email = body.email.lower()
+    if db.scalar(select(User).where(func.lower(User.email) == body.email)):
         raise HTTPException(status.HTTP_409_CONFLICT, "이미 존재하는 이메일")
     profile = body.model_dump(exclude={"email", "name", "role", "temp_password"})
     # 직급·인건비등급은 역할에서 자동 파생(역할이 단일 기준)

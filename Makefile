@@ -146,6 +146,8 @@ restore: ## 백업 복구(DB+첨부): make restore FILE=data/backups/labmate_<�
 	@docker run --rm -v $(PWD)/data:/data:ro alpine sh -c 'tar -xzOf /$(FILE) db.sql' | $(COMPOSE) exec -T postgres psql -U labmate -d postgres >/dev/null 2>&1 || true
 	@echo "→ 첨부파일 복원"
 	@docker run --rm -v $(PWD)/data:/data alpine sh -c 'rm -rf /data/uploads && tar -xzf /$(FILE) -C /data uploads'
+	@echo "→ 세션 무효화(백업 시점 토큰 버전으로 돌아가 끊었던 세션이 되살아나지 않게)"
+	@$(COMPOSE) exec -T postgres psql -U labmate -d labmate_members -c "UPDATE users SET token_version = COALESCE(token_version,0) + 1000;" >/dev/null 2>&1 || true
 	@echo "→ 서비스 재기동"
 	@$(COMPOSE) up -d >/dev/null
 	@echo "복구 완료: $(FILE)"

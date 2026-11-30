@@ -9,7 +9,7 @@ from labmate_common.uploads import SafeFiles  # 첨부는 /uploads/… 만, 링�
 class BudgetSetIn(BaseModel):
     project_id: str
     category: str
-    allocated: int = 0
+    allocated: int = Field(default=0, ge=0)
     year_no: int | None = None       # 비우면 지금 연차
     reason: str = ""
 
@@ -25,7 +25,7 @@ class ParticipationSetIn(BaseModel):
 class BudgetIn(BaseModel):
     project_id: str
     category: str
-    allocated: int = 0
+    allocated: int = Field(default=0, ge=0)
     spent: int = 0
     reason: str = ""        # 편성액 변경 사유(수정 시)
 
@@ -61,7 +61,7 @@ class ExpenseIn(BaseModel):
     subcategory: str = ""
     title: str
     claim_date: date | None = None
-    amount: int = 0
+    amount: int = Field(default=0, ge=0)   # 음수 집행은 삭제 때 집행액을 부풀린다
     evidence: str = ""
     evidence_checked: list[str] = Field(default_factory=list)
     body: str = ""

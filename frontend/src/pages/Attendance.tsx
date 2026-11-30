@@ -83,12 +83,14 @@ export default function Attendance() {
   function openReq(forDate?: string) {
     const d = forDate || today;
     const a = mine.find((x) => x.date === d);
-    const f = { date: d, check_in: a?.check_in || "", check_out: a?.check_out || "", requested_status: a?.status || "업무 중", reason: "" };
+    // 자동 마감된 날('퇴근 미기록')은 퇴근 시각을 넣으러 오는 것이므로 요청 상태를 '퇴근'으로 둔다
+    const st = (s?: string) => (!s || s === "퇴근 미기록" ? (s ? "퇴근" : "업무 중") : s);
+    const f = { date: d, check_in: a?.check_in || "", check_out: a?.check_out || "", requested_status: st(a?.status), reason: "" };
     setReqForm(f); setReqSnap(formSnapshot(f));
   }
   // 모달을 닫을 때 입력 중인 내용이 있으면 확인을 받는다
   async function closeReq() { if (!(await confirmDiscard(formSnapshot(reqForm) !== reqSnap))) return; setReqForm(null); setReqSnap(""); }
-  function reqSetDate(date: string) { const a = mine.find((x) => x.date === date); setReqForm((f) => f ? { ...f, date, check_in: a?.check_in || "", check_out: a?.check_out || "", requested_status: a?.status || "업무 중" } : f); }
+  function reqSetDate(date: string) { const a = mine.find((x) => x.date === date); setReqForm((f) => f ? { ...f, date, check_in: a?.check_in || "", check_out: a?.check_out || "", requested_status: (a?.status === "퇴근 미기록" ? "퇴근" : a?.status || "업무 중") } : f); }
   async function submitReq() {
     if (!reqForm) return; setErr("");
     if (!reqForm.reason.trim()) { setErr("정정 사유는 필수입니다"); return; }

@@ -39,7 +39,8 @@ export default function Notices() {
   const members = users.filter((u) => u.active !== false && u.role !== "admin");
 
   const tableRef = useColumnResize("notices");
-  const sort = useTableSort({ key: "created", dir: -1 }, "notices");   // 기본: 최근 등록순
+  // 기본은 서버 순서(마감 전 필독 공지 먼저 → 최근 등록순). 머리글을 누르면 그 기준으로 정렬
+  const sort = useTableSort(null, "notices");
   const [loaded, setLoaded] = useState(false);   // 첫 조회 완료 여부 — "없음"과 "불러오는 중"을 구분
   async function load() {
     try {

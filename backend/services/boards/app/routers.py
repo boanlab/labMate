@@ -660,18 +660,24 @@ def update_approval(aid: str, body: schemas.ApprovalIn, user: CurrentUser = Depe
         raise HTTPException(403, "본인 기안만 수정할 수 있습니다")
     if a.status == "승인" or any(s.get("decision") for s in a.steps):
         raise HTTPException(409, "이미 결재가 시작되어 수정할 수 없습니다")
+    content_changed = (a.title, a.content, a.files, a.amount) != (body.title, body.content, body.files, body.amount or a.amount)
     a.type = body.type; a.title = body.title; a.project_id = body.project_id
     # 연동 문서(휴가·집행)는 금액을 화면이 비워 보내면 원래 금액을 지킨다 — 소비 측이 결재 금액과 집행 금액을 대조한다
     a.amount = body.amount or (a.amount if _linked_kind(a) else 0); a.deduct_account = body.deduct_account; a.content = body.content
     a.files = body.files
+    if content_changed:
+        a.version = (a.version or 1) + 1      # 결재자가 옛 판을 보고 결정하면 decide 가 409 로 막는다
     ids = [uid for uid in body.approver_ids if uid and uid != user.id]
+    # 결재선 중복 제거(생성·재상신과 같은 규칙)
+    _seen: set[str] = set()
+    ids = [u for u in ids if not (u in _seen or _seen.add(u))]
     first_before = (a.steps[0].get("uid") if a.steps else "")
     if body.approver_ids:
         a.steps = [{"uid": uid, "decision": None, "at": "", "comment": ""} for uid in ids]
     if body.draft:
         a.status = "임시저장"
-    elif a.status == "진행" and a.steps and a.steps[0].get("uid") != first_before:
-        _notify_current_approver(db, a, user)   # 진행 중 결재선 변경 — 새 첫 결재자에게 알린다
+    elif a.status == "진행" and a.steps and (a.steps[0].get("uid") != first_before or content_changed):
+        _notify_current_approver(db, a, user)   # 진행 중 결재선·내용 변경 — 지금 결재자에게 다시 알린다
     elif a.status == "임시저장":            # 임시저장 → 상신
         if not a.steps:
             raise HTTPException(400, "결재선에 최소 1명의 결재자를 지정하세요")
@@ -707,6 +713,8 @@ def decide_approval(aid: str, body: schemas.DecideIn, user: CurrentUser = Depend
         raise HTTPException(403, "결재 차례가 아닙니다")
     if body.decision == "반려" and not body.comment.strip():
         raise HTTPException(400, "반려 시 사유를 입력하세요")
+    if body.version is not None and body.version != (a.version or 1):
+        raise HTTPException(409, "결재를 여는 사이 기안자가 문서를 고쳤습니다 — 새로 열어 바뀐 내용을 확인하세요")
     kind = _linked_kind(a)
     is_final = all(s.get("decision") == "승인" for i, s in enumerate(a.steps) if i != idx)
     if kind and body.decision == "승인" and is_final:
@@ -803,7 +811,7 @@ def resubmit_approval(aid: str, body: schemas.ApprovalIn, user: CurrentUser = De
     # 연동 문서(휴가·집행)는 금액을 화면이 비워 보내면 원래 금액을 지킨다 — 소비 측이 결재 금액과 집행 금액을 대조한다
     a.amount = body.amount or (a.amount if _linked_kind(a) else 0); a.deduct_account = body.deduct_account; a.content = body.content
     a.files = body.files
-    a.steps = steps; a.status = "진행"
+    a.steps = steps; a.status = "진행"; a.version = (a.version or 1) + 1
     _notify_current_approver(db, a, user)
     _emit_state(db, a)
     db.commit(); db.refresh(a)
@@ -870,8 +878,10 @@ def reassign_approver(aid: str, body: schemas.ReassignIn, user: CurrentUser = De
     if idx is None:
         raise HTTPException(409, "결재할 차례가 없습니다")
     cur = a.steps[idx].get("uid")
-    if user.id not in (a.by_id, cur) and user.role != "prof":
-        raise HTTPException(403, "기안자·현재 결재자·지도교수만 결재자를 바꿀 수 있습니다")
+    # 기안자·지금 결재자 외에, 인수인계(퇴실자 차례에서 멈춘 문서)를 위해 지도교수·행정·관리자(+위임)도 넘길 수 있다.
+    # 넘겨받은 사람이 휴가·집행 문서를 최종 승인하려면 decide 의 최종 결재자 역할 검사를 그대로 거친다.
+    if user.id not in (a.by_id, cur) and not (user.role in ("prof", "staff", "admin") or user.delegated_admin):
+        raise HTTPException(403, "기안자·현재 결재자·지도교수·행정만 결재자를 바꿀 수 있습니다")
     if not body.uid or body.uid == a.by_id:
         raise HTTPException(400, "기안자는 결재자가 될 수 없습니다")
     if any(s.get("uid") == body.uid for s in a.steps):
@@ -880,6 +890,9 @@ def reassign_approver(aid: str, body: schemas.ReassignIn, user: CurrentUser = De
     new_line[idx] = {"uid": body.uid, "decision": None, "at": "", "comment": "", "proxy_for": cur}
     a.steps = new_line
     record(db, user, "결재자 변경", a.doc_no, f"{cur} → {body.uid} {body.comment}".strip())
+    if a.by_id != user.id:
+        notify(db, recipients=[a.by_id], kind="approval", title="결재자 변경",
+               body=f"{user.name}님이 '{a.title}' 결재를 다른 결재자에게 넘겼습니다", link=_result_link(a), actor=user, ref_id=a.id)
     if cur and cur != user.id:
         notify(db, recipients=[cur], kind="approval", title="결재자 변경",
                body=f"{user.name}님이 '{a.title}' 결재를 다른 결재자에게 넘겼습니다", link="/approvals",

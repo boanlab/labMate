@@ -5,7 +5,7 @@ import uuid
 from datetime import date as date_t
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, String, Text, func
+from sqlalchemy import Boolean, Date, DateTime, Integer, JSON, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from labmate_common.db import Base
@@ -96,5 +96,6 @@ class Approval(OrgScoped, SoftDelete, Base):
     content: Mapped[str] = mapped_column(Text, default="")
     steps: Mapped[list] = mapped_column(JSON, default=list)   # [{uid,decision,at}]
     files: Mapped[list] = mapped_column(JSON, default=list)   # 첨부(증빙·견적서 등) [{name,url}]
+    version: Mapped[int] = mapped_column(Integer, default=1)  # 내용 판 — 기안자가 고칠 때마다 1 올린다(결재자가 옛 내용을 보고 결정하지 않게)
     status: Mapped[str] = mapped_column(String(10), default="진행")  # 진행/승인/반려
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

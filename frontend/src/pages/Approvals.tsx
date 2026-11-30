@@ -17,7 +17,7 @@ import { safeFileUrl } from "../lib/safeUrl";
 
 interface Step { uid: string; decision: string | null; at: string; comment?: string; }
 interface TFile { name: string; url: string; }
-interface Appr { id: string; doc_no: string; type: string; title: string; by_id: string; project_id: string; content: string; steps: Step[]; status: string; source_ref?: string; amount?: number; files?: TFile[]; created_at?: string; }
+interface Appr { version?: number; id: string; doc_no: string; type: string; title: string; by_id: string; project_id: string; content: string; steps: Step[]; status: string; source_ref?: string; amount?: number; files?: TFile[]; created_at?: string; }
 interface Project { id: string; code: string; name: string; kind: string; start?: string | null; end?: string | null; meta?: Record<string, any>; lead_id?: string; pm_id?: string; members?: string[]; }
 // 진행 중 여부 — 연구과제는 해당 연도 기간(미입력 시 총 기간), 프로젝트는 총 기간 기준.
 function isOngoing(p: Project): boolean {
@@ -171,7 +171,8 @@ export default function Approvals() {
   async function decide(a: Appr, decision: string, comment = "") {
     try {
       // 연결된 휴가·연구비 집행은 서버가 결재 상태를 받아 맞춘다(boards → 이벤트 → attendance·funds)
-      const upd = (await api.post<Appr>(`/boards/approvals/${a.id}/decide`, { decision, comment })).data;
+      // 본 문서 판(version)을 함께 보낸다 — 그사이 기안자가 고쳤으면 서버가 409 로 막는다
+      const upd = (await api.post<Appr>(`/boards/approvals/${a.id}/decide`, { decision, comment, version: a.version })).data;
       setViewing((v) => (v && v.id === a.id ? upd : v));
       load();
     } catch (e) { setErr(apiError(e)); }
@@ -314,7 +315,7 @@ export default function Approvals() {
   const vCanUndo = !!viewing && vUndoIdx >= 0 && !viewing.steps.slice(vUndoIdx + 1).some((s) => !!s.decision);
   // 결재자 변경(대결) — 기안자·지금 차례인 결재자·지도교수. 부재·권한 없는 결재자로 멈춘 문서를 넘긴다.
   const vCanReassign = !!viewing && viewing.status === "진행" && vIdx >= 0
-    && (viewing.by_id === me?.id || viewing.steps[vIdx]?.uid === me?.id || me?.role === "prof");
+    && (viewing.by_id === me?.id || viewing.steps[vIdx]?.uid === me?.id || ["prof", "staff"].includes(me?.role || "") || !!me?.delegated_admin);
   async function reassign(a: Appr) {
     if (!reassignTo) return;
     try {
@@ -477,7 +478,7 @@ export default function Approvals() {
                 <span className="muted small">결재자 변경</span>
                 <select data-testid="v-reassign-to" value={reassignTo} onChange={(e) => setReassignTo(e.target.value)} aria-label="새 결재자">
                   <option value="">— 넘길 사람 —</option>
-                  {approverPool.filter((u) => u.id !== viewing.by_id && !viewing.steps.some((s) => s.uid === u.id)).map((u) => <option key={u.id} value={u.id}>{u.name} ({urole(u.id)})</option>)}
+                  {approverPool.filter((u) => u.active !== false && u.id !== viewing.by_id && !viewing.steps.some((s) => s.uid === u.id)).map((u) => <option key={u.id} value={u.id}>{u.name} ({urole(u.id)})</option>)}
                 </select>
                 <button className="btn ghost sm" data-testid="v-reassign" disabled={!reassignTo} onClick={() => reassign(viewing)}>넘기기</button>
               </div>
