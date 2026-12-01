@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import StartChecklist from "../ui/onboarding/Checklist";
 import { useDirectory } from "../api/directory";
 import { usePref } from "../api/prefs";
 import { richHtml } from "../ui/richHtml";
@@ -303,6 +304,7 @@ export default function Dashboard() {
   return (
     <div data-testid="page-dashboard">
       <h1 style={{ marginBottom: 10 }}>{me?.name}{me?.role === "prof" ? " 교수님" : ""} {isMgr ? "연구실 현황" : "현황"} <span className="muted" style={{ fontSize: 13, fontWeight: 400 }}>· 한눈에 보기</span></h1>
+      <StartChecklist />
 
       {!isProf && missingOut.length > 0 && (
         <div className="card dash-warn" data-testid="dash-missing-out">

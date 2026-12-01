@@ -60,6 +60,7 @@ run "Claude 연결 관리(환경설정)"     env TAIL=2 node scripts/verify-clau
 run "출력물(인쇄)"                  env TAIL=2 node scripts/verify-print.mjs
 run "화면 세션(httpOnly 쿠키)·CSP"   env TAIL=2 node scripts/verify-session.mjs
 run "학생 공지·액션 완료·막힌 요청"  env TAIL=2 node scripts/verify-friction.mjs
+run "온보딩(투어·시작하기·화면 안내)" env TAIL=2 node scripts/verify-onboarding.mjs
 run "자산 예약 연동"               env TAIL=2 node scripts/verify-bookable.mjs
 run "전역 검색·내 할 일"           env TAIL=2 node scripts/verify-search-todo.mjs
 run "표 정렬·컬럼 폭"              env TAIL=2 node scripts/verify-table-tools.mjs

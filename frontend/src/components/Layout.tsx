@@ -11,6 +11,10 @@ import { InstallButton } from "./InstallButton";
 import { TopProgress } from "./TopProgress";
 import { GlobalSearch } from "./GlobalSearch";
 import { MentorChat } from "./MentorChat";
+import Tour, { TourStep } from "../ui/onboarding/Tour";
+import { TOUR_STEPS } from "../ui/onboarding/content";
+import { audienceOf, markVisited, updateOnboarding, useOnboarding } from "../ui/onboarding/state";
+import { GuideButton, GuidePanel, useGuide } from "../ui/onboarding/PageGuide";
 
 const ROLE_LABEL: Record<string, string> = {
   prof: "지도교수", phd: "박사과정", master: "석사과정", under: "학사과정", staff: "행정", admin: "관리자",
@@ -105,6 +109,27 @@ export default function Layout({ children }: { children: ReactNode }) {
 
   // 라우트 이동 시 모바일 드로어 닫기
   useEffect(() => { setDrawer(false); setMenu(false); }, [loc.pathname]);
+
+  // ── 온보딩 — 첫 로그인 투어, 처음 쓰는 동안 들른 화면 기록 ──
+  const onb = useOnboarding();
+  const pageGuide = useGuide();          // 화면 안내 — 상단 ? 버튼, 본문 맨 위 안내 상자
+  const audience = audienceOf(me?.role);
+  const tourSteps = audience ? TOUR_STEPS[audience] : [];
+  const showTour = onb.ready && onb.state.tour === "pending" && tourSteps.length > 0 && !printing;
+  useEffect(() => { if (onb.ready) markVisited(loc.pathname); }, [loc.pathname, onb.ready]);
+  // 투어 대상이 사이드 메뉴 안이면: 접힌 묶음을 펼치고, 모바일이면 메뉴 서랍을 연다
+  function beforeStep(st: TourStep) {
+    const m = st.target.match(/^aside a\[href="([^"]+)"\]/);
+    const mobile = window.innerWidth <= 860;
+    if (!m) { if (mobile) setDrawer(false); return; }
+    const g = GROUPS.find((x) => x.items.some((it) => it.to === m[1]));
+    if (g && shutGroups.includes(g.title)) setShutGroups(shutGroups.filter((t) => t !== g.title));
+    if (mobile) setDrawer(true);
+  }
+  function endTour(finished: boolean) {
+    setDrawer(false);
+    updateOnboarding({ tour: "done", ...(finished ? { checklist: "on" as const } : {}) });
+  }
   // 말줄임(…)이 생긴 곳은 마우스를 올리면 전체 내용을 도움말로 보여 준다(위임 처리).
   // 잘리는 것은 셀 안쪽 줄인데 도움말이 그 줄에만 붙으면 셀 여백을 지날 때 뜨지 않아
   // "안 뜬다"고 느끼게 된다. 그래서 표에서는 셀(td·th) 전체에 붙인다.
@@ -198,6 +223,7 @@ export default function Layout({ children }: { children: ReactNode }) {
           </span>
         </div>
         <div className="appbar-r">
+          {pageGuide.guide && <GuideButton open={pageGuide.open} onClick={() => pageGuide.setOpen(!pageGuide.open)} />}
           <GlobalSearch />
           <InstallButton />
           <NotificationBell />
@@ -216,6 +242,8 @@ export default function Layout({ children }: { children: ReactNode }) {
               <div className="menu-pop" role="menu" data-testid="user-menu">
                 <div className="menu-head"><b>{me.name}</b><div className="muted small">{me.email}</div></div>
                 <button role="menuitem" data-testid="um-mypage" onClick={() => { setMenu(false); nav("/mypage"); }}>👤 마이페이지</button>
+                {audience && <button role="menuitem" data-testid="um-tour" onClick={() => { setMenu(false); nav("/"); updateOnboarding({ tour: "pending" }); }}>🧭 처음 사용 안내</button>}
+                {audience && <button role="menuitem" data-testid="um-checklist" onClick={() => { setMenu(false); updateOnboarding({ checklist: "on" }); nav("/"); }}>✅ 시작하기 목록</button>}
                 <div className="menu-sep" />
                 <button role="menuitem" className="menu-danger" data-testid="logout" onClick={async () => { await logout(); nav("/login"); }}>로그아웃</button>
               </div>
@@ -252,7 +280,9 @@ export default function Layout({ children }: { children: ReactNode }) {
         </nav>
         <div className="side-foot muted small">LabMate · {labName || "연구실 그룹웨어"}</div>
       </aside>
+      {showTour && <Tour steps={tourSteps} onClose={endTour} onBeforeStep={beforeStep} />}
       <main className="content" id="main" tabIndex={-1} data-testid="content">
+        {pageGuide.open && pageGuide.guide && <GuidePanel onClose={() => pageGuide.setOpen(false)} />}
         {printing && (
           <div className="print-head" data-testid="print-head">
             <span>LabMate · {labName || "연구실 그룹웨어"}</span>

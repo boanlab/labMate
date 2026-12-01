@@ -4,6 +4,7 @@ import { clearDirectory } from "../api/directory";
 import { clearMentorStatus } from "../ui/Mentor";
 import { clearHints, clearPrefs } from "../api/prefs";
 import { unregisterPush } from "../lib/push";
+import { resetOnboardingCache } from "../ui/onboarding/state";
 
 export interface Me {
   id: string;
@@ -54,7 +55,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   async function login(email: string, password: string) {
     const { data } = await api.post("/members/login", { email, password });
     // 로그아웃 없이 계정만 바뀌는 경우에도 앞사람 설정이 남지 않도록 여기서도 비운다.
-    clearPrefs(); clearHints(); clearDirectory(); clearMentorStatus();
+    clearPrefs(); clearHints(); clearDirectory(); clearMentorStatus(); resetOnboardingCache();
     session.mark();          // 토큰은 서버가 httpOnly 쿠키로 심었다
     await refreshMe();
     return { mustChange: !!data.must_change_password };
@@ -62,7 +63,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function logout() {
     setMe(null);
-    clearPrefs(); clearHints(); clearDirectory(); clearMentorStatus();   // 같은 PC 를 다른 사람이 쓸 때 앞사람 화면 설정이 남지 않도록
+    clearPrefs(); clearHints(); clearDirectory(); clearMentorStatus(); resetOnboardingCache();   // 같은 PC 를 다른 사람이 쓸 때 앞사람 화면 설정이 남지 않도록
     if (session.active) {
       await unregisterPush();      // 이 기기의 푸시 구독 해제(세션 쿠키가 살아 있을 때)
       await api.post("/members/logout").catch(() => {});   // 서버가 쿠키를 지우고 갱신 토큰을 막는다
