@@ -183,6 +183,8 @@ services:
     environment:
       <<: *common-env
       SERVICE_NAME: mcp
+    volumes:
+      - ./data/uploads:/srv/uploads:ro     # 첨부 읽기(read_attachment) — 게이트웨이와 같은 읽기 전용 마운트
     depends_on:
       redis:
         condition: service_started

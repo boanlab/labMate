@@ -22,6 +22,7 @@ from labmate_common.security import decode_mcp_token, public_base_url
 
 from .tools import TOOLS, run_tool
 from .upstream import Ctx
+from .uploadlink import router as upload_router
 
 log = logging.getLogger("mcp")
 SERVER_VERSION = "1.0.0"
@@ -29,16 +30,22 @@ PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 REVOKED_PREFIX = "oauth:revoked:"      # members.oauth 와 같은 키
 _redis = redis.from_url(settings.redis_url, decode_responses=True)
 
-INSTRUCTIONS = """LabMate 는 연구실 그룹웨어다(연구과제·연구비·근태·휴가·전자결재·회의록·연구노트·자원예약 등).
+INSTRUCTIONS = """LabMate 는 연구실 그룹웨어다(연구과제·연구비·근태·휴가·전자결재·회의록·연구노트·자료실·자원예약·자산·인프라 등).
 이 도구들은 연결한 사용자 본인의 계정·권한으로 동작한다 — 화면에서 못 하는 일은 여기서도 못 한다.
 - 날짜는 한국 시간(KST) 기준 YYYY-MM-DD, 시각은 YYYY-MM-DDTHH:MM 이다. '오늘'이 애매하면 whoami 의 today 를 쓴다.
 - 사람·과제는 이름이 아니라 id 로 다룬다. 이름만 알면 먼저 list_members·list_projects 로 id 를 찾는다.
 - 결재 승인·반려, 휴가 신청, 지출 제출, 예약처럼 다른 사람에게 영향을 주거나 기록이 남는 일은 실행 전에
   사용자에게 내용을 보여 주고 확인을 받는다.
+- 일정 삭제, 실적 확인, 공지·회의록 수정처럼 남의 화면에 바로 보이는 변경도 실행 전에 확인을 받는다.
+- ask_mentor·mentor_review·mentor_weekly_review 는 연구실 비용으로 별도 AI 를 부른다 — 사용자가 'AI 멘토'를 원할 때만 쓰고,
+  그 밖의 조언은 직접 하되 get_lab_principles 의 지도 지침을 참고한다.
+- 파일 첨부: 내용을 글로 가진 파일은 attach_file(text), 그 밖의 파일(PDF·HWP·이미지 등)은 get_upload_link 로 링크를 만들어
+  사용자에게 주거나(Claude Code 면 curl 로 직접) 올린다. 새 항목에 붙일 때는 항목을 먼저 만든다.
 - 오류 메시지는 서비스가 준 한국어 설명이다. 권한 문제면 우회하지 말고 사용자에게 그대로 알린다."""
 
 
 app = FastAPI(title="LabMate MCP Server", version=SERVER_VERSION, docs_url=None, redoc_url=None, openapi_url=None)
+app.include_router(upload_router)      # /mcp-upload/<토큰> — 1회용 파일 업로드 링크
 
 
 @app.get("/health")
@@ -91,7 +98,8 @@ def _ctx_from(request: Request) -> Ctx | str:
     except redis.RedisError:
         pass
     return Ctx(uid=c["sub"], role=c.get("role", ""), name=c.get("name", ""), delegated=bool(c.get("delegated_admin")),
-               infra=bool(c.get("infra_manager")), org=c.get("org", "lab1"), tv=int(c.get("tv", 0) or 0))
+               infra=bool(c.get("infra_manager")), org=c.get("org", "lab1"), tv=int(c.get("tv", 0) or 0),
+               gid=c["gid"], base=public_base_url(request.headers))
 
 
 def _err(mid: Any, code: int, msg: str) -> dict:

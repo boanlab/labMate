@@ -98,6 +98,12 @@ class ToolError(Exception):
     pass
 
 
+@dataclass
+class Content:
+    """글 말고 MCP content 블록을 그대로 돌려줄 때(예: 첨부 이미지)."""
+    blocks: list[dict]
+
+
 async def run_tool(t: Tool, ctx: Ctx, args: dict) -> dict:
     missing = [k for k in t.required if args.get(k) in (None, "")]
     if missing:
@@ -113,6 +119,8 @@ async def run_tool(t: Tool, ctx: Ctx, args: dict) -> dict:
         return _text(str(e), error=True)
     except (ValueError, TypeError, KeyError) as e:
         return _text(f"입력을 처리하지 못했습니다: {e}", error=True)
+    if isinstance(out, Content):
+        return {"content": out.blocks, "isError": False}
     return _text(out if isinstance(out, str) else json.dumps(out, ensure_ascii=False, default=str))
 
 
@@ -472,7 +480,9 @@ async def get_note(ctx: Ctx, a: dict):
         raise ToolError("노트를 찾을 수 없습니다(볼 권한이 없거나 삭제됨)")
     nm = await names(ctx)
     return {**pick(n, "id", "title", "tags", "project_id", "updated_at"), "owner": nm.get(n["owner_id"], ""),
-            "submitted": bool(n.get("locked_by")), "content": plain(n.get("content"), 20000)}
+            "submitted": bool(n.get("locked_by")), "locked_by": nm.get(n.get("locked_by") or "", ""),
+            "shared_with": [nm.get(u, u) for u in n.get("share_uids") or []],
+            "files": [f.get("name") for f in n.get("files") or [] if isinstance(f, dict)], "content": plain(n.get("content"), 20000)}
 
 
 @tool("write_note", "연구노트 쓰기", "연구노트를 새로 만들거나(note_id 없음) 기존 노트에 덧붙이거나 고친다. 제출된 노트는 고칠 수 없다.",
@@ -930,7 +940,7 @@ async def create_post(ctx: Ctx, a: dict):
 
 # ───────────────────────── 목표(OKR) ─────────────────────────
 @tool("list_goals", "목표(OKR)", "내 목표와 핵심결과(교수는 전체, owner_id 로 사람 지정).",
-      {"period": S("기간(예: 2026-H2)"), "owner_id": S("교수만: 이 사람 것")}, who=lambda c: c.role in ("prof", "phd", "master", "under"))
+      {"period": S("분기(예: 2026-4분기) — 비우면 전체"), "owner_id": S("교수만: 이 사람 것")}, who=lambda c: c.role in ("prof", "phd", "master", "under"))
 async def list_goals(ctx: Ctx, a: dict):
     nm = await names(ctx)
     rows = await ctx.get("projects", "/objectives", period=a.get("period"), owner_id=a.get("owner_id"))
@@ -961,3 +971,827 @@ async def get_lab_settings(ctx: Ctx, a: dict):
     if "approval_types" in out:
         out["approval_types"] = [t["name"] if isinstance(t, dict) else t for t in out["approval_types"]]
     return out
+
+
+# ═════════════════════════ 추가 기능 ═════════════════════════
+STUDENT_PROF = ("prof", "phd", "master", "under")
+
+
+def asset_admin(ctx: Ctx) -> bool:
+    """자산·인프라 등록·수정 — 교수·행정·관리자·위임·인프라담당(resource 서비스와 같은 범위)."""
+    return ctx.role in ("prof", "staff", "admin") or ctx.delegated or ctx.infra
+
+
+def pub_admin(ctx: Ctx) -> bool:
+    return ctx.role in ("prof", "staff", "admin") or ctx.delegated
+
+
+def project_admin(ctx: Ctx) -> bool:
+    return ctx.role in ("prof", "staff", "admin") or ctx.delegated
+
+
+async def _find(ctx: Ctx, svc: str, path: str, rid: str, what: str, **params) -> dict:
+    row = next((x for x in await ctx.get(svc, path, **params) if x.get("id") == rid), None)
+    if not row:
+        raise ToolError(f"{what}을(를) 찾을 수 없습니다(또는 볼 권한이 없습니다): {rid}")
+    return row
+
+
+# ───────────────────────── 자료실(위키) ─────────────────────────
+def _arch_path(pages: dict[str, dict], pid: str) -> str:
+    parts, seen = [], set()
+    while pid and pid in pages and pid not in seen:
+        seen.add(pid)
+        parts.append(pages[pid]["title"])
+        pid = pages[pid].get("parent_id") or ""
+    return " / ".join(reversed(parts))
+
+
+@tool("list_archive", "자료실", "자료실(연구실 위키) 문서 목록 — 폴더 경로·태그 포함. query 로 제목·태그·본문을 찾는다. 본문은 get_archive_page.",
+      {"query": S("찾을 말(제목·태그·본문)"), "parent_id": S("이 문서 바로 아래만")})
+async def list_archive(ctx: Ctx, a: dict):
+    rows = await ctx.get("projects", "/archive")
+    pages = {p["id"]: p for p in rows}
+    q = (a.get("query") or "").strip().lower()
+    out = []
+    for p in rows:
+        if a.get("parent_id") and p.get("parent_id") != a["parent_id"]:
+            continue
+        if q and q not in (p["title"] + " " + " ".join(p.get("tags") or []) + " " + plain(p.get("content"))).lower():
+            continue
+        out.append({"id": p["id"], "path": _arch_path(pages, p["id"]), **pick(p, "tags", "updated_at"),
+                    "children": sum(1 for x in rows if x.get("parent_id") == p["id"])})
+    return out or "해당하는 자료가 없습니다."
+
+
+@tool("get_archive_page", "자료실 문서 읽기", "자료실 문서 한 편의 본문과 첨부 이름.", {"page_id": S("문서 id")}, ["page_id"])
+async def get_archive_page(ctx: Ctx, a: dict):
+    rows = await ctx.get("projects", "/archive")
+    pages = {p["id"]: p for p in rows}
+    p = pages.get(a["page_id"])
+    if not p:
+        raise ToolError(f"자료를 찾을 수 없습니다: {a['page_id']}")
+    nm = await names(ctx)
+    return {"id": p["id"], "path": _arch_path(pages, p["id"]), "tags": p.get("tags") or [], "content": plain(p.get("content"), 12000),
+            "files": [f.get("name") for f in p.get("files") or []], "owner": nm.get(p.get("owner_id") or "", ""),
+            "updated_by": nm.get(p.get("updated_by") or "", ""), "updated_at": p.get("updated_at"),
+            "children": [{"id": x["id"], "title": x["title"]} for x in rows if x.get("parent_id") == p["id"]]}
+
+
+@tool("write_archive_page", "자료실 문서 쓰기", "자료실 문서를 새로 만들거나(page_id 없음, parent_id 로 폴더 아래에) 기존 문서에 덧붙이거나(mode=append) "
+      "바꾼다(mode=replace). 이전 내용은 버전 기록에 남는다. 다른 사람 문서도 내용은 고칠 수 있다(위키).",
+      {"page_id": S("고칠 문서 id(비우면 새 문서)"), "parent_id": S("새 문서를 넣을 상위 문서 id(비우면 최상위)"), "title": S("제목"),
+       "content": S("본문(글 또는 HTML)"), "mode": S("append(기본, 끝에 덧붙임) | replace", enum=["append", "replace"]),
+       "tags": L("태그(주면 통째로 바뀜)")}, read_only=False)
+async def write_archive_page(ctx: Ctx, a: dict):
+    body = to_html(a.get("content", ""))
+    if not a.get("page_id"):
+        if not a.get("title"):
+            raise ToolError("새 문서에는 title 이 필요합니다.")
+        p = await ctx.call("projects", "POST", "/archive", json={"parent_id": a.get("parent_id", ""), "title": a["title"],
+                                                                 "content": body, "tags": a.get("tags") or []})
+        return {"created": pick(p, "id", "title")}
+    cur = await _find(ctx, "projects", "/archive", a["page_id"], "자료")
+    patch: dict[str, Any] = {}
+    if a.get("title"):
+        patch["title"] = a["title"]
+    if a.get("tags") is not None:
+        patch["tags"] = a["tags"]
+    if a.get("content"):
+        patch["content"] = body if a.get("mode") == "replace" else (cur.get("content") or "") + body
+    if not patch:
+        raise ToolError("바꿀 내용(title·content·tags)이 없습니다.")
+    p = await ctx.call("projects", "PATCH", f"/archive/{a['page_id']}", json=patch)
+    return {"updated": pick(p, "id", "title", "updated_at")}
+
+
+# ───────────────────────── 자산·인프라 ─────────────────────────
+ASSET_FIELDS = {"name": S("자산명"), "asset_no": S("자산번호"), "asset_class": S("구분(예: 연구실·학과·과제)"), "model": S("모델"),
+                "spec": S("사양"), "owner_id": S("관리 책임자 id"), "project_id": S("구입 과제 id"), "building": S("건물"),
+                "floor": S("층"), "room": S("호실"), "location": S("세부 위치"), "buy_date": S("구입일 " + DATE),
+                "note": S("메모"), "bookable": B("자원예약 대상으로 노출")}
+
+
+@tool("list_assets", "자산", "연구실 자산(장비·비품) 목록. query 로 이름·자산번호·모델·위치를 찾는다.",
+      {"query": S("찾을 말"), "owner_id": S("이 사람이 관리하는 것만")})
+async def list_assets(ctx: Ctx, a: dict):
+    nm = await names(ctx)
+    q = (a.get("query") or "").strip().lower()
+    out = []
+    for x in await ctx.get("resource", "/assets"):
+        if a.get("owner_id") and x.get("owner_id") != a["owner_id"]:
+            continue
+        hay = " ".join(str(x.get(k) or "") for k in ("name", "asset_no", "model", "spec", "building", "room", "location", "note")).lower()
+        if q and q not in hay:
+            continue
+        out.append({**pick(x, "id", "asset_no", "name", "asset_class", "model", "spec", "building", "floor", "room", "location",
+                           "buy_date", "note", "bookable"), "owner": nm.get(x.get("owner_id") or "", "")})
+    return out or "해당하는 자산이 없습니다."
+
+
+@tool("save_asset", "자산 등록·수정", "교수·행정·위임·인프라담당: 자산을 등록하거나(asset_id 없음) 고친다(준 항목만 바뀜).",
+      {"asset_id": S("고칠 자산 id(비우면 새로 등록)"), **ASSET_FIELDS}, read_only=False, who=asset_admin)
+async def save_asset(ctx: Ctx, a: dict):
+    fields = {k: (d(v, k) if k == "buy_date" else v) for k, v in a.items() if k in ASSET_FIELDS}
+    if not a.get("asset_id"):
+        if not fields.get("name"):
+            raise ToolError("새 자산에는 name 이 필요합니다.")
+        r = await ctx.call("resource", "POST", "/assets", json=fields)
+        return {"created": pick(r, "id", "asset_no", "name")}
+    cur = await _find(ctx, "resource", "/assets", a["asset_id"], "자산")
+    body = {k: cur.get(k) for k in ASSET_FIELDS if k in cur} | fields   # PATCH 가 전체를 받으므로 기존 값에 덮어쓴다
+    r = await ctx.call("resource", "PATCH", f"/assets/{a['asset_id']}", json=body)
+    return {"updated": pick(r, "id", "asset_no", "name")}
+
+
+@tool("list_infra", "서버·인프라", "서버랙별 장비(서버·스위치·스토리지) 배치 — 랙 위치(U), IP, 사양.", {"query": S("장비 이름·IP·종류로 찾기")})
+async def list_infra(ctx: Ctx, a: dict):
+    q = (a.get("query") or "").strip().lower()
+    racks = await ctx.get("resource", "/racks")
+    devs = await ctx.get("resource", "/devices")
+    out = []
+    for r in racks:
+        items = sorted([x for x in devs if x.get("rack") == r["name"]], key=lambda x: -int(x.get("pos") or 0))
+        if q:
+            items = [x for x in items if q in " ".join(str(x.get(k) or "") for k in ("name", "ip", "type", "note", "asset_no")).lower()]
+            if not items:
+                continue
+        out.append({"rack": r["name"], "rack_id": r["id"], "u_height": r.get("u_height"),
+                    "devices": [{**pick(x, "id", "name", "type", "pos", "size", "ip", "asset_no", "note"),
+                                 **({"spec": x["spec"]} if x.get("spec") else {})} for x in items]})
+    return out or "해당하는 장비가 없습니다."
+
+
+@tool("save_device", "인프라 장비 등록·수정", "교수·행정·위임·인프라담당: 랙에 장비를 등록하거나(device_id 없음) 옮기거나 고친다(겹치는 위치는 거절).",
+      {"device_id": S("고칠 장비 id(비우면 새로 등록)"), "rack": S("랙 이름(list_infra 의 rack)"), "pos": I("시작 U(아래가 1)"),
+       "size": I("높이 U(기본 1)"), "type": S("서버 | 스위치 | 스토리지 | 기타"), "name": S("장비 이름"), "ip": S("IP"), "note": S("메모")},
+      read_only=False, who=asset_admin)
+async def save_device(ctx: Ctx, a: dict):
+    keys = ("rack", "pos", "size", "type", "name", "ip", "note")
+    fields = {k: a[k] for k in keys if k in a}
+    if not a.get("device_id"):
+        if not fields.get("name") or not fields.get("rack"):
+            raise ToolError("새 장비에는 name 과 rack 이 필요합니다.")
+        r = await ctx.call("resource", "POST", "/devices", json={"pos": 1, "size": 1, "type": "서버", **fields, "spec": {}})
+        return {"created": pick(r, "id", "rack", "pos", "name")}
+    if not fields:
+        raise ToolError("바꿀 항목이 없습니다.")
+    r = await ctx.call("resource", "PATCH", f"/devices/{a['device_id']}", json=fields)
+    return {"updated": pick(r, "id", "rack", "pos", "size", "name", "ip")}
+
+
+# ───────────────────────── AI 멘토 ─────────────────────────
+@tool("get_lab_principles", "지도 지침", "지도교수가 정한 연구실 지도 지침(연구 철학·글쓰기·소통 등 분야별). 조언·검토 때 이 기준을 따르면 좋다.",
+      who=lambda c: c.role in STUDENT_PROF + ("admin",))
+async def get_lab_principles(ctx: Ctx, a: dict):
+    rows = await ctx.get("mentor", "/philosophy/principles")
+    out: dict[str, list] = {}
+    for p in rows:
+        if not p.get("approved", True):
+            continue
+        out.setdefault(p.get("category") or "기타", []).append({"text": p.get("text"), **pick(p, "rationale")})
+    return out or "등록된 지도 지침이 없습니다."
+
+
+@tool("ask_mentor", "AI 멘토에게 묻기", "연구실 AI 멘토(지도교수 지침을 아는 연구실 설정 모델)에게 묻는다. 연구실 비용으로 쓰이며 관리자가 끄거나 역할을 제한했을 수 있다. "
+      "사용자가 'AI 멘토'·'멘토'에게 물어 달라고 할 때만 쓴다.",
+      {"question": S("질문"), "history": {"type": "array", "description": "이전 대화(선택)",
+                                          "items": {"type": "object", "properties": {"role": S("user | assistant", enum=["user", "assistant"]),
+                                                                                    "content": S("내용")}, "required": ["role", "content"]}}},
+      ["question"], who=lambda c: c.role in STUDENT_PROF)
+async def ask_mentor(ctx: Ctx, a: dict):
+    hist = [h for h in a.get("history") or [] if isinstance(h, dict)] + [{"role": "user", "content": a["question"]}]
+    r = await ctx.call("mentor", "POST", "/chat", json={"history": hist, "screen": "Claude"})
+    return r.get("text") or ""
+
+
+@tool("mentor_review", "AI 멘토 점검", "연구실 AI 멘토가 글을 점검한다(지도교수 지침 기준). kind: note(연구노트)·meeting(회의록)·task(업무)·report(보고서·제안서)·post(공지·게시글). "
+      "연구실 비용으로 쓰인다 — 사용자가 멘토 점검을 원할 때만.",
+      {"kind": S("점검 종류", enum=["note", "meeting", "task", "report", "post"]), "title": S("제목"), "body": S("점검할 본문")},
+      ["kind", "body"], who=lambda c: c.role in STUDENT_PROF)
+async def mentor_review(ctx: Ctx, a: dict):
+    r = await ctx.call("mentor", "POST", "/review", json={"feature": a["kind"], "title": a.get("title", ""), "body": a["body"][:20000]})
+    return r.get("text") or ""
+
+
+@tool("mentor_weekly_review", "주간 회고 초안", "이번 주 업무일지·완료 업무·회의 액션을 모아 연구실 AI 멘토에게 회고 초안을 받는다(연구실 비용).",
+      who=lambda c: c.role in STUDENT_PROF)
+async def mentor_weekly_review(ctx: Ctx, a: dict):
+    t = today()
+    mon = t - timedelta(days=t.weekday())
+    s, e = mon.isoformat(), (mon + timedelta(days=6)).isoformat()
+    logs = await ctx.get("projects", "/dailylogs", start=s, end=e)
+    tasks = await ctx.get("projects", "/tasks")
+    mine = [x for x in tasks if x.get("assignee_id") == ctx.uid]
+    facts = {
+        "한 일(업무일지)": [x["title"] for x in logs if x.get("done")][:30],
+        "남은 일(업무일지)": [x["title"] for x in logs if not x.get("done")][:30],
+        "완료한 업무": [x["title"] for x in mine if x.get("status") == "완료" and _in_range(x.get("updated_at") or x.get("due"), s, e)][:30],
+        "진행 중 업무": [f"{x['title']}(마감 {x.get('due') or '-'})" for x in mine if x.get("status") not in ("완료", "보류")][:30],
+    }
+    iso = t.isocalendar()
+    r = await ctx.call("mentor", "POST", "/weekly-review", json={"week": f"{iso[0]}-W{iso[1]:02d}", "facts": facts})
+    return r.get("text") or ""
+
+
+# ───────────────────────── 게시글 읽기·댓글 ─────────────────────────
+@tool("get_post", "게시글 읽기", "게시글 본문과 댓글.", {"post_id": S("글 id")}, ["post_id"], who=lambda c: c.role in STUDENT_PROF)
+async def get_post(ctx: Ctx, a: dict):
+    p = await ctx.get("boards", f"/posts/{a['post_id']}")
+    nm = await names(ctx)
+    return {**pick(p, "id", "cat", "title", "link", "created_at"), "by": nm.get(p.get("by_id") or "", ""), "body": plain(p.get("body"), 8000),
+            "files": [f.get("name") for f in p.get("files") or []],
+            "comments": [{**pick(c, "id", "parent", "at"), "by": c.get("name") or nm.get(c.get("by") or "", ""), "text": c.get("text")}
+                         for c in p.get("comments") or []]}
+
+
+@tool("add_comment", "댓글 달기", "게시글에 댓글(또는 parent_id 로 대댓글)을 단다. 글쓴이에게 알림이 간다.",
+      {"post_id": S("글 id"), "text": S("댓글"), "parent_id": S("대댓글이면 부모 댓글 id")}, ["post_id", "text"], read_only=False,
+      who=lambda c: c.role in STUDENT_PROF)
+async def add_comment(ctx: Ctx, a: dict):
+    p = await ctx.call("boards", "POST", f"/posts/{a['post_id']}/comments", json={"text": a["text"], "parent": a.get("parent_id", "")})
+    return {"post": pick(p, "id", "title"), "comments": len(p.get("comments") or [])}
+
+
+# ───────────────────────── 공지·회의록·일정 수정 ─────────────────────────
+@tool("update_notice", "공지 수정", "교수·행정·작성자: 공지를 고친다(준 항목만). 필독 공지의 내용을 바꾸면 이미 확인한 사람에게 다시 확인을 받는다.",
+      {"notice_id": S("공지 id"), "title": S("제목"), "body": S("본문(글 또는 HTML) — 통째로 바뀜"), "required": B("필독 여부"),
+       "due": S("확인 기한 " + DATE + " (빈 문자열이면 없앰)"), "target_ids": L("대상자 id(빈 목록이면 전원)")},
+      ["notice_id"], read_only=False, who=researcher)
+async def update_notice(ctx: Ctx, a: dict):
+    n = await _find(ctx, "boards", "/notices", a["notice_id"], "공지")
+    body = {k: n.get(k) for k in ("title", "body", "required", "due", "link", "files", "target_user_ids")}
+    if a.get("title"):
+        body["title"] = a["title"]
+    if "body" in a:
+        body["body"] = to_html(a["body"])
+    if "required" in a:
+        body["required"] = bool(a["required"])
+    if "due" in a:
+        body["due"] = d(a["due"])
+    if "target_ids" in a:
+        body["target_user_ids"] = a["target_ids"] or []
+    r = await ctx.call("boards", "PATCH", f"/notices/{a['notice_id']}", json={**body, "notify_uids": [], "base_updated_at": n.get("updated_at")})
+    return {"updated": pick(r, "id", "title", "required", "due")}
+
+
+@tool("update_meeting", "회의록 수정", "작성자·교수: 회의록을 고친다(준 항목만). decisions 는 mode 에 따라 덧붙이거나 바꾸고, add_actions 로 액션아이템을 더한다.",
+      {"meeting_id": S("회의 id"), "title": S("제목"), "date": S(DATE), "project_id": S("관련 과제 id"),
+       "attendee_ids": L("참석자 id(통째로 바뀜)"), "decisions": S("논의·결정 사항(글 또는 HTML)"),
+       "mode": S("decisions 를 append(기본) | replace", enum=["append", "replace"]),
+       "add_actions": {"type": "array", "description": "추가할 액션아이템",
+                       "items": {"type": "object", "properties": {"title": S("할 일"), "assignee_id": S("담당자 id"), "due": S("기한 " + DATE)},
+                                 "required": ["title"]}},
+       "remove_action_ids": L("뺄 액션아이템 id")},
+      ["meeting_id"], read_only=False, who=lambda c: c.role != "staff")
+async def update_meeting(ctx: Ctx, a: dict):
+    m = await _find(ctx, "boards", "/meetings", a["meeting_id"], "회의록")
+    acts = [x for x in m.get("actions") or [] if x.get("id") not in set(a.get("remove_action_ids") or [])]
+    acts += [{"title": x["title"], "assignee_id": x.get("assignee_id", ""), "due": d(x.get("due")), "done": False}
+             for x in a.get("add_actions") or []]
+    dec = m.get("decisions") or ""
+    if a.get("decisions"):
+        dec = to_html(a["decisions"]) if a.get("mode") == "replace" else dec + to_html(a["decisions"])
+    body = {"date": d(a.get("date")) or m["date"], "title": a.get("title") or m["title"],
+            "project_id": a.get("project_id", m.get("project_id") or ""), "attendees": a.get("attendee_ids", m.get("attendees") or []),
+            "decisions": dec, "actions": acts, "base_updated_at": m.get("updated_at")}
+    r = await ctx.call("boards", "PUT", f"/meetings/{a['meeting_id']}", json=body)
+    return {"updated": pick(r, "id", "date", "title"), "actions": len(r.get("actions") or [])}
+
+
+EVENT_KEYS = ("title", "date", "end_date", "time", "type", "scope", "attendees", "detail", "link", "repeat", "until")
+
+
+@tool("update_event", "일정 수정", "일정을 고친다(준 항목만). 개인 일정은 본인, 구성원 일정은 참석자, 전체 일정·남의 일정은 교수·행정. 반복 일정은 전체가 바뀐다.",
+      {"event_id": S("일정 id(list_events 의 id)"), "title": S("제목"), "date": S(DATE), "end_date": S("끝 " + DATE),
+       "time": S("시각 HH:MM"), "type": S("업무·회의·마감·출장·개인·기타"),
+       "scope": S("개인 | 구성원 선택 | 전체 구성원", enum=["개인", "구성원 선택", "전체 구성원"]),
+       "attendee_ids": L("참석자 id(통째로 바뀜)"), "detail": S("메모")}, ["event_id"], read_only=False)
+async def update_event(ctx: Ctx, a: dict):
+    eid = a["event_id"]
+    e = await _find(ctx, "boards", "/events", eid, "일정")
+    body = {k: e.get(k) for k in EVENT_KEYS}
+    for k in ("title", "time", "type", "scope", "detail"):
+        if k in a:
+            body[k] = a[k]
+    for k in ("date", "end_date"):
+        if k in a:
+            body[k] = d(a[k], k)
+    if "attendee_ids" in a:
+        body["attendees"] = a["attendee_ids"] or []
+    body["link"] = body.get("link") or ""
+    body["repeat"] = body.get("repeat") or "없음"
+    r = await ctx.call("boards", "PUT", f"/events/{eid}", json=body)
+    return {"updated": pick(r, "id", "title", "date", "end_date", "time", "scope")}
+
+
+@tool("delete_event", "일정 삭제", "일정을 지운다(수정 권한과 같은 범위). 구성원 일정이면 참석자에게 알림이 간다. 실행 전 사용자에게 확인받을 것.",
+      {"event_id": S("일정 id")}, ["event_id"], read_only=False, destructive=True)
+async def delete_event(ctx: Ctx, a: dict):
+    eid = a["event_id"]
+    e = await _find(ctx, "boards", "/events", eid, "일정")
+    await ctx.call("boards", "DELETE", f"/events/{eid}")
+    return f"일정 '{e['title']}'({e['date']})을 지웠습니다."
+
+
+# ───────────────────────── 과제·프로젝트 ─────────────────────────
+PROJECT_FIELDS = {"name": S("이름"), "code": S("관리 코드(비우면 자동)"), "category": S("분류"), "status": S("상태(예: 진행 중·준비·보류) — 종료는 화면의 과제 종료 절차로"),
+                  "agency": S("전문기관·발주처"), "program": S("사업명"), "lead_id": S("책임자 id"), "pm_id": S("실무 담당자 id"),
+                  "member_ids": L("참여자 id(통째로 바뀜)"), "start": S("시작 " + DATE), "end": S("종료 " + DATE), "desc": S("설명(글 또는 HTML)")}
+
+
+def _project_body(a: dict) -> dict:
+    out: dict[str, Any] = {}
+    for k in PROJECT_FIELDS:
+        if k not in a:
+            continue
+        if k == "member_ids":
+            out["members"] = a[k] or []
+        elif k in ("start", "end"):
+            out[k] = d(a[k], k)
+        elif k == "desc":
+            out[k] = to_html(a[k])
+        else:
+            out[k] = a[k]
+    if out.get("status") == "종료":
+        raise ToolError("과제 종료는 연차 마감과 함께 도는 절차라 LabMate 화면에서 하세요.")
+    return out
+
+
+@tool("create_project", "과제·프로젝트 만들기", "활동 프로젝트(activity: 논문·스터디 등 — 누구나)나 연구과제(grant — 교수·행정·위임만)를 만든다. 참여자에게 알림이 간다.",
+      {"kind": S("activity | grant", enum=["activity", "grant"]), **PROJECT_FIELDS}, ["kind", "name"], read_only=False, who=researcher)
+async def create_project(ctx: Ctx, a: dict):
+    body = {"kind": a["kind"], "code": "", **_project_body(a)}
+    r = await ctx.call("projects", "POST", "/projects", json=body)
+    return {"created": pick(r, "id", "kind", "code", "name", "status")}
+
+
+@tool("update_project", "과제·프로젝트 수정", "과제·프로젝트 정보를 고친다(준 항목만). 책임자·담당자·교수·행정·위임이 할 수 있고, 연구과제 기간은 교수·행정·위임만.",
+      {"project_id": S("과제 id"), **PROJECT_FIELDS}, ["project_id"], read_only=False, who=researcher)
+async def update_project(ctx: Ctx, a: dict):
+    cur = await ctx.get("projects", f"/projects/{a['project_id']}")
+    body = {"kind": cur["kind"], "code": cur["code"], "name": cur["name"], **_project_body(a)}
+    if len(body) == 3 and "name" not in a:
+        raise ToolError("바꿀 항목이 없습니다.")
+    r = await ctx.call("projects", "PATCH", f"/projects/{a['project_id']}", json=body)
+    return {"updated": pick(r, "id", "code", "name", "status", "start", "end")}
+
+
+@tool("add_milestone", "마일스톤 추가", "과제·프로젝트에 마일스톤을 추가한다.", {"project_id": S("과제 id"), "name": S("이름"), "due": S("기한 " + DATE)},
+      ["project_id", "name"], read_only=False, who=researcher)
+async def add_milestone(ctx: Ctx, a: dict):
+    r = await ctx.call("projects", "POST", f"/projects/{a['project_id']}/milestones", json={"name": a["name"], "due": d(a.get("due")), "done": False})
+    return {"created": pick(r, "id", "name", "due")}
+
+
+# ───────────────────────── 실적 수정·확인 ─────────────────────────
+@tool("update_publication", "실적 수정", "실적을 고친다(준 항목만 — 상태 진행 등). 등록자·저자 또는 교수·행정·위임. 학생이 확인된 실적을 고치면 다시 확인을 받는다.",
+      {"publication_id": S("실적 id"), "title": S("제목"), "kind": S("종류"), "authors": S("저자 표기"), "status": S("상태", enum=PUB_STATUS),
+       "scope": S("국내 | 국외", enum=["국내", "국외"]), "venue_index": S("SCI(E) | KCI | 기타"), "pub_date": S("게재일 " + DATE),
+       "funding_ids": L("사사 과제 id(통째로 바뀜)"), "author_uids": L("저자인 구성원 id(통째로 바뀜)")},
+      ["publication_id"], read_only=False, who=researcher)
+async def update_publication(ctx: Ctx, a: dict):
+    cur = await _find(ctx, "projects", "/publications", a["publication_id"], "실적")
+    body: dict[str, Any] = {"kind": a.get("kind") or cur["kind"], "title": a.get("title") or cur["title"]}
+    for k in ("authors", "status", "scope", "funding_ids", "author_uids"):
+        if k in a:
+            body[k] = a[k]
+    if "venue_index" in a:
+        body["index_type"] = a["venue_index"]
+    if "pub_date" in a:
+        body["pub_date"] = d(a["pub_date"])
+    r = await ctx.call("projects", "PATCH", f"/publications/{a['publication_id']}", json=body)
+    return {"updated": pick(r, "id", "title", "status"), "confirmed": r.get("confirmed")}
+
+
+@tool("confirm_publication", "실적 확인", "교수·행정·위임: 학생이 등록한 실적을 확인(또는 확인 취소)한다. 확인된 게재 실적만 과제 성과에 잡힌다. 실행 전 사용자 확인.",
+      {"publication_id": S("실적 id"), "confirm": B("true=확인(기본), false=확인 취소")}, ["publication_id"], read_only=False, who=pub_admin)
+async def confirm_publication(ctx: Ctx, a: dict):
+    ok = a.get("confirm", True) is not False
+    r = await ctx.call("projects", "POST", f"/publications/{a['publication_id']}/confirm", params={"ok": "true" if ok else "false"})
+    return {"publication": pick(r, "id", "title", "status"), "confirmed": r.get("confirmed")}
+
+
+# ───────────────────────── 목표(OKR) 만들기 ─────────────────────────
+def _quarter() -> str:
+    t = today()
+    return f"{t.year}-{(t.month - 1) // 3 + 1}분기"
+
+
+@tool("create_goal", "목표 만들기", "목표(Objective)와 핵심결과(Key Result)를 만든다. 기간 기본은 이번 분기. 교수는 owner_id 로 학생 목표를 만들 수 있다.",
+      {"title": S("목표"), "period": S("분기(예: 2026-4분기) — 기본 이번 분기"), "note": S("메모"), "owner_id": S("교수만: 이 사람의 목표로"),
+       "key_results": {"type": "array", "description": "핵심결과",
+                       "items": {"type": "object", "properties": {"title": S("핵심결과"), "target": {"type": "number", "description": "목표 값(기본 1)"},
+                                                                 "unit": S("단위(기본 건)")}, "required": ["title"]}}},
+      ["title"], read_only=False, who=lambda c: c.role in STUDENT_PROF)
+async def create_goal(ctx: Ctx, a: dict):
+    o = await ctx.call("projects", "POST", "/objectives", json={"period": a.get("period") or _quarter(), "title": a["title"],
+                                                                "note": a.get("note", ""), "owner_id": a.get("owner_id", "")})
+    krs = []
+    for i, k in enumerate(a.get("key_results") or []):
+        r = await ctx.call("projects", "POST", f"/objectives/{o['id']}/key-results",
+                           json={"title": k["title"], "target": float(k.get("target") or 1), "unit": k.get("unit") or "건", "current": 0, "order": i})
+        krs.append(pick(r, "id", "title", "target", "unit"))
+    return {"created": pick(o, "id", "period", "title"), "key_results": krs}
+
+
+@tool("add_key_result", "핵심결과 추가", "기존 목표에 핵심결과를 더한다.",
+      {"objective_id": S("목표 id"), "title": S("핵심결과"), "target": {"type": "number", "description": "목표 값(기본 1)"}, "unit": S("단위(기본 건)")},
+      ["objective_id", "title"], read_only=False, who=lambda c: c.role in STUDENT_PROF)
+async def add_key_result(ctx: Ctx, a: dict):
+    r = await ctx.call("projects", "POST", f"/objectives/{a['objective_id']}/key-results",
+                       json={"title": a["title"], "target": float(a.get("target") or 1), "unit": a.get("unit") or "건", "current": 0, "order": 99})
+    return {"created": pick(r, "id", "title", "target", "unit")}
+
+
+# ═════════════════════════ 첨부 파일 ═════════════════════════
+# LabMate 의 첨부는 모두 projects /uploads 로 올린 뒤({name,url}) 각 항목의 files 에 붙인다(화면과 같은 순서).
+# 두 길을 둔다:
+#   attach_file      — Claude 가 내용을 직접 넘긴다(글 파일은 text, 작은 이진 파일은 base64)
+#   get_upload_link  — 15분짜리 1회용 업로드 주소. 사용자가 브라우저에서 파일을 고르거나, Claude Code 가 curl 로 올린다.
+#                      PDF·HWP·이미지처럼 Claude 가 바이트를 그대로 옮길 수 없는 파일은 이쪽이다.
+import base64 as _b64  # noqa: E402
+import binascii as _binascii  # noqa: E402
+
+ATTACH_TARGETS = {"archive": "자료실 문서", "post": "게시글", "notice": "공지", "task": "세부업무",
+                  "publication": "실적", "expense": "연구비 집행", "approval": "결재 문서(아직 아무도 결재하지 않은 내 문서)"}
+INLINE_MAX = 8 * (1 << 20)      # attach_file 로 직접 넘기는 크기 상한(그보다 크면 업로드 링크)
+
+
+def _deny(ok: bool, what: str) -> None:
+    # 서비스의 수정 권한과 같은 규칙 — 파일을 올리기 전에 막아 붙지 못할 파일이 남지 않게(최종 판단은 서비스가 한다)
+    if not ok:
+        raise ToolError(f"{what}에 파일을 붙일 권한이 없습니다.")
+
+
+async def _target_row(ctx: Ctx, target: str, tid: str) -> dict:
+    if target == "archive":                                   # 위키 — 누구나 첨부를 더할 수 있다(빼기는 작성자·교수·위임)
+        return await _find(ctx, "projects", "/archive", tid, "자료")
+    if target == "post":
+        row = await ctx.get("boards", f"/posts/{tid}")
+        _deny(row.get("by_id") == ctx.uid or ctx.role in ("prof", "admin"), "남의 게시글")
+        return row
+    if target == "notice":
+        row = await _find(ctx, "boards", "/notices", tid, "공지")
+        _deny(row.get("by_id") == ctx.uid or ctx.manager, "이 공지")
+        return row
+    if target == "task":
+        return await _find(ctx, "projects", "/tasks", tid, "업무")
+    if target == "publication":
+        row = await _find(ctx, "projects", "/publications", tid, "실적")
+        _deny(pub_admin(ctx) or ctx.uid in [row.get("by_id"), *(row.get("author_uids") or [])], "남의 실적")
+        return row
+    if target == "expense":
+        row = await _find(ctx, "funds", "/expenses", tid, "집행 내역")
+        _deny(row.get("by_id") == ctx.uid or fin_admin(ctx), "남의 집행 건")
+        return row
+    if target == "approval":
+        doc = await _find_doc(ctx, tid)
+        if doc.get("by_id") != ctx.uid:
+            raise ToolError("내가 올린 결재 문서에만 첨부할 수 있습니다.")
+        if doc.get("status") not in ("임시저장", "진행") or any(s.get("decision") for s in doc.get("steps") or []):
+            raise ToolError("이미 결재가 시작된(또는 끝난) 문서에는 첨부할 수 없습니다 — 회수 후 다시 올리세요.")
+        return doc
+    raise ToolError(f"첨부할 수 없는 대상입니다: {target} (가능: {', '.join(ATTACH_TARGETS)})")
+
+
+async def attach_uploaded(ctx: Ctx, target: str, tid: str, new: list[dict]) -> dict:
+    """이미 올린 파일({name,url})을 대상의 files 에 덧붙인다 — 최신 상태를 다시 읽어 덮어쓰지 않게."""
+    cur = await _target_row(ctx, target, tid)
+    files = list(cur.get("files") or []) + new
+    if target == "archive":
+        r = await ctx.call("projects", "PATCH", f"/archive/{tid}", json={"files": files})
+    elif target == "post":
+        r = await ctx.call("boards", "PUT", f"/posts/{tid}", json={
+            "cat": cur["cat"], "title": cur["title"], "body": cur.get("body") or "", "link": cur.get("link") or "",
+            "files": files, "min_role": cur.get("min_role") or "", "base_updated_at": cur.get("updated_at")})
+    elif target == "notice":
+        r = await ctx.call("boards", "PATCH", f"/notices/{tid}", json={
+            **{k: cur.get(k) for k in ("title", "body", "required", "due", "link", "target_user_ids")},
+            "files": files, "notify_uids": [], "base_updated_at": cur.get("updated_at")})
+    elif target == "task":
+        body = {k: cur.get(k) for k in ("title", "assignee_id", "status", "start", "due", "done_date", "body", "link")}
+        r = await ctx.call("projects", "PATCH", f"/tasks/{tid}", json={**body, "link": body.get("link") or "", "files": files})
+    elif target == "publication":
+        r = await ctx.call("projects", "PATCH", f"/publications/{tid}", json={"kind": cur["kind"], "title": cur["title"], "files": files})
+    elif target == "expense":
+        keys = ("project_id", "category", "subcategory", "title", "claim_date", "amount", "evidence", "evidence_checked", "body")
+        r = await ctx.call("funds", "PUT", f"/expenses/{tid}", json={**{k: cur.get(k) for k in keys if k in cur}, "files": files})
+    else:  # approval — 결재선은 그대로(approver_ids 비움), 임시저장이면 임시저장 그대로
+        r = await ctx.call("boards", "PUT", f"/approvals/{cur['id']}", json={
+            **{k: cur.get(k) for k in ("type", "title", "project_id", "amount", "deduct_account", "content", "cc_uids", "period_start", "period_end")},
+            "files": files, "approver_ids": [], "draft": cur.get("status") == "임시저장"})
+    return {"target": target, "id": tid, "title": r.get("title") or r.get("name") or "",
+            "attached": [f["name"] for f in new], "files_now": [f.get("name") for f in r.get("files") or []]}
+
+
+TARGET_PARAMS = {"target": S("붙일 곳: " + ", ".join(f"{k}({v})" for k, v in ATTACH_TARGETS.items()), enum=list(ATTACH_TARGETS)),
+                 "target_id": S("그 항목의 id(결재는 문서번호도 됨)")}
+
+
+@tool("attach_file", "파일 첨부", "파일을 올려 자료실·게시글·공지·업무·실적·집행·결재 문서에 붙인다. 글 파일(.md .txt .csv .json .bib 등)은 text 로, "
+      "작은 이진 파일은 content_base64 로 넘긴다. PDF·HWP·이미지처럼 바이트를 그대로 갖고 있지 않은 파일은 get_upload_link 를 쓴다. "
+      "새 항목에 붙이려면 먼저 그 항목을 만든다.",
+      {**TARGET_PARAMS, "filename": S("확장자를 포함한 파일 이름(예: 실험결과.csv)"), "text": S("글 파일 내용(UTF-8)"),
+       "content_base64": S("이진 파일 내용(base64, 8MB 이하)")},
+      ["target", "target_id", "filename"], read_only=False, who=researcher)
+async def attach_file(ctx: Ctx, a: dict):
+    if bool(a.get("text")) == bool(a.get("content_base64")):
+        raise ToolError("text 와 content_base64 중 하나만 주세요.")
+    if a.get("text"):
+        data = a["text"].encode("utf-8")
+    else:
+        try:
+            data = _b64.b64decode(a["content_base64"], validate=True)
+        except (_binascii.Error, ValueError):
+            raise ToolError("content_base64 가 올바른 base64 가 아닙니다.")
+    if not data:
+        raise ToolError("빈 파일입니다.")
+    if len(data) > INLINE_MAX:
+        raise ToolError("파일이 커서 직접 넘길 수 없습니다 — get_upload_link 로 올리세요.")
+    await _target_row(ctx, a["target"], a["target_id"])                 # 붙일 수 있는지 먼저(올려 놓고 실패해 고아 파일이 생기지 않게)
+    up = await ctx.call("projects", "POST", "/uploads", files=[(a["filename"], data)])
+    return await attach_uploaded(ctx, a["target"], a["target_id"], up)
+
+
+@tool("get_upload_link", "파일 업로드 링크", "PDF·HWP·이미지 등 파일을 올릴 1회용 주소(15분)를 만든다. 사용자가 브라우저로 열어 파일을 고르면 그 항목에 바로 붙는다. "
+      "Claude Code 에서는 응답의 curl 명령으로 로컬 파일을 올릴 수 있다(여러 개면 -F 를 반복). 링크는 이 사용자 권한으로만 동작한다.",
+      TARGET_PARAMS, ["target", "target_id"], read_only=False, who=researcher)
+async def get_upload_link(ctx: Ctx, a: dict):
+    row = await _target_row(ctx, a["target"], a["target_id"])
+    tid = row.get("id") or a["target_id"]                               # 결재는 문서번호로 와도 id 로
+    from .uploadlink import make_upload_token, UPLOAD_TTL_MIN           # 순환 import 를 피해 지연 import
+    if not ctx.base:
+        raise ToolError("외부 주소를 알 수 없어 링크를 만들 수 없습니다(운영자: PUBLIC_URL 설정).")
+    url = f"{ctx.base}/mcp-upload/{make_upload_token(ctx, a['target'], tid)}"
+    title = row.get("title") or row.get("name") or ""
+    return {"upload_url": url, "expires_in_minutes": UPLOAD_TTL_MIN, "target": f"{ATTACH_TARGETS[a['target']]} '{title}'",
+            "browser": "이 주소를 열고 파일을 고른 뒤 '올리기'를 누르면 됩니다(한 번만 쓸 수 있음).",
+            "curl": f"curl -sS -F file=@<파일경로> '{url}'"}
+
+
+# ═════════════════════════ 업무 흐름 마무리 ═════════════════════════
+# ───────────────────────── 연구노트 제출·확인 ─────────────────────────
+@tool("submit_note", "연구노트 제출", "내 연구노트를 제출해 잠근다(이후 고칠 수 없음). 확인받을 사람(보통 지도교수)에게 공유돼 있어야 하며, "
+      "아직이면 share_ids 로 함께 공유한다. cancel=true 면 아직 확인받지 않은 제출을 취소한다. 실행 전 사용자 확인.",
+      {"note_id": S("노트 id"), "share_ids": L("확인받을 사람 id(아직 공유하지 않았다면)"), "cancel": B("제출 취소")},
+      ["note_id"], read_only=False, who=lambda c: c.role in STUDENT_PROF)
+async def submit_note(ctx: Ctx, a: dict):
+    cancel = bool(a.get("cancel"))
+    p = await ctx.call("projects", "POST", f"/notes/{a['note_id']}/lock",
+                       params={"lock": "false" if cancel else "true", "share": ",".join(a.get("share_ids") or [])})
+    nm = await names(ctx)
+    return {"note": pick(p, "id", "title"), "submitted": bool(p.get("locked_at")),
+            "shared_with": [nm.get(u, u) for u in p.get("share_uids") or []]}
+
+
+@tool("confirm_note", "연구노트 확인", "지도교수: 학생이 제출한(또는 공유받은) 연구노트를 확인해 잠근다. cancel=true 면 확인을 푼다. 실행 전 사용자 확인.",
+      {"note_id": S("노트 id"), "cancel": B("확인 해제")}, ["note_id"], read_only=False, who=lambda c: c.role == "prof")
+async def confirm_note(ctx: Ctx, a: dict):
+    cancel = bool(a.get("cancel"))
+    p = await ctx.call("projects", "POST", f"/notes/{a['note_id']}/lock", params={"lock": "false" if cancel else "true"})
+    return {"note": pick(p, "id", "title"), "confirmed": bool(p.get("locked_at")) and p.get("locked_by") == ctx.uid}
+
+
+# ───────────────────────── 결재 후속 ─────────────────────────
+@tool("resubmit_approval", "결재 재상신", "반려·회수된 내 문서를 보강해 다시 올린다(같은 문서, 결재선 처음부터). 주지 않은 항목은 그대로, 결재선 기본은 이전과 같다.",
+      {"approval_id": S("문서 id 또는 문서번호"), "title": S("제목"), "content": S("본문(글 또는 HTML) — 통째로 바뀜"),
+       "approver_ids": L("결재선(순서대로)"), "amount": I("금액")}, ["approval_id"], read_only=False)
+async def resubmit_approval(ctx: Ctx, a: dict):
+    doc = await _find_doc(ctx, a["approval_id"])
+    if doc.get("by_id") != ctx.uid:
+        raise ToolError("내가 올린 문서만 재상신할 수 있습니다.")
+    if doc.get("status") not in ("반려", "회수"):
+        raise ToolError(f"반려·회수된 문서만 재상신할 수 있습니다(지금: {doc.get('status')}).")
+    body = {k: doc.get(k) for k in ("type", "title", "project_id", "amount", "deduct_account", "content", "files", "cc_uids",
+                                    "period_start", "period_end")}
+    body["approver_ids"] = a.get("approver_ids") or [s["uid"] for s in doc.get("steps") or []]
+    if a.get("title"):
+        body["title"] = a["title"]
+    if a.get("content"):
+        body["content"] = to_html(a["content"])
+    if a.get("amount") is not None:
+        body["amount"] = int(a["amount"])
+    r = await ctx.call("boards", "POST", f"/approvals/{doc['id']}/resubmit", json={**body, "files": body.get("files") or [],
+                                                                                   "cc_uids": body.get("cc_uids") or []})
+    return {"resubmitted": _doc(r, await names(ctx))}
+
+
+@tool("undo_decision", "결재 취소", "내가 한 승인·반려를 취소하고 내 차례로 되돌린다(다음 결재자가 아직 결재하지 않았을 때만). 실행 전 사용자 확인.",
+      {"approval_id": S("문서 id 또는 문서번호")}, ["approval_id"], read_only=False, destructive=True)
+async def undo_decision(ctx: Ctx, a: dict):
+    doc = await _find_doc(ctx, a["approval_id"])
+    r = await ctx.call("boards", "POST", f"/approvals/{doc['id']}/undo")
+    return {"undone": _doc(r, await names(ctx))}
+
+
+@tool("approval_away", "결재 부재·대결", "부재 기간과 대결자를 보거나(status) 정하거나(set) 푼다(clear). 부재 중 내 차례가 오는 결재는 대결자에게 넘어간다.",
+      {"action": S("status(기본) | set | clear", enum=["status", "set", "clear"]), "start": S("부재 시작 " + DATE), "end": S("부재 끝 " + DATE),
+       "delegate_id": S("대결자 id")}, read_only=False, who=lambda c: c.role != "admin")
+async def approval_away(ctx: Ctx, a: dict):
+    act = a.get("action") or "status"
+    nm = await names(ctx)
+    if act == "clear":
+        await ctx.call("boards", "DELETE", "/approvals/away")
+        return "부재 설정을 풀었습니다."
+    if act == "set":
+        if not (a.get("start") and a.get("end") and a.get("delegate_id")):
+            raise ToolError("start, end, delegate_id 가 필요합니다.")
+        r = await ctx.call("boards", "PUT", "/approvals/away", json={"start": d(a["start"]), "end": d(a["end"]), "to_uid": a["delegate_id"]})
+    else:
+        r = await ctx.get("boards", "/approvals/away")
+        if not r:
+            return "부재 설정이 없습니다."
+    return {**pick(r, "start", "end", "active"), "delegate": nm.get(r.get("to_uid") or "", "")}
+
+
+# ───────────────────────── 연구비 집행 상신·지급 ─────────────────────────
+async def _pick_approver(ctx: Ctx) -> dict | None:
+    users = [u for u in await ctx.get("members", "/users") if u["id"] != ctx.uid and u.get("active", True)]
+    return (next((u for u in users if u["role"] == "prof"), None) or next((u for u in users if u["role"] == "staff"), None)
+            or next((u for u in users if u.get("delegated_admin") and u["role"] != "admin"), None))
+
+
+@tool("submit_expense", "집행 결재 상신", "작성중·반려된 내 집행 건을 전자결재(구매)로 올린다(화면의 '상신'과 같음). 증빙 파일이 붙어 있어야 한다 — "
+      "없으면 attach_file/get_upload_link 로 먼저 붙인다. 결재자 기본: 지도교수 → 행정 → 위임. 실행 전 사용자 확인.",
+      {"expense_id": S("집행 id"), "approver_id": S("결재자 id(기본 자동)")}, ["expense_id"], read_only=False, who=fin_admin)
+async def submit_expense(ctx: Ctx, a: dict):
+    e = await _find(ctx, "funds", "/expenses", a["expense_id"], "집행 내역")
+    await ctx.call("funds", "POST", f"/expenses/{e['id']}/submit")        # 상신 가능 여부 확인(상태는 결재 이벤트로 바뀐다)
+    if a.get("approver_id"):
+        ap = {"id": a["approver_id"]}
+    else:
+        ap = await _pick_approver(ctx)
+        if not ap:
+            raise ToolError("결재할 사람을 찾지 못했습니다 — 지도교수·행정 계정이 필요합니다.")
+    pm = await projects_map(ctx)
+    code = (pm.get(e["project_id"]) or {}).get("code", "")
+    r = await ctx.call("boards", "POST", "/approvals", json={
+        "type": "구매", "title": f"연구비 집행 · {e['title']} ({e['amount']:,}원)",
+        "content": f"<p>과제 {html.escape(code)} · {html.escape(e['category'])}{' · ' + html.escape(e['subcategory']) if e.get('subcategory') else ''}</p>"
+                   f"<p>집행일자 {e.get('claim_date') or '-'}</p>",
+        "project_id": e["project_id"], "amount": e["amount"], "files": e.get("files") or [],
+        "approver_ids": [ap["id"]], "source_ref": f"expense:{e['id']}"})
+    nm = await names(ctx)
+    return {"approval": pick(r, "id", "doc_no", "status"), "approver": nm.get(ap["id"], ap["id"]),
+            "note": "결재가 진행되면 집행 상태가 '상신'으로 바뀝니다."}
+
+
+@tool("pay_expense", "집행 지급 처리", "교수·행정·위임: 결재 승인된 집행 건을 지급 완료로 표시한다(청구자에게 알림). 실행 전 사용자 확인.",
+      {"expense_id": S("집행 id")}, ["expense_id"], read_only=False, who=fin_admin)
+async def pay_expense(ctx: Ctx, a: dict):
+    r = await ctx.call("funds", "POST", f"/expenses/{a['expense_id']}/pay")
+    return {"paid": pick(r, "id", "title", "amount", "status")}
+
+
+# ───────────────────────── 예약 변경 ─────────────────────────
+@tool("update_booking", "예약 변경", "예약의 날짜·시간·자원·용도를 바꾼다(준 항목만, 겹치면 거절). 본인 예약, 교수·행정·위임은 남의 것도.",
+      {"booking_id": S("예약 id"), "resource": S("자원 이름"), "date": S(DATE), "end_date": S("여러 날이면 마지막 날 " + DATE),
+       "start": S("시작 HH:MM(빈 문자열이면 종일)"), "end": S("끝 HH:MM"), "purpose": S("용도")},
+      ["booking_id"], read_only=False, who=lambda c: c.role != "admin")
+async def update_booking(ctx: Ctx, a: dict):
+    b = await _find(ctx, "resource", "/bookings", a["booking_id"], "예약")
+    body = {k: b.get(k) for k in ("resource", "date", "end_date", "start", "end", "purpose")}
+    for k in ("resource", "start", "end", "purpose"):
+        if k in a:
+            body[k] = a[k]
+    for k in ("date", "end_date"):
+        if k in a:
+            body[k] = d(a[k], k)
+    for k in ("start", "end", "purpose"):
+        body[k] = body.get(k) or ""
+    r = await ctx.call("resource", "PATCH", f"/bookings/{a['booking_id']}", json=body)
+    return {"updated": pick(r, "id", "resource", "date", "end_date", "start", "end", "purpose")}
+
+
+# ───────────────────────── 첨부 파일 읽기 ─────────────────────────
+# 첨부는 게이트웨이가 /uploads/<서비스>/<uuid.확장자> 로 서빙하는 파일이다. MCP 서버는 같은 폴더를 읽기 전용으로 받아,
+# 사용자가 볼 수 있는 항목(서비스가 돌려준 것)의 files 에 있는 파일만 연다 — 권한은 항목을 읽는 API 가 판단한다.
+import io as _io  # noqa: E402
+import os as _os  # noqa: E402
+import zipfile as _zip  # noqa: E402
+
+UPLOADS_DIR = _os.environ.get("MCP_UPLOADS_DIR", "/srv/uploads")
+READ_MAX = 20 * (1 << 20)
+TEXT_MAX = 60000
+_UP_RE = re.compile(r"^/uploads/([a-z]+)/([A-Za-z0-9_-]+\.[A-Za-z0-9]+)$")
+TEXT_EXT = {".txt", ".md", ".csv", ".tsv", ".json", ".yaml", ".yml", ".bib", ".log"}
+IMAGE_MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
+READ_TARGETS = {**{k: v for k, v in ATTACH_TARGETS.items() if k != "approval"}, "approval": "결재 문서", "note": "연구노트"}
+
+
+async def _readable_row(ctx: Ctx, target: str, tid: str) -> dict:
+    if target == "approval":
+        return await _find_doc(ctx, tid)                       # 기안·결재·참조한 문서면 읽기 가능
+    if target == "note":
+        return await _find(ctx, "projects", "/notes", tid, "연구노트")
+    if target in ATTACH_TARGETS:
+        if target == "post":
+            return await ctx.get("boards", f"/posts/{tid}")
+        return await _find(ctx, *{"archive": ("projects", "/archive"), "notice": ("boards", "/notices"), "task": ("projects", "/tasks"),
+                                  "publication": ("projects", "/publications"), "expense": ("funds", "/expenses")}[target], tid, "항목")
+    raise ToolError(f"읽을 수 없는 대상입니다: {target} (가능: {', '.join(READ_TARGETS)})")
+
+
+def _xml_text(data: bytes, tags: tuple[str, ...]) -> str:
+    """docx·pptx·xlsx·hwpx 의 XML 에서 글자 요소만 모은다(문단 끝은 줄바꿈)."""
+    s = data.decode("utf-8", "ignore")
+    s = re.sub(r"</(w:p|a:p|hp:p|row)>", "\n", s)
+    out = []
+    for m in re.finditer(r"<(" + "|".join(tags) + r")(?:\s[^>]*)?>([^<]*)</\1>|\n", s):
+        out.append("\n" if m.group(0) == "\n" else html.unescape(m.group(2)))
+    return re.sub(r"\n{3,}", "\n\n", "".join(out)).strip()
+
+
+def _office_text(raw: bytes, ext: str) -> str:
+    z = _zip.ZipFile(_io.BytesIO(raw))
+    names_ = z.namelist()
+    if ext == ".docx":
+        return _xml_text(z.read("word/document.xml"), ("w:t",))
+    if ext == ".pptx":
+        slides = sorted([n for n in names_ if re.match(r"ppt/slides/slide\d+\.xml$", n)], key=lambda n: int(re.findall(r"\d+", n)[-1]))
+        return "\n\n".join(f"[슬라이드 {i}]\n" + _xml_text(z.read(n), ("a:t",)) for i, n in enumerate(slides, 1))
+    if ext in (".xlsx", ".xlsm"):
+        shared = re.findall(r"<t(?:\s[^>]*)?>([^<]*)</t>", z.read("xl/sharedStrings.xml").decode("utf-8", "ignore")) if "xl/sharedStrings.xml" in names_ else []
+        out = []
+        for n in sorted(n for n in names_ if re.match(r"xl/worksheets/sheet\d+\.xml$", n)):
+            rows = []
+            for row in re.findall(r"<row[^>]*>(.*?)</row>", z.read(n).decode("utf-8", "ignore"), re.S):
+                cells = []
+                for attrs, body in re.findall(r"<c([^>]*)>(.*?)</c>", row, re.S):
+                    v = re.search(r"<v>([^<]*)</v>", body)
+                    t = re.search(r"<t[^>]*>([^<]*)</t>", body)
+                    if 't="s"' in attrs and v:
+                        cells.append(html.unescape(shared[int(v.group(1))]) if int(v.group(1)) < len(shared) else "")
+                    else:
+                        cells.append(html.unescape((t or v).group(1)) if (t or v) else "")
+                rows.append("\t".join(cells))
+            out.append(f"[{n.rsplit('/', 1)[-1][:-4]}]\n" + "\n".join(rows))
+        return "\n\n".join(out)
+    if ext == ".hwpx":
+        secs = sorted(n for n in names_ if re.match(r"Contents/section\d+\.xml$", n))
+        return "\n".join(_xml_text(z.read(n), ("hp:t",)) for n in secs)
+    raise ToolError("지원하지 않는 형식")
+
+
+@tool("read_attachment", "첨부 파일 읽기", "항목에 붙은 첨부 파일을 연다. 글 파일·PDF·Word·PowerPoint·Excel·HWPX 는 글자로, 이미지는 그림으로 돌려준다. "
+      "HWP(구형)·압축 파일은 열 수 없다. file 을 비우면 첨부 목록만 보여 준다.",
+      {"target": S("항목 종류: " + ", ".join(f"{k}({v})" for k, v in READ_TARGETS.items()), enum=list(READ_TARGETS)),
+       "target_id": S("그 항목의 id(결재는 문서번호도 됨)"), "file": S("파일 이름 또는 순번(1부터)")}, ["target", "target_id"])
+async def read_attachment(ctx: Ctx, a: dict):
+    row = await _readable_row(ctx, a["target"], a["target_id"])
+    files = [f for f in row.get("files") or [] if isinstance(f, dict)]
+    # 본문에 끼워 넣은 그림·파일(연구노트·자료실·게시글 편집기)도 첨부로 본다
+    seen = {f.get("url") for f in files}
+    for body_key in ("content", "body", "decisions"):
+        for m_ in re.finditer(r'<(?:img|a)\b[^>]*?(?:src|href)="(/uploads/[^"]+)"[^>]*>([^<]*)', row.get(body_key) or ""):
+            url = html.unescape(m_.group(1))
+            if url not in seen:
+                seen.add(url)
+                files.append({"name": html.unescape(m_.group(2)).strip() or url.rsplit("/", 1)[-1], "url": url})
+    if not files:
+        return "첨부 파일이 없습니다."
+    if not a.get("file"):
+        return [{"no": i, "name": f.get("name")} for i, f in enumerate(files, 1)]
+    key = str(a["file"]).strip()
+    f = (files[int(key) - 1] if key.isdigit() and 0 < int(key) <= len(files)
+         else next((x for x in files if x.get("name") == key), None))
+    if not f:
+        raise ToolError("그 첨부를 찾지 못했습니다. 있는 파일: " + ", ".join(x.get("name", "") for x in files))
+    m = _UP_RE.match(f.get("url") or "")
+    if not m:
+        raise ToolError("이 첨부는 열 수 없는 위치에 있습니다.")
+    path = _os.path.join(UPLOADS_DIR, m.group(1), m.group(2))
+    if not _os.path.isfile(path):
+        raise ToolError("파일이 서버에 없습니다(지워졌거나 이 서버에서 볼 수 없음).")
+    if _os.path.getsize(path) > READ_MAX:
+        raise ToolError(f"파일이 너무 큽니다({_os.path.getsize(path) >> 20}MB) — LabMate 화면에서 내려받으세요.")
+    with open(path, "rb") as fh:
+        raw = fh.read()
+    name, ext = f.get("name") or m.group(2), _os.path.splitext(m.group(2))[1].lower()
+    if ext in IMAGE_MIME:
+        if len(raw) > 5 * (1 << 20):
+            raise ToolError("이미지가 커서(5MB 초과) 보여 줄 수 없습니다.")
+        return Content([{"type": "text", "text": f"{name}"}, {"type": "image", "data": _b64.b64encode(raw).decode(), "mimeType": IMAGE_MIME[ext]}])
+    try:
+        if ext in TEXT_EXT:
+            try:
+                text = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                text = raw.decode("cp949", "replace")          # 한글 윈도우에서 만든 csv·txt
+        elif ext == ".pdf":
+            from pypdf import PdfReader
+            pages = PdfReader(_io.BytesIO(raw)).pages
+            text = "\n\n".join(f"[{i}쪽]\n{(p.extract_text() or '').strip()}" for i, p in enumerate(pages, 1))
+            if not re.sub(r"\[\d+쪽\]|\s", "", text):
+                return f"{name}: 글자를 뽑을 수 없는 PDF 입니다(스캔 이미지일 수 있음)."
+        elif ext in (".docx", ".pptx", ".xlsx", ".xlsm", ".hwpx"):
+            text = _office_text(raw, ext)
+        else:
+            return f"{name}: 이 형식({ext})은 열 수 없습니다. LabMate 화면에서 내려받으세요" + (" — HWP 는 HWPX·PDF 로 저장해 올리면 읽을 수 있습니다." if ext == ".hwp" else ".")
+    except ToolError:
+        raise
+    except Exception:  # noqa: BLE001 — 깨진 파일이어도 도구가 죽지 않게
+        return f"{name}: 파일을 읽지 못했습니다(손상되었거나 암호가 걸렸을 수 있음)."
+    cut = len(text) > TEXT_MAX
+    return f"[{name}]\n{text[:TEXT_MAX]}" + ("\n…(뒷부분 생략 — 너무 깁니다)" if cut else "")
