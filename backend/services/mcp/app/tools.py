@@ -157,7 +157,7 @@ def d(v: str | None, name: str = "날짜") -> str | None:
     try:
         return date.fromisoformat(str(v)[:10]).isoformat()
     except ValueError:
-        raise ToolError(f"{name}는 YYYY-MM-DD 형식이어야 합니다: {v}")
+        raise ToolError(f"{name} 형식이 틀렸습니다(YYYY-MM-DD): {v}")
 
 
 async def names(ctx: Ctx) -> dict[str, str]:
