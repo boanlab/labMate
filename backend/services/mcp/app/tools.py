@@ -948,10 +948,18 @@ async def list_goals(ctx: Ctx, a: dict):
              "key_results": [pick(k, "id", "title", "current", "target", "unit") for k in o.get("key_results") or []]} for o in rows]
 
 
-@tool("update_key_result", "핵심결과 진척", "핵심결과의 현재 값을 갱신한다.", {"key_result_id": S("핵심결과 id"), "current": {"type": "number", "description": "현재 값"}},
-      ["key_result_id", "current"], read_only=False, who=lambda c: c.role in ("prof", "phd", "master", "under"))
+@tool("update_key_result", "핵심결과 수정", "핵심결과의 현재 값(진척)이나 이름·목표 값·단위를 바꾼다(준 항목만).",
+      {"key_result_id": S("핵심결과 id"), "current": {"type": "number", "description": "현재 값"}, "title": S("이름"),
+       "target": {"type": "number", "description": "목표 값"}, "unit": S("단위")},
+      ["key_result_id"], read_only=False, who=lambda c: c.role in ("prof", "phd", "master", "under"))
 async def update_key_result(ctx: Ctx, a: dict):
-    r = await ctx.call("projects", "PATCH", f"/key-results/{a['key_result_id']}", json={"current": float(a["current"])})
+    body: dict[str, Any] = {k: a[k] for k in ("title", "unit") if a.get(k)}
+    for k in ("current", "target"):
+        if a.get(k) is not None:
+            body[k] = float(a[k])
+    if not body:
+        raise ToolError("바꿀 항목이 없습니다.")
+    r = await ctx.call("projects", "PATCH", f"/key-results/{a['key_result_id']}", json=body)
     return {"updated": pick(r, "id", "title", "current", "target", "unit")}
 
 
@@ -1795,3 +1803,168 @@ async def read_attachment(ctx: Ctx, a: dict):
         return f"{name}: 파일을 읽지 못했습니다(손상되었거나 암호가 걸렸을 수 있음)."
     cut = len(text) > TEXT_MAX
     return f"[{name}]\n{text[:TEXT_MAX]}" + ("\n…(뒷부분 생략 — 너무 깁니다)" if cut else "")
+
+
+# ═════════════════════════ 조회·정리 보강 ═════════════════════════
+def hr_admin(ctx: Ctx) -> bool:
+    return ctx.role in ("prof", "staff") or ctx.delegated
+
+
+# ───────────────────────── 근태 기록 ─────────────────────────
+@tool("attendance_history", "근태 기록", "기간의 출퇴근 기록(기본 이번 달)과 합계. 교수·행정·위임은 member_id 로 다른 사람, all_members=true 로 전체를 본다.",
+      {"start": S("시작 " + DATE + " — 기본 이번 달 1일"), "end": S("끝 " + DATE + " — 기본 오늘"),
+       "member_id": S("교수·행정·위임: 이 사람"), "all_members": B("교수·행정·위임: 전체")}, who=lambda c: c.role != "admin")
+async def attendance_history(ctx: Ctx, a: dict):
+    t = today()
+    s = d(a.get("start")) or t.replace(day=1).isoformat()
+    e = d(a.get("end")) or t.isoformat()
+    other = a.get("all_members") or (a.get("member_id") and a["member_id"] != ctx.uid)
+    if other:
+        if not hr_admin(ctx):
+            raise ToolError("다른 사람의 근태는 교수·행정·위임만 볼 수 있습니다.")
+        rows = await ctx.get("attendance", "/attendance/all", uid=None if a.get("all_members") else a["member_id"], date_from=s, date_to=e)
+    else:
+        rows = [r for r in await ctx.get("attendance", "/attendance/me") if s <= str(r["date"])[:10] <= e]
+    nm = await names(ctx)
+    out: dict[str, Any] = {"period": f"{s} ~ {e}", "records": []}
+    per: dict[str, dict] = {}
+    for r in sorted(rows, key=lambda x: (x["date"], x["uid"])):
+        who = nm.get(r["uid"], r["uid"])
+        out["records"].append({**({"who": who} if other else {}), **pick(r, "date", "status", "check_in", "check_out", "note"),
+                               "work_h": round((r.get("work_min") or 0) / 60, 1), **({"corrected": True} if r.get("corrected") else {})})
+        agg = per.setdefault(who, {"days": 0, "work_h": 0.0, "by_status": {}})
+        agg["days"] += 1
+        agg["work_h"] = round(agg["work_h"] + (r.get("work_min") or 0) / 60, 1)
+        agg["by_status"][r.get("status") or "-"] = agg["by_status"].get(r.get("status") or "-", 0) + 1
+    out["summary"] = per if other else per.get(nm.get(ctx.uid, ctx.uid), {"days": 0, "work_h": 0, "by_status": {}})
+    return out
+
+
+@tool("list_attendance_fixes", "내 근태 정정 요청", "내가 낸 근태 정정 요청과 처리 상태(대기·승인·반려).", who=lambda c: c.role != "admin")
+async def list_attendance_fixes(ctx: Ctx, a: dict):
+    rows = [r for r in await ctx.get("attendance", "/attendance/correct-requests") if r["uid"] == ctx.uid]
+    return [pick(r, "id", "date", "check_in", "check_out", "requested_status", "reason", "status", "decide_note") for r in rows] \
+        or "정정 요청이 없습니다."
+
+
+@tool("cancel_attendance_fix", "근태 정정 요청 철회", "처리 대기 중인 내 근태 정정 요청을 철회한다.", {"request_id": S("요청 id")}, ["request_id"],
+      read_only=False, destructive=True, who=lambda c: c.role != "admin")
+async def cancel_attendance_fix(ctx: Ctx, a: dict):
+    await ctx.call("attendance", "DELETE", f"/attendance/correct-requests/{a['request_id']}")
+    return "정정 요청을 철회했습니다."
+
+
+@tool("leave_balances", "전체 휴가 잔여", "교수·행정·위임: 구성원별 연차 부여·사용·잔여.", who=hr_admin)
+async def leave_balances(ctx: Ctx, a: dict):
+    nm = await names(ctx)
+    rows = await ctx.get("attendance", "/leaves/balances")
+    return sorted([{"who": nm.get(r["uid"], r["uid"]), "granted": r["granted"], "used": r["used"], "left": r["granted"] - r["used"]}
+                   for r in rows if r["uid"] in nm], key=lambda x: x["who"]) or "잔여 정보가 없습니다."
+
+
+# ───────────────────────── 마일스톤 한눈에 ─────────────────────────
+@tool("upcoming_milestones", "다가오는 마일스톤", "내가 볼 수 있는 모든 과제·프로젝트의 마일스톤 — 기본은 지난 마감 미완료 + 앞으로 30일.",
+      {"days": I("앞으로 며칠까지(기본 30)"), "include_done": B("완료한 것도")}, who=researcher)
+async def upcoming_milestones(ctx: Ctx, a: dict):
+    until = (today() + timedelta(days=int(a.get("days") or 30))).isoformat()
+    pm = await projects_map(ctx)
+    out = []
+    for m in await ctx.get("projects", "/milestones"):
+        if m.get("done") and not a.get("include_done"):
+            continue
+        due = str(m.get("due") or "")[:10]
+        if due and due > until:
+            continue
+        out.append({**pick(m, "id", "name", "due", "done"), "project": pname(pm, m["project_id"]) or m.get("project_code", ""),
+                    "project_id": m["project_id"], **({"overdue": True} if due and due < today().isoformat() and not m.get("done") else {})})
+    return sorted(out, key=lambda x: str(x.get("due") or "9999")) or "다가오는 마일스톤이 없습니다."
+
+
+# ───────────────────────── 자료실 버전 ─────────────────────────
+@tool("archive_history", "자료실 버전 기록", "자료실 문서의 이전 판 목록(최근 30개) — 누가 언제 고치기 전 내용인지와 앞부분.",
+      {"page_id": S("문서 id"), "revision_id": S("이 판의 본문 전체 보기")}, ["page_id"])
+async def archive_history(ctx: Ctx, a: dict):
+    nm = await names(ctx)
+    revs = await ctx.get("projects", f"/archive/{a['page_id']}/revisions")
+    if a.get("revision_id"):
+        r = next((x for x in revs if x["id"] == a["revision_id"]), None)
+        if not r:
+            raise ToolError("그 판을 찾지 못했습니다.")
+        return {**pick(r, "id", "title", "at"), "by": nm.get(r.get("by_id") or "", ""), "content": plain(r.get("content"), 12000),
+                "files": [f.get("name") for f in r.get("files") or []]}
+    return [{**pick(r, "id", "title", "at"), "by": nm.get(r.get("by_id") or "", ""), "preview": plain(r.get("content"), 160),
+             "files": len(r.get("files") or [])} for r in revs] or "이전 판이 없습니다."
+
+
+@tool("restore_archive_version", "자료실 이전 판 복원", "자료실 문서를 이전 판으로 되돌린다(지금 내용도 한 판으로 남는다). 실행 전 사용자 확인.",
+      {"page_id": S("문서 id"), "revision_id": S("되돌릴 판 id(archive_history)")}, ["page_id", "revision_id"], read_only=False, destructive=True)
+async def restore_archive_version(ctx: Ctx, a: dict):
+    r = await ctx.call("projects", "POST", f"/archive/{a['page_id']}/restore/{a['revision_id']}")
+    return {"restored": pick(r, "id", "title", "updated_at")}
+
+
+# ───────────────────────── 목표·댓글 수정 ─────────────────────────
+@tool("update_goal", "목표 수정", "목표의 이름·메모·분기를 바꾼다(본인 또는 지도교수).",
+      {"objective_id": S("목표 id"), "title": S("목표"), "note": S("메모"), "period": S("분기(예: 2026-4분기)")},
+      ["objective_id"], read_only=False, who=lambda c: c.role in STUDENT_PROF)
+async def update_goal(ctx: Ctx, a: dict):
+    body = {k: a[k] for k in ("title", "note", "period") if k in a and (a[k] or k == "note")}
+    if not body:
+        raise ToolError("바꿀 항목이 없습니다.")
+    r = await ctx.call("projects", "PATCH", f"/objectives/{a['objective_id']}", json=body)
+    return {"updated": pick(r, "id", "period", "title", "note")}
+
+
+@tool("edit_comment", "댓글 수정", "내 댓글 내용을 고친다.", {"post_id": S("글 id"), "comment_id": S("댓글 id(get_post)"), "text": S("새 내용")},
+      ["post_id", "comment_id", "text"], read_only=False, who=lambda c: c.role in STUDENT_PROF)
+async def edit_comment(ctx: Ctx, a: dict):
+    p = await ctx.call("boards", "PATCH", f"/posts/{a['post_id']}/comments/{a['comment_id']}", json={"text": a["text"]})
+    cm = next((c for c in p.get("comments") or [] if c.get("id") == a["comment_id"]), {})
+    return {"updated": pick(cm, "id", "text")}
+
+
+@tool("delete_comment", "댓글 삭제", "댓글을 지운다(대댓글도 함께). 본인 댓글, 교수는 남의 것도. 실행 전 사용자 확인.",
+      {"post_id": S("글 id"), "comment_id": S("댓글 id")}, ["post_id", "comment_id"], read_only=False, destructive=True,
+      who=lambda c: c.role in STUDENT_PROF)
+async def delete_comment(ctx: Ctx, a: dict):
+    p = await ctx.call("boards", "DELETE", f"/posts/{a['post_id']}/comments/{a['comment_id']}")
+    return {"post": pick(p, "id", "title"), "comments_left": len(p.get("comments") or [])}
+
+
+# ───────────────────────── 교수·행정 조회 ─────────────────────────
+@tool("participation_overview", "연간 참여율", "교수·행정·위임: 연도의 구성원별·과제별 월 참여율(%). 같은 달 합계가 100%를 넘으면 표시한다.",
+      {"year": I("연도(기본 올해)"), "project_id": S("이 과제만")}, who=fin_admin)
+async def participation_overview(ctx: Ctx, a: dict):
+    y = str(a.get("year") or today().year)
+    nm, pm = await names(ctx), await projects_map(ctx)
+    rows = await ctx.get("funds", "/participations/year", year=y, project_id=a.get("project_id"))
+    table: dict[str, dict[str, dict[str, float]]] = {}
+    totals: dict[tuple[str, str], float] = {}
+    for r in rows:
+        who = nm.get(r["uid"], r["uid"])
+        table.setdefault(who, {}).setdefault(pname(pm, r["project_id"]) or r["project_id"], {})[r["month"]] = r["rate_pct"]
+        totals[(who, r["month"])] = totals.get((who, r["month"]), 0) + r["rate_pct"]
+    over = sorted({f"{w} {m}: {t:g}%" for (w, m), t in totals.items() if t > 100})
+    return {"year": y, "by_member": table, **({"over_100": over} if over else {})} if table else f"{y}년 참여율 기록이 없습니다."
+
+
+@tool("budget_settlement", "연구비 정산", "교수·행정·위임: 과제 한 연차의 비목별 편성·이월·집행·잔액, 결재 중 집행 수, 월별 인건비, 마감 여부.",
+      {"project_id": S("과제 id"), "year_no": I("연차(기본 지금 연차)"), "with_expenses": B("집행 내역도(기본 false)")}, ["project_id"], who=fin_admin)
+async def budget_settlement(ctx: Ctx, a: dict):
+    yr = a.get("year_no")
+    if yr is None:
+        periods = await ctx.get("funds", "/budgets/periods", project_id=a["project_id"])
+        cur = next((p for p in periods if p.get("current")), None) or (periods[-1] if periods else None)
+        if not cur:
+            raise ToolError("이 과제의 연차 정보가 없습니다(기간이 정해진 연구과제인지 확인).")
+        yr = cur["year_no"]
+    r = await ctx.get("funds", "/budgets/settlement", project_id=a["project_id"], year_no=int(yr))
+    pm = await projects_map(ctx)
+    out = {"project": pname(pm, a["project_id"]), **pick(r, "year_no", "start", "end", "closed", "closed_at"),
+           "rows": [pick(x, "category", "allocated", "carry_in", "carry_out", "spent", "balance") for x in r.get("rows") or []],
+           "total": {k: sum(int(x.get(k) or 0) for x in r.get("rows") or []) for k in ("allocated", "spent", "balance")},
+           "pending_expenses": r.get("pending", 0), "payroll": r.get("payroll") or [],
+           **({"unconfirmed_payroll_months": r["pending_payroll"]} if r.get("pending_payroll") else {})}
+    if a.get("with_expenses"):
+        out["expenses"] = r.get("expenses") or []
+    return out
