@@ -12,13 +12,14 @@ class LoginIn(BaseModel):
 
 
 class TokenOut(BaseModel):
+    # 화면(X-LM-Client: web)에는 빈 값 — 토큰은 httpOnly 쿠키로만 간다
     access: str
     refresh: str
     must_change_password: bool = False
 
 
 class RefreshIn(BaseModel):
-    refresh: str
+    refresh: str = ""          # 비우면 갱신 쿠키를 쓴다(화면)
 
 
 class AccessOut(BaseModel):

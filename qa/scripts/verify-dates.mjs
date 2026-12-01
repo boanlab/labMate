@@ -82,7 +82,7 @@ const nativeInvalid = (pg, sel) => pg.evaluate((s) => { const e = document.query
   // 사후 신청 확인을 보려면 과거 날짜여야 하고, 이미 신청된 날짜와 겹치면 서버가 막는다.
   // 기존 신청을 읽어 비어 있는 과거 날짜를 고른다.
   const day = await page.evaluate(async () => {
-    const r = await fetch("/api/attendance/leaves/me", { headers: { Authorization: "Bearer " + localStorage.getItem("lm_access") } });
+    const r = await fetch("/api/attendance/leaves/me", { headers: { "X-LM-Client": "web" } });
     const used = new Set();
     for (const l of await r.json()) {
       for (let d = new Date(l.start_date); d <= new Date(l.end_date); d.setDate(d.getDate() + 1)) used.add(d.toISOString().slice(0, 10));
@@ -113,7 +113,7 @@ const nativeInvalid = (pg, sel) => pg.evaluate((s) => { const e = document.query
   // 내 신청 내역은 시작일 내림차순 10건씩 페이징이라 과거 날짜 건은 뒷페이지로 밀린다.
   // 화면 텍스트 대신 서버 기록으로 확인한다.
   const saved = await page.evaluate(async (tag) => {
-    const r = await fetch("/api/attendance/leaves/me", { headers: { Authorization: "Bearer " + localStorage.getItem("lm_access") } });
+    const r = await fetch("/api/attendance/leaves/me", { headers: { "X-LM-Client": "web" } });
     return (await r.json()).some((l) => (l.reason || "").includes(tag));
   }, TAG);
   // 같은 날짜가 이미 신청돼 있으면 서버가 409 로 막는다 — 그것도 정상 동작이므로 함께 인정한다.

@@ -16,7 +16,7 @@ await uiLogin(prof, P.prof.email);
 // 시험용 구성원을 만들고, 그 사람 이름으로 글을 하나 남긴다
 const email = `퇴사시험-${Date.now()}@qa.kloud.zone`;
 const u = await prof.evaluate(async (e) => {
-  const H = { "Content-Type": "application/json", Authorization: "Bearer " + localStorage.getItem("lm_access") };
+  const H = { "Content-Type": "application/json", "X-LM-Client": "web" };
   return await (await fetch("/api/members/users", { method: "POST", headers: H, body: JSON.stringify({ email: e, name: "홍퇴사", role: "master", temp_password: "TempPass!2026" }) })).json();
 }, email);
 
@@ -34,7 +34,7 @@ await c2.close();
 
 // 오프보딩(비활성화)
 await prof.evaluate(async (id) => {
-  await fetch(`/api/members/users/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json", Authorization: "Bearer " + localStorage.getItem("lm_access") }, body: JSON.stringify({ active: false }) });
+  await fetch(`/api/members/users/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json", "X-LM-Client": "web" }, body: JSON.stringify({ active: false }) });
 }, u.id);
 
 const authorCell = async (page) => {
@@ -50,7 +50,7 @@ await uiLogin(p3, P.master.email);
 
 // 근본 원인 자체를 못박아 둔다 — 목록에서는 빠지지만 명부에서는 나와야 한다
 const api = await p3.evaluate(async (id) => {
-  const H = { Authorization: "Bearer " + localStorage.getItem("lm_access") };
+  const H = { "X-LM-Client": "web" };
   const users = await (await fetch("/api/members/users", { headers: H })).json();
   const dir = await (await fetch("/api/members/directory", { headers: H })).json();
   return { inList: users.some((x) => x.id === id), inDir: dir.some((x) => x.id === id), dirName: dir.find((x) => x.id === id)?.name };
@@ -64,7 +64,7 @@ await c3.close();
 
 // 완전 삭제 — 한 번이라도 쓴 계정은 지울 수 없다(비활성화로 보존). 기록의 작성자 이름이 그대로 남는다
 const delStatus = await prof.evaluate(async (id) => {
-  return (await fetch(`/api/members/users/${id}`, { method: "DELETE", headers: { Authorization: "Bearer " + localStorage.getItem("lm_access") } })).status;
+  return (await fetch(`/api/members/users/${id}`, { method: "DELETE", headers: { "X-LM-Client": "web" } })).status;
 }, u.id);
 chk(delStatus === 409, "사용 이력이 있는 계정은 삭제 거부(409)", String(delStatus));
 
@@ -77,7 +77,7 @@ await c4.close();
 
 // 뒷정리 — 시험 글 제거(다음 회차 목록·페이징에 영향 주지 않도록)
 await prof.evaluate(async (id) => {
-  await fetch(`/api/boards/posts/${id}`, { method: "DELETE", headers: { Authorization: "Bearer " + localStorage.getItem("lm_access") } });
+  await fetch(`/api/boards/posts/${id}`, { method: "DELETE", headers: { "X-LM-Client": "web" } });
 }, postId);
 await cp.close();
 

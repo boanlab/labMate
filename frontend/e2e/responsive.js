@@ -38,7 +38,9 @@ fs.mkdirSync(SHOTS, { recursive: true });
 (async () => {
   const browser = await chromium.launch();
   const ctx = await browser.newContext();
-  await ctx.addInitScript((t) => { try { localStorage.setItem("lm_access", t); } catch (e) {} }, TOKEN);
+  // 화면 세션은 httpOnly 쿠키(lm_at, path=/api) + 로그인 힌트(lm_session)
+  await ctx.addCookies([{ name: "lm_at", value: TOKEN, domain: new URL(BASE).hostname, path: "/api", httpOnly: true, sameSite: "Strict" }]);
+  await ctx.addInitScript(() => { try { localStorage.setItem("lm_session", "1"); } catch (e) {} });
   const page = await ctx.newPage();
   const report = [];
   for (const w of WIDTHS) {

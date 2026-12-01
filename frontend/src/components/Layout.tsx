@@ -217,7 +217,7 @@ export default function Layout({ children }: { children: ReactNode }) {
                 <div className="menu-head"><b>{me.name}</b><div className="muted small">{me.email}</div></div>
                 <button role="menuitem" data-testid="um-mypage" onClick={() => { setMenu(false); nav("/mypage"); }}>👤 마이페이지</button>
                 <div className="menu-sep" />
-                <button role="menuitem" className="menu-danger" data-testid="logout" onClick={() => { logout(); nav("/login"); }}>로그아웃</button>
+                <button role="menuitem" className="menu-danger" data-testid="logout" onClick={async () => { await logout(); nav("/login"); }}>로그아웃</button>
               </div>
             )}
           </div>

@@ -328,7 +328,7 @@ for (const sc of list) {
   const res = await page.evaluate(async ([u, b]) => {
     const r = await fetch(u, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: "Bearer " + localStorage.getItem("lm_access") },
+      headers: { "Content-Type": "application/json", "X-LM-Client": "web" },
       body: JSON.stringify(b),
     });
     return { status: r.status, body: await r.text() };

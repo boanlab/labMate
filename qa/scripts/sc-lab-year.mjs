@@ -23,7 +23,7 @@ async function as(key) {
   const s = await newPage(b, { w: 1440, h: 900 });
   await uiLogin(s.page, who.email);
   s.api = (path, method = "GET", body) => s.page.evaluate(async ([p, m, bd]) => {
-    const r = await fetch("/api" + p, { method: m, headers: { "Content-Type": "application/json", Authorization: "Bearer " + localStorage.getItem("lm_access") }, body: bd ? JSON.stringify(bd) : undefined });
+    const r = await fetch("/api" + p, { method: m, headers: { "Content-Type": "application/json", "X-LM-Client": "web" }, body: bd ? JSON.stringify(bd) : undefined });
     let j = null; try { j = await r.json(); } catch { /* 204 */ }
     return { s: r.status, j };
   }, [path, method, body]);

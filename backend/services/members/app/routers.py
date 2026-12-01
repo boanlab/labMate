@@ -1,6 +1,8 @@
 """인증 + 사용자(구성원) 관리 라우터."""
 from __future__ import annotations
 
+import time
+
 import jwt
 import redis
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -10,7 +12,7 @@ from sqlalchemy.orm import Session
 from labmate_common.config import settings
 from labmate_common.db import get_db
 from labmate_common.audit import record
-from labmate_common.deps import CurrentUser, get_current_user, get_current_user_pending
+from labmate_common.deps import ACCESS_COOKIE, REFRESH_COOKIE, CurrentUser, get_current_user, get_current_user_pending, is_web
 from labmate_common.events import USER_STREAM, emit
 from labmate_common.security import (
     create_access_token,
@@ -138,17 +140,48 @@ def _issue_dl_cookie(response: Response, user: User) -> None:
 
 def _revoke_dl_cookie(request: Request, response: Response) -> None:
     """쿠키를 지우고, 남아 있는 토큰도 만료까지 블랙리스트에 올린다."""
-    raw = request.cookies.get(DL_COOKIE)
-    if raw:
-        try:
-            claims = decode_token(raw)
-            jti, exp = claims.get("jti"), claims.get("exp")
-            if jti and exp:
-                import time
-                _redis.setex(BLACKLIST_PREFIX + jti, max(1, int(exp - time.time())), "1")
-        except (jwt.PyJWTError, redis.RedisError):
-            pass
+    _blacklist(request.cookies.get(DL_COOKIE))
     response.delete_cookie(DL_COOKIE, path="/")
+
+
+# ── 화면 세션 쿠키 ──
+# 화면은 토큰을 받지 않는다. 접근·갱신 토큰을 httpOnly 쿠키로만 주어 스크립트(XSS 포함)가 읽지 못하게 한다.
+# 스크립트·QA 같은 API 클라이언트(X-LM-Client: web 헤더 없음)는 지금처럼 본문으로 토큰을 받는다.
+_ACCESS_PATH = "/api"
+_REFRESH_PATH = "/api/members"
+
+
+def _set_access_cookie(response: Response, access: str) -> None:
+    response.set_cookie(ACCESS_COOKIE, access, max_age=settings.access_token_minutes * 60,
+                        httponly=True, samesite="strict", secure=settings.is_prod, path=_ACCESS_PATH)
+
+
+def _set_session(request: Request, response: Response, user: User, *, refresh_token: str | None = None) -> tuple[str, str]:
+    """로그인·비밀번호 변경: 세 쿠키(접근·갱신·다운로드)를 모두 주고, 본문에 실을 (access, refresh) 를 돌려준다."""
+    access = _access_for(user)
+    refresh = refresh_token or create_refresh_token(sub=user.id, tv=user.token_version or 0)
+    _set_access_cookie(response, access)
+    response.set_cookie(REFRESH_COOKIE, refresh, max_age=settings.refresh_token_days * 86400,
+                        httponly=True, samesite="strict", secure=settings.is_prod, path=_REFRESH_PATH)
+    _issue_dl_cookie(response, user)
+    return ("", "") if is_web(request) else (access, refresh)
+
+
+def _clear_session(response: Response) -> None:
+    response.delete_cookie(ACCESS_COOKIE, path=_ACCESS_PATH)
+    response.delete_cookie(REFRESH_COOKIE, path=_REFRESH_PATH)
+
+
+def _blacklist(raw: str | None) -> None:
+    if not raw:
+        return
+    try:
+        claims = decode_token(raw)
+        jti, exp = claims.get("jti"), claims.get("exp")
+        if jti and exp:
+            _redis.setex(BLACKLIST_PREFIX + jti, max(1, int(exp - time.time())), "1")
+    except (jwt.PyJWTError, redis.RedisError):
+        pass
 
 
 def _can_manage_users(user: CurrentUser, db: Session) -> bool:
@@ -241,18 +274,23 @@ def login(body: schemas.LoginIn, request: Request, response: Response, db: Sessi
     user.last_login_at = datetime.now(timezone.utc)
     record(db, CurrentUser(id=user.id, role=user.role, name=user.name), "로그인", user.email, ip)
     db.commit()
-    _issue_dl_cookie(response, user)
-    return schemas.TokenOut(
-        access=_access_for(user),
-        refresh=create_refresh_token(sub=user.id, tv=user.token_version or 0),
-        must_change_password=user.must_change_password,
-    )
+    access, refresh = _set_session(request, response, user)
+    return schemas.TokenOut(access=access, refresh=refresh, must_change_password=user.must_change_password)
 
 
 @router.post("/refresh", response_model=schemas.AccessOut)
-def refresh(body: schemas.RefreshIn, response: Response, db: Session = Depends(get_db)):
+def refresh(request: Request, response: Response, body: schemas.RefreshIn | None = None, db: Session = Depends(get_db)):
+    """본문의 refresh(API 클라이언트) 또는 갱신 쿠키(화면). 쿠키로 오면 새 접근 토큰도 쿠키로만 준다."""
+    raw = body.refresh if body and body.refresh else None
+    from_cookie = raw is None
+    if from_cookie:
+        raw = request.cookies.get(REFRESH_COOKIE)
+        if raw and not is_web(request):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "요청 출처를 확인할 수 없습니다")
+    if not raw:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "로그인이 필요합니다")
     try:
-        claims = decode_token(body.refresh)
+        claims = decode_token(raw)
     except jwt.PyJWTError:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "유효하지 않은 refresh 토큰")
     if claims.get("type") != "refresh" or _blacklisted(claims.get("jti", "")):
@@ -263,20 +301,23 @@ def refresh(body: schemas.RefreshIn, response: Response, db: Session = Depends(g
     if _token_revoked(user, claims):      # 비밀번호 변경·초기화 이전 세션
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "다시 로그인하세요")
     _issue_dl_cookie(response, user)
-    return schemas.AccessOut(access=_access_for(user))
+    access = _access_for(user)
+    if is_web(request):
+        # 화면: 쿠키로만. 예전 화면(localStorage)에서 넘어오는 첫 갱신이면 갱신 토큰도 쿠키로 옮겨 준다.
+        _set_access_cookie(response, access)
+        if not from_cookie:
+            response.set_cookie(REFRESH_COOKIE, raw, max_age=max(1, int(claims["exp"] - time.time())),
+                                httponly=True, samesite="strict", secure=settings.is_prod, path=_REFRESH_PATH)
+        return schemas.AccessOut(access="")
+    return schemas.AccessOut(access=access)
 
 
 @router.post("/logout", response_model=schemas.MessageOut)
-def logout(body: schemas.RefreshIn, request: Request, response: Response):
-    try:
-        claims = decode_token(body.refresh)
-        jti, exp = claims.get("jti"), claims.get("exp")
-        if jti and exp:
-            import time
-            ttl = max(1, int(exp - time.time()))
-            _redis.setex(BLACKLIST_PREFIX + jti, ttl, "1")
-    except (jwt.PyJWTError, redis.RedisError):
-        pass
+def logout(request: Request, response: Response, body: schemas.RefreshIn | None = None):
+    """갱신 토큰(본문 또는 쿠키)을 만료까지 막고 세션 쿠키를 지운다. 쿠키는 남의 사이트가 지우게 두어도 해가 없다."""
+    _blacklist(body.refresh if body and body.refresh else None)
+    _blacklist(request.cookies.get(REFRESH_COOKIE))
+    _clear_session(response)
     _revoke_dl_cookie(request, response)
     return schemas.MessageOut(detail="로그아웃되었습니다")
 
@@ -327,6 +368,7 @@ def update_me(body: schemas.MeUpdate, user: CurrentUser = Depends(get_current_us
 @router.post("/change-password", response_model=schemas.TokenOut)
 def change_password(
     body: schemas.ChangePasswordIn,
+    request: Request,
     response: Response,
     user: CurrentUser = Depends(get_current_user_pending),
     db: Session = Depends(get_db),
@@ -344,8 +386,8 @@ def change_password(
     _revoke_sessions(row)
     record(db, user, "비밀번호 변경", row.name, "")
     db.commit()
-    _issue_dl_cookie(response, row)
-    return schemas.TokenOut(access=_access_for(row), refresh=create_refresh_token(sub=row.id, tv=row.token_version or 0), must_change_password=False)
+    access, refresh = _set_session(request, response, row)
+    return schemas.TokenOut(access=access, refresh=refresh, must_change_password=False)
 
 
 # ───────────────────────── 구성원 관리 ─────────────────────────

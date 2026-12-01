@@ -61,9 +61,10 @@ class OrgMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request, call_next):
         org = None
         auth = request.headers.get("authorization", "")
-        if auth.startswith("Bearer "):
+        raw = auth[7:] if auth.startswith("Bearer ") else request.cookies.get("lm_at", "")   # deps.ACCESS_COOKIE
+        if raw:
             try:
-                org = decode_token(auth[7:]).get("org")
+                org = decode_token(raw).get("org")
             except Exception:  # noqa: BLE001
                 org = None
         token = current_org.set(org)

@@ -28,11 +28,13 @@ export function printDoc(title: string, innerHtml: string) {
     @media print{ @page{size:A4;margin:14mm} .noprint{display:none} }
   </style></head><body>${innerHtml}
   <div class="noprint" style="margin-top:26px;text-align:center">
-    <button onclick="window.print()" style="padding:9px 20px;border:1px solid #3f5d7d;background:#3f5d7d;color:#fff;border-radius:8px;font-size:14px;cursor:pointer">PDF로 저장 / 인쇄</button>
+    <button id="lm-print" style="padding:9px 20px;border:1px solid #3f5d7d;background:#3f5d7d;color:#fff;border-radius:8px;font-size:14px;cursor:pointer">PDF로 저장 / 인쇄</button>
   </div>
-  <script>setTimeout(function(){window.focus();window.print();},350)</script>
   </body></html>`);
   w.document.close();
+  // 새 창은 이 화면의 CSP(인라인 스크립트 금지)를 물려받는다 — 버튼·자동 인쇄는 여기서 붙인다
+  w.document.getElementById("lm-print")?.addEventListener("click", () => w.print());
+  setTimeout(() => { w.focus(); w.print(); }, 350);
 }
 
 // ── 서식 문서(연구노트·자료실 등) — 편집기 화면 대신 종이에 맞는 모양으로 ──
