@@ -77,7 +77,7 @@ for (const who of ["prof", "phd", "master", "under", "deleg"]) {
   const adm = await newPage(b, { w: 1024, h: 768 });
   await uiLogin(adm.page, process.env.LM_ADMIN_EMAIL || "", process.env.LM_ADMIN_PW || "");
   const setFeature = (v) => adm.page.evaluate(async (val) => {
-    const H = { "Content-Type": "application/json", Authorization: "Bearer " + localStorage.getItem("lm_access") };
+    const H = { "Content-Type": "application/json", "X-LM-Client": "web" };
     const cur = await (await fetch("/api/mentor/config", { headers: H })).json();
     await fetch("/api/mentor/config/ai_features", { method: "PUT", headers: H,
       body: JSON.stringify({ value: { ...cur.ai_features, note: val } }) });

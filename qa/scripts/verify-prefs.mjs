@@ -6,11 +6,11 @@ let pass = 0, fail = 0;
 const chk = (ok, l, d) => { ok ? pass++ : fail++; console.log(`${ok ? "✅" : "❌"} ${l}${d ? "  — " + d : ""}`); };
 const P = Object.fromEntries(PERSONAS.map((p) => [p.key, p]));
 const prefs = (page) => page.evaluate(async () => {
-  const r = await fetch("/api/members/prefs", { headers: { Authorization: "Bearer " + localStorage.getItem("lm_access") } });
+  const r = await fetch("/api/members/prefs", { headers: { "X-LM-Client": "web" } });
   return await r.json();
 });
 const resetPrefs = (page) => page.evaluate(async () => {
-  const H = { "Content-Type": "application/json", Authorization: "Bearer " + localStorage.getItem("lm_access") };
+  const H = { "Content-Type": "application/json", "X-LM-Client": "web" };
   const cur = await (await fetch("/api/members/prefs", { headers: H })).json();
   for (const k of Object.keys(cur)) {
     await fetch(`/api/members/prefs/${encodeURIComponent(k)}`, { method: "PUT", headers: H, body: JSON.stringify({ value: null }) });

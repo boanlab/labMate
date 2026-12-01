@@ -1,5 +1,5 @@
 import { useEffect, useState, useId } from "react";
-import { api, apiError, tokenStore } from "../api/client";
+import { api, apiError } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { PageHeader, Card } from "../ui/kit";
 import { usePref } from "../api/prefs";
@@ -43,9 +43,8 @@ export default function MyPage() {
     if (pw.new_password.length < 8) { setPwMsg("새 비밀번호는 8자 이상이어야 합니다"); return; }
     if (pw.new_password !== pw.confirm) { setPwMsg("새 비밀번호가 일치하지 않습니다"); return; }
     try {
-      // 기존 세션(다른 기기 포함)은 끊기므로 이 기기는 새로 받은 토큰으로 갈아 끼운다
-      const { data } = await api.post("/members/change-password", { current_password: pw.current_password, new_password: pw.new_password });
-      if (data?.access) tokenStore.set(data.access, data.refresh);
+      // 기존 세션(다른 기기 포함)은 끊기고, 이 기기에는 서버가 새 세션 쿠키를 심는다
+      await api.post("/members/change-password", { current_password: pw.current_password, new_password: pw.new_password });
       setPw({ current_password: "", new_password: "", confirm: "" }); setPwMsg("비밀번호가 변경되었습니다 ✓");
     } catch (e) { setPwMsg(apiError(e)); }
   }

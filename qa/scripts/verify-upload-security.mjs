@@ -12,7 +12,7 @@ const post = (page, files) => page.evaluate(async (specs) => {
   const fd = new FormData();
   for (const s of specs) fd.append("files", new File([s.body ?? "x"], s.name, { type: s.type || "" }));
   const r = await fetch("/api/projects/uploads", {
-    method: "POST", headers: { Authorization: "Bearer " + localStorage.getItem("lm_access") }, body: fd,
+    method: "POST", headers: { "X-LM-Client": "web" }, body: fd,
   });
   return { status: r.status, body: await r.json().catch(() => null) };
 }, files);
@@ -40,7 +40,7 @@ chk(mixed.status === 400, "섞어 올려도 위험 형식이 있으면 전부 �
 const big = await page.evaluate(async () => {
   const fd = new FormData();
   fd.append("files", new File([new Uint8Array(31 << 20)], "big.zip", { type: "application/zip" }));
-  const r = await fetch("/api/projects/uploads", { method: "POST", headers: { Authorization: "Bearer " + localStorage.getItem("lm_access") }, body: fd });
+  const r = await fetch("/api/projects/uploads", { method: "POST", headers: { "X-LM-Client": "web" }, body: fd });
   return r.status;
 });
 chk(big === 413, "크기 상한 초과 거부", "HTTP " + big);

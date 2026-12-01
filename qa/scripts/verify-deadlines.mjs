@@ -14,7 +14,7 @@ const iso = (d) => new Date(Date.now() + 9 * 3600000 + d * 86400000).toISOString
   const { ctx, page } = await newPage(b, { w: 1440, h: 900 });
   await uiLogin(page, P.prof.email);
   const made = await page.evaluate(async ([tag, due, over]) => {
-    const H = { "Content-Type": "application/json", Authorization: "Bearer " + localStorage.getItem("lm_access") };
+    const H = { "Content-Type": "application/json", "X-LM-Client": "web" };
     const us = await (await fetch("/api/members/users", { headers: H })).json();
     const phd = us.find((u) => u.name === "이박사");
     const ps = await (await fetch("/api/projects/projects?kind=activity", { headers: H })).json();

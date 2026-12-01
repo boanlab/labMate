@@ -51,7 +51,7 @@ await uiLogin(stu, P.phd.email);
 const guided = await stu.evaluate(async () => {
   const r = await fetch("/api/mentor/review", {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: "Bearer " + localStorage.getItem("lm_access") },
+    headers: { "Content-Type": "application/json", "X-LM-Client": "web" },
     body: JSON.stringify({ feature: "note", title: "실험 기록", body: "오늘 실험을 돌렸다. 저번보다 나아졌다." }),
   });
   return (await r.json()).text || "";
@@ -60,7 +60,7 @@ T(/지침|지도교수/.test(guided), "승인된 지침이 학생 지도의 근�
 
 // 뒷정리 — 이 검증이 만든 초안을 지운다(다음 회차가 깨끗한 상태에서 시작하도록)
 await page.evaluate(async () => {
-  const H = { Authorization: "Bearer " + localStorage.getItem("lm_access") };
+  const H = { "X-LM-Client": "web" };
   const ps = await (await fetch("/api/mentor/philosophy/principles", { headers: H })).json();
   for (const p of ps.filter((x) => !x.approved && x.category === "research")) {
     await fetch(`/api/mentor/philosophy/principles/${p.id}`, { method: "DELETE", headers: H });

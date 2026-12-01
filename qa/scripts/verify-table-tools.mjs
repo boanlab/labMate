@@ -23,7 +23,7 @@ for (const t of TABLES) {
     await uiLogin(s.page, P[t.who].email);
     // 폭·정렬 모두 계정에 저장되므로 서버 쪽을 비우고 시작한다
     await s.page.evaluate(async () => {
-      const H = { "Content-Type": "application/json", Authorization: "Bearer " + localStorage.getItem("lm_access") };
+      const H = { "Content-Type": "application/json", "X-LM-Client": "web" };
       const cur = await (await fetch("/api/members/prefs", { headers: H })).json();
       for (const k of Object.keys(cur).filter((x) => x.startsWith("colw.") || x.startsWith("sort."))) {
         await fetch(`/api/members/prefs/${encodeURIComponent(k)}`, { method: "PUT", headers: H, body: JSON.stringify({ value: null }) });
@@ -57,7 +57,7 @@ for (const t of TABLES) {
   const after = Math.round((await th.boundingBox()).width);
   chk(Math.abs(after - (Math.round(bx.width) - delta)) <= 4, `${t.route} 끈 만큼 폭 반영`, `${Math.round(bx.width)} → ${after} (−${delta})`);
   const saved = await page.evaluate(async (k) => {
-    const r = await fetch("/api/members/prefs", { headers: { Authorization: "Bearer " + localStorage.getItem("lm_access") } });
+    const r = await fetch("/api/members/prefs", { headers: { "X-LM-Client": "web" } });
     return (await r.json())[`colw.${k}`];
   }, t.key);
   chk(!!saved, `${t.route} 폭 저장(계정)`, JSON.stringify(saved || null).slice(0, 50));
@@ -70,7 +70,7 @@ for (const t of TABLES) {
 // 이 검증이 계정에 남긴 폭·정렬을 되돌린다 — 다음 검증이 기본 화면에서 시작하도록
 for (const s of sessions.values()) {
   await s.page.evaluate(async () => {
-    const H = { "Content-Type": "application/json", Authorization: "Bearer " + localStorage.getItem("lm_access") };
+    const H = { "Content-Type": "application/json", "X-LM-Client": "web" };
     const cur = await (await fetch("/api/members/prefs", { headers: H })).json();
     for (const k of Object.keys(cur).filter((x) => x.startsWith("colw.") || x.startsWith("sort."))) {
       await fetch(`/api/members/prefs/${encodeURIComponent(k)}`, { method: "PUT", headers: H, body: JSON.stringify({ value: null }) });

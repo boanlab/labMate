@@ -31,7 +31,7 @@ await session("master", "석사과정", async (page, errors, R) => {
     await clickBtn(page, "신청");
     await settle(page, 1200);
     const ok = await page.evaluate(async () => {
-      const r = await fetch("/api/attendance/leaves/me", { headers: { Authorization: "Bearer " + localStorage.getItem("lm_access") } });
+      const r = await fetch("/api/attendance/leaves/me", { headers: { "X-LM-Client": "web" } });
       return (await r.json()).some((l) => (l.reason || "").includes("가족 행사 참석"));
     });
     if (!ok) throw new Error("신청 내역에 반영되지 않음");
@@ -53,7 +53,7 @@ await session("master", "석사과정", async (page, errors, R) => {
     // 앞 회차가 남긴 같은 슬롯 예약을 먼저 지운다 — 안 지우면 서버가 중복 예약을 정상 거절해(400)
     // 시나리오가 아니라 뒷정리 문제로 오류가 잡힌다.
     await page.evaluate(async () => {
-      const H = { Authorization: "Bearer " + localStorage.getItem("lm_access") };
+      const H = { "X-LM-Client": "web" };
       const rows = await (await fetch("/api/resource/bookings", { headers: H })).json();
       for (const r of rows.filter((x) => x.date === "2027-03-11" && x.purpose === "논문 세미나 준비")) {
         await fetch(`/api/resource/bookings/${r.id}`, { method: "DELETE", headers: H });
@@ -164,7 +164,7 @@ await session("prof", "지도교수(승인)", async (page, errors, R) => {
     await page.goto(BASE + "/approvals"); await settle(page);
     // 결재함은 페이징되므로 화면 텍스트 대신 서버 목록으로 확인한다
     const inbox = await page.evaluate(async () => {
-      const r = await fetch("/api/boards/approvals/inbox", { headers: { Authorization: "Bearer " + localStorage.getItem("lm_access") } });
+      const r = await fetch("/api/boards/approvals/inbox", { headers: { "X-LM-Client": "web" } });
       return await r.json();
     });
     if (!inbox.some((a) => /KCC 2026/.test(a.title || ""))) throw new Error("수신 결재함에 상신 문서가 없음");

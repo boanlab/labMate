@@ -227,7 +227,7 @@ for (const w of WIDTHS) {
 // 다른 검증이 다른 순서를 보게 되므로, 끝나기 전에 원래대로 돌려놓는다.
 for (const s of sessions.values()) {
   await s.page.evaluate(async () => {
-    const H = { "Content-Type": "application/json", Authorization: "Bearer " + localStorage.getItem("lm_access") };
+    const H = { "Content-Type": "application/json", "X-LM-Client": "web" };
     const cur = await (await fetch("/api/members/prefs", { headers: H })).json();
     for (const k of Object.keys(cur || {})) {
       if (!k.startsWith("sort.") && !k.startsWith("colw.")) continue;

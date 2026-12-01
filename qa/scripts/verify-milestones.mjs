@@ -16,7 +16,7 @@ let gid = "";
   const { ctx, page, errors } = await newPage(b, { w: 1440, h: 900 });
   await uiLogin(page, P.prof.email);
   gid = await page.evaluate(async ([tag, y]) => {
-    const H = { "Content-Type": "application/json", Authorization: "Bearer " + localStorage.getItem("lm_access") };
+    const H = { "Content-Type": "application/json", "X-LM-Client": "web" };
     const us = await (await fetch("/api/members/users", { headers: H })).json();
     const me = await (await fetch("/api/members/me", { headers: H })).json();
     const phd = us.find((u) => u.name === "이박사");
@@ -84,7 +84,7 @@ let gid = "";
   const { ctx, page } = await newPage(b, { w: 1440, h: 900 });
   await uiLogin(page, P.under.email);
   const st = await page.evaluate(async (id) => {
-    const H = { Authorization: "Bearer " + localStorage.getItem("lm_access") };
+    const H = { "X-LM-Client": "web" };
     const a = (await fetch(`/api/projects/projects/${id}/milestones`, { headers: H })).status;
     const all = await (await fetch("/api/projects/milestones", { headers: H })).json();
     return { a, leaked: all.some((m) => m.project_id === id) };
@@ -98,7 +98,7 @@ let gid = "";
   const { ctx, page } = await newPage(b, { w: 1440, h: 900 });
   await uiLogin(page, P.prof.email);
   const gone = await page.evaluate(async (id) => {
-    const H = { Authorization: "Bearer " + localStorage.getItem("lm_access") };
+    const H = { "X-LM-Client": "web" };
     await fetch(`/api/projects/projects/${id}`, { method: "DELETE", headers: H });
     const all = await (await fetch("/api/projects/milestones", { headers: H })).json();
     return !all.some((m) => m.project_id === id);

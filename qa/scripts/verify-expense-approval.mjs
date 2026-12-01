@@ -15,7 +15,7 @@ const setApproval = async (on) => {
   const st = await s.page.evaluate(async (v) => {
     const r = await fetch("/api/funds/config/expense_approval", {
       method: "PUT",
-      headers: { "Content-Type": "application/json", Authorization: "Bearer " + localStorage.getItem("lm_access") },
+      headers: { "Content-Type": "application/json", "X-LM-Client": "web" },
       body: JSON.stringify({ value: v }),
     });
     return r.status;
@@ -24,7 +24,7 @@ const setApproval = async (on) => {
   return st;
 };
 const budgetSpent = (page) => page.evaluate(async () => {
-  const r = await fetch("/api/funds/budgets", { headers: { Authorization: "Bearer " + localStorage.getItem("lm_access") } });
+  const r = await fetch("/api/funds/budgets", { headers: { "X-LM-Client": "web" } });
   return (await r.json()).filter((b) => b.category === "재료비").reduce((a, b) => a + b.spent, 0);
 });
 const addExpense = async (page, title, amount) => {
