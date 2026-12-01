@@ -138,8 +138,7 @@ def list_notices(user: CurrentUser = Depends(get_current_user), db: Session = De
 
 @router.post("/notices", response_model=schemas.NoticeOut, status_code=201)
 def create_notice(body: schemas.NoticeIn, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
-    if not _is_manager(user):
-        raise HTTPException(403, "공지 작성 권한이 없습니다")
+    # 공지는 구성원 누구나(세미나 담당·랩 행사 등). 수정·삭제는 작성자와 교수·행정·위임.
     n = Notice(by_id=user.id, acked_user_ids=[user.id], **body.model_dump(exclude={"notify_uids", "base_updated_at"}))
     db.add(n); db.flush()
     # 대상 지정 공지는 대상자에게, 전체 공지는 프론트가 넘긴 전 구성원(notify_uids)에게 발송

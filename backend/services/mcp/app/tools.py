@@ -909,9 +909,9 @@ async def ack_notice(ctx: Ctx, a: dict):
     return "확인 처리했습니다."
 
 
-@tool("create_notice", "공지 작성", "교수·행정: 공지를 올린다(대상 비우면 전원).",
+@tool("create_notice", "공지 작성", "공지를 올린다(대상 비우면 전원). 구성원 누구나 — 고치거나 지우는 것은 작성자와 교수·행정·위임.",
       {"title": S("제목"), "body": S("본문(글 또는 HTML)"), "required": B("필독 여부"), "due": S("확인 기한 " + DATE),
-       "target_ids": L("대상자 id(비우면 전원)")}, ["title"], read_only=False, who=manager)
+       "target_ids": L("대상자 id(비우면 전원)")}, ["title"], read_only=False, who=researcher)
 async def create_notice(ctx: Ctx, a: dict):
     r = await ctx.call("boards", "POST", "/notices", json={
         "title": a["title"], "body": to_html(a.get("body", "")), "required": bool(a.get("required")), "due": d(a.get("due")),

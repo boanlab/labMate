@@ -14,7 +14,8 @@ const PAGE = 30;
 
 export default function AuditLog() {
   const { me } = useAuth();
-  const isAdmin = me?.role === "admin";
+  // 지도교수도 본다(메뉴·서버와 같은 범위) — 예전엔 메뉴는 보이는데 내용이 '관리자만'으로 막혔다
+  const isAdmin = me?.role === "admin" || me?.role === "prof";
   const [audit, setAudit] = useState<any[]>([]);
   const [auditPage, setAuditPage] = useState(0);
   const [auditQ, setAuditQ] = useState("");
@@ -57,7 +58,8 @@ export default function AuditLog() {
   return (
     <div data-testid="page-audit">
       <PageHeader crumb="관리 › 감사로그" title="감사로그" />
-      {!isAdmin && <div className="form-err">관리자만 감사로그를 볼 수 있습니다.</div>}
+      {!isAdmin && <div className="form-err">지도교수·관리자만 감사로그를 볼 수 있습니다.</div>}
+      {isAdmin && <Friction />}
       {isAdmin && (
         <div className="card">
           <div className="card-h" style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", justifyContent: "space-between" }}>
@@ -98,6 +100,70 @@ export default function AuditLog() {
               <button className="btn ghost sm" disabled={apg >= auditMax} onClick={() => setAuditPage(apg + 1)}>▶</button>
             </div>
           )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── 막힌 요청 — 구성원이 업무 중에 거절(403)·입력 오류(400·409·422)를 받은 곳 ──
+// 권한·규칙이 실제로 업무를 막는 곳을 데이터로 찾는다. 누가 막혔는지 이름은 보이지 않는다(사람 수·역할만).
+const STATUS_KO: Record<number, string> = { 403: "권한 거절", 400: "입력 거절", 409: "상태 충돌", 422: "형식 오류" };
+const ROLE_KO: Record<string, string> = { prof: "교수", phd: "박사", master: "석사", under: "학부", staff: "행정", admin: "관리자", "-": "비로그인" };
+const FSVC_KO: Record<string, string> = { ...SERVICE_KO, mentor: "AI 멘토" };
+interface FItem { service: string; method: string; route: string; status: number; detail: string; count: number; people: number; roles: Record<string, number>; last: string; }
+
+function Friction() {
+  const [days, setDays] = useState(30);
+  const [data, setData] = useState<{ total: number; items: FItem[]; error?: string } | null>(null);
+  const [kind, setKind] = useState("");
+  const [page, setPage] = useState(0);
+  const printing = usePrinting();
+  useEffect(() => {
+    setData(null); setPage(0);
+    api.get(`/members/admin/friction?days=${days}`).then((r) => setData(r.data)).catch(() => setData({ total: 0, items: [], error: "불러오지 못했습니다" }));
+  }, [days]);
+  const rows = (data?.items || []).filter((x) => !kind || String(x.status) === kind);
+  const max = Math.max(0, Math.ceil(rows.length / PAGE) - 1);
+  const pg = Math.min(page, max);
+  return (
+    <div className="card" data-testid="friction" style={{ marginBottom: 16 }}>
+      <div className="card-h" style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", justifyContent: "space-between" }}>
+        <span><b>막힌 요청</b> <span className="muted small">구성원이 권한·입력 규칙에 막힌 곳 — 많은 사람이 막힌 순</span></span>
+        <span style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <select aria-label="종류" data-testid="friction-kind" value={kind} onChange={(e) => { setKind(e.target.value); setPage(0); }} style={{ width: "auto", margin: 0 }}>
+            <option value="">전체</option>
+            {[403, 400, 409, 422].map((k) => <option key={k} value={k}>{STATUS_KO[k]}({k})</option>)}
+          </select>
+          <select aria-label="기간" data-testid="friction-days" value={days} onChange={(e) => setDays(Number(e.target.value))} style={{ width: "auto", margin: 0 }}>
+            {[7, 30].map((d) => <option key={d} value={d}>최근 {d}일</option>)}
+          </select>
+          <span className="muted small">{data ? `${data.total}건` : "불러오는 중…"}</span>
+        </span>
+      </div>
+      {data?.error && <div className="form-err" style={{ margin: 10 }}>{data.error}</div>}
+      <table className="tbl fit" data-testid="friction-table">
+        <thead><tr><th style={{ width: 84 }}>종류</th><th>사유</th><th className="hide-sm" style={{ width: 190 }}>기능</th><th style={{ width: 64 }}>사람</th><th style={{ width: 64 }}>횟수</th><th className="hide-sm" style={{ width: 150 }}>역할</th><th className="hide-sm" style={{ width: 92 }}>마지막</th></tr></thead>
+        <tbody>
+          {pageSlice(rows, pg, PAGE, printing).map((x, i) => (
+            <tr key={i}>
+              <td><span className={"badge " + (x.status === 403 ? "s-bad" : "s-wait")}>{STATUS_KO[x.status] || x.status}</span></td>
+              <td style={{ whiteSpace: "normal" }}>{x.detail}</td>
+              <td className="muted small hide-sm" style={{ whiteSpace: "normal" }}>{FSVC_KO[x.service] || x.service}<br /><code>{x.method} {x.route}</code></td>
+              <td><b>{x.people}</b></td>
+              <td>{x.count}</td>
+              <td className="muted small hide-sm">{Object.entries(x.roles).sort((a, b) => b[1] - a[1]).map(([r, c]) => `${ROLE_KO[r] || r} ${c}`).join(" · ")}</td>
+              <td className="muted small hide-sm">{x.last}</td>
+            </tr>
+          ))}
+          {data && !rows.length && <tr><td colSpan={7} className="muted" style={{ textAlign: "center", padding: 16 }}>이 기간에 막힌 요청이 없습니다</td></tr>}
+        </tbody>
+      </table>
+      {rows.length > PAGE && (
+        <div className="pager" style={{ padding: 10 }}>
+          <button className="btn ghost sm" disabled={pg === 0} onClick={() => setPage(pg - 1)}>◀</button>
+          <span>{pg + 1} / {max + 1}</span>
+          <button className="btn ghost sm" disabled={pg >= max} onClick={() => setPage(pg + 1)}>▶</button>
         </div>
       )}
     </div>

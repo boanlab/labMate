@@ -126,7 +126,7 @@ check("전체 일정: 교수는 남이 만든 것도 삭제", "지웠습니다" 
 check("지운 일정은 목록에서 빠짐", s2.call("list_events", start="2026-12-01", end="2026-12-07")["events"] == [])
 nt = pf.call("create_notice", title="연말 대청소", body="12/20 오후", required=True)
 check("교수 공지(확인 필수)", "연말 대청소" in str(nt))
-check("학생에게는 공지 작성 도구가 없음", "create_notice" not in s1.names())
+check("학생에게도 공지 작성 도구", "create_notice" in s1.names())
 un = s1.call("list_notices", unacked_only=True)
 check("학생: 미확인 공지", [x["title"] for x in un] == ["연말 대청소"])
 s1.call("ack_notice", notice_id=un[0]["id"])
@@ -242,6 +242,11 @@ check("교수는 남의 게시글 삭제", "지울 글" in pf.call("delete_item"
 nc = pf.call("create_notice", title="지울 공지")["created"]
 check("학생은 공지 삭제 거절", "HTTP 403" in s1.fail("delete_item", target="notice", target_id=nc["id"]))
 check("교수 공지 삭제", "지울 공지" in pf.call("delete_item", target="notice", target_id=nc["id"]))
+sn = s1.call("create_notice", title="세미나 장소 변경", body="6층 세미나실")["created"]
+check("학생 공지 작성", sn.get("title") == "세미나 장소 변경")
+check("다른 학생도 학생 공지를 봄", "세미나 장소 변경" in str(s2.call("list_notices")))
+check("다른 학생은 학생 공지 삭제 거절", "HTTP 403" in s2.fail("delete_item", target="notice", target_id=sn["id"]))
+check("작성 학생은 자기 공지 삭제", "세미나 장소 변경" in s1.call("delete_item", target="notice", target_id=sn["id"]))
 ad1 = s1.call("create_approval", type="일반보고", title="지울 보고", approver_ids=["pf"])["created"]
 check("결재 전 내 문서 삭제(문서번호로)", "지울 보고" in s1.call("delete_item", target="approval", target_id=ad1["doc_no"]))
 check("삭제한 문서는 교수 결재함에서 빠짐", "지울 보고" not in str(pf.call("list_approvals")))

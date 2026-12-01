@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from labmate_common.friction import install as install_friction, make_friction_router
 
 from labmate_common.db import Base, engine, wait_for_db
 from labmate_common.migrate import rename_columns, add_columns
@@ -45,6 +46,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="LabMate Members Service", version="0.1.0", lifespan=lifespan)
+install_friction(app, "members")    # 거절·입력 오류 집계(감사로그 > 막힌 요청)
 
 app.add_middleware(
     CORSMiddleware,
@@ -74,3 +76,4 @@ def _after_restore(db):
 
 app.include_router(make_data_admin_router("members", after_import=_after_restore))
 app.include_router(make_audit_router("members"))
+app.include_router(make_friction_router())

@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from labmate_common.friction import install as install_friction
 from sqlalchemy import text
 
 from labmate_common.db import Base, engine, wait_for_db
@@ -87,6 +88,7 @@ def _migrate_goal_keys(engine) -> None:
 
 
 app = FastAPI(title="LabMate Projects Service", version="0.1.0", lifespan=lifespan)
+install_friction(app, "projects")    # 거절·입력 오류 집계(감사로그 > 막힌 요청)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False, allow_methods=["*"], allow_headers=["*"])
 app.add_middleware(OrgMiddleware)
 
