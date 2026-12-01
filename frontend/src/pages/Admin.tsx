@@ -7,6 +7,7 @@ import { confirmDialog } from "../ui/dialog";
 import HtmlEditor from "../ui/HtmlEditorLazy";
 import { SheetImport } from "../ui/SheetImport";
 import { AiSettingsPanel } from "./AiSettings";
+import { ClaudeGrantsPanel } from "./ClaudeGrantsAdmin";
 import { SHEETS } from "../ui/sheets";
 import { saveConfig, clearConfigCache, CONFIG_SERVICE, fileUrl } from "../api/config";
 import JSZip from "jszip";
@@ -362,7 +363,7 @@ export default function Admin() {
   const isAdmin = me?.role === "admin";
   // 교수·행정은 연구실 운영값(마스터데이터)과 시트 가져오기를 다룬다. 브랜딩·AI·백업·권한표는 관리자만
   const canOps = isAdmin || ["prof", "staff"].includes(me?.role || "");
-  const [tab, setTab] = useState<"perm" | "config" | "brand" | "data" | "sheet" | "ai">(isAdmin ? "brand" : "config");
+  const [tab, setTab] = useState<"perm" | "config" | "brand" | "data" | "sheet" | "ai" | "claude">(isAdmin ? "brand" : "config");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const SERVICES = ["members", "projects", "funds", "attendance", "boards", "resource"];
@@ -444,6 +445,7 @@ export default function Admin() {
         {isAdmin && <button className={"chip" + (tab === "brand" ? " on" : "")} data-testid="admin-tab-brand" onClick={() => setTab("brand")}>브랜딩</button>}
         <button className={"chip" + (tab === "config" ? " on" : "")} data-testid="admin-tab-config" onClick={() => setTab("config")}>마스터데이터</button>
         <button className={"chip" + (tab === "sheet" ? " on" : "")} data-testid="admin-tab-sheet" onClick={() => setTab("sheet")}>시트 가져오기</button>
+        {canOps && <button className={"chip" + (tab === "claude" ? " on" : "")} data-testid="admin-tab-claude" onClick={() => setTab("claude")}>Claude 연결</button>}
         {isAdmin && <button className={"chip" + (tab === "ai" ? " on" : "")} data-testid="admin-tab-ai" onClick={() => setTab("ai")}>AI 멘토</button>}
         {isAdmin && <button className={"chip" + (tab === "data" ? " on" : "")} data-testid="admin-tab-data" onClick={() => setTab("data")}>데이터 백업·복구</button>}
         {isAdmin && <button className={"chip" + (tab === "perm" ? " on" : "")} data-testid="admin-tab-perm" onClick={() => setTab("perm")}>권한 매트릭스</button>}
@@ -456,6 +458,8 @@ export default function Admin() {
           {isAdmin && <BrandingPanel />}
         </>
       )}
+
+      {tab === "claude" && canOps && <ClaudeGrantsPanel />}
 
       {tab === "ai" && (
         <>

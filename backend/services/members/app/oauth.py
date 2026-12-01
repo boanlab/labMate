@@ -330,3 +330,63 @@ def drop_grant(gid: str, user: CurrentUser = Depends(get_current_user), db: Sess
     record(db, user, "Claude 연결 해제", g.client_name, "")
     db.delete(g)
     db.commit()
+
+
+# ───────────────────────── 구성원 연결 관리(환경설정) ─────────────────────────
+# 관리 범위는 구성원 관리와 같다(권한상승 방지 규칙 그대로): admin 은 모두, 교수는 admin 을 뺀 모두,
+# 행정은 학생만. 본인 연결은 마이페이지에서 다룬다. 위임 학생은 환경설정에 들어오지 않으므로 뺀다.
+ADMIN_ROLES = ("admin", "prof", "staff")
+
+
+def _require_ops(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
+    if user.role not in ADMIN_ROLES:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "연결 관리 권한이 없습니다")
+    return user
+
+
+def _target(db: Session, actor: CurrentUser, uid: str) -> User:
+    from .routers import _guard_target   # 순환 import 를 피해 지연 import
+
+    u = db.get(User, uid)
+    if not u:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "구성원을 찾을 수 없습니다")
+    _guard_target(actor, u)
+    return u
+
+
+def _drop(db: Session, actor: CurrentUser, u: User, g: OAuthGrant) -> None:
+    _revoke_grant_keys(g.id)
+    record(db, actor, "Claude 연결 해제(관리)", f"{u.name} · {g.client_name}", "")
+    db.delete(g)
+
+
+@router.get("/admin/grants")
+def all_grants(actor: CurrentUser = Depends(_require_ops), db: Session = Depends(get_db)) -> list[dict]:
+    from .routers import _manageable_roles
+
+    roles = _manageable_roles(actor)
+    users = {u.id: u for u in db.scalars(select(User).where(User.role.in_(roles), User.id != actor.id))}
+    rows = db.scalars(select(OAuthGrant).where(OAuthGrant.user_id.in_(users)).order_by(OAuthGrant.created_at.desc())) if users else []
+    return [{"id": g.id, "user_id": g.user_id, "user_name": users[g.user_id].name, "role": users[g.user_id].role,
+             "active": users[g.user_id].active, "client_name": g.client_name,
+             "created_at": g.created_at, "last_used_at": g.last_used_at} for g in rows]
+
+
+@router.delete("/admin/grants/{gid}", status_code=204)
+def admin_drop_grant(gid: str, actor: CurrentUser = Depends(_require_ops), db: Session = Depends(get_db)):
+    g = db.get(OAuthGrant, gid)
+    if not g:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "연결을 찾을 수 없습니다")
+    _drop(db, actor, _target(db, actor, g.user_id), g)
+    db.commit()
+
+
+@router.delete("/admin/users/{uid}/grants")
+def admin_drop_user_grants(uid: str, actor: CurrentUser = Depends(_require_ops), db: Session = Depends(get_db)) -> dict:
+    """한 구성원의 Claude 연결을 모두 끊는다 — 노트북 분실처럼 계정은 두고 연결만 정리할 때."""
+    u = _target(db, actor, uid)
+    gs = list(db.scalars(select(OAuthGrant).where(OAuthGrant.user_id == u.id)))
+    for g in gs:
+        _drop(db, actor, u, g)
+    db.commit()
+    return {"dropped": len(gs)}
