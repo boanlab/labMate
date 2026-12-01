@@ -77,7 +77,7 @@ export default function OAuthAuthorize() {
               LabMate 에 접근하려고 합니다.
             </p>
             <ul className="small" style={{ margin: "0 0 10px", paddingLeft: 18, lineHeight: 1.7 }}>
-              <li>내가 화면에서 할 수 있는 일을 <b>내 권한 그대로</b> 합니다 — 업무·일지·연구노트·결재·휴가·예약·공지 등</li>
+              <li>내가 화면에서 할 수 있는 일을 <b>내 권한 그대로</b> 합니다 — 업무·일지·연구노트·자료실·결재·휴가·예약·공지·파일 첨부 등</li>
               <li>결재 승인, 휴가 신청처럼 기록이 남는 일은 Claude 가 실행 전에 확인을 묻습니다</li>
               <li>비밀번호는 Claude 에 전달되지 않습니다. 연결은 <b>마이페이지</b>에서 언제든 끊을 수 있습니다</li>
             </ul>

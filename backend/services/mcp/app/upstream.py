@@ -14,7 +14,7 @@ import httpx
 from labmate_common.security import create_access_token
 
 # 서비스 주소 — 컴포즈 네트워크 이름. 테스트·다른 배치에서는 MCP_UPSTREAM_<SVC> 로 바꾼다.
-SERVICES = ("members", "projects", "funds", "attendance", "boards", "resource")
+SERVICES = ("members", "projects", "funds", "attendance", "boards", "resource", "mentor")
 
 # 테스트가 ASGI 앱을 바로 꽂을 수 있게 열어 둔다(None 이면 실제 네트워크)
 transport: httpx.AsyncBaseTransport | None = None
@@ -51,6 +51,8 @@ class Ctx:
     infra: bool
     org: str
     tv: int
+    gid: str = ""          # 이 Claude 연결(끊으면 업로드 링크도 막힌다)
+    base: str = ""         # 외부 주소(업로드 링크용)
 
     @property
     def manager(self) -> bool:
@@ -60,12 +62,14 @@ class Ctx:
         return create_access_token(sub=self.uid, role=self.role, name=self.name, delegated=self.delegated,
                                    infra=self.infra, org=self.org, tv=self.tv)
 
-    async def call(self, svc: str, method: str, path: str, *, params: dict | None = None, json: Any = None) -> Any:
+    async def call(self, svc: str, method: str, path: str, *, params: dict | None = None, json: Any = None,
+                   files: list[tuple[str, bytes]] | None = None) -> Any:
         if svc not in SERVICES:
             raise UpstreamError(400, f"알 수 없는 서비스: {svc}")
         clean = {k: v for k, v in (params or {}).items() if v is not None and v != ""}
-        async with httpx.AsyncClient(base_url=base_url(svc), transport=transport, timeout=30) as c:
+        async with httpx.AsyncClient(base_url=base_url(svc), transport=transport, timeout=300 if svc == "mentor" else 30) as c:
             r = await c.request(method, path, params=clean, json=json,
+                                files=[("files", (n, b)) for n, b in files] if files else None,
                                 headers={"Authorization": f"Bearer {self._token()}"})
         if r.status_code >= 400:
             raise UpstreamError(r.status_code, _detail(r))
