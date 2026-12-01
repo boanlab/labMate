@@ -20,6 +20,7 @@ def make(service):
     sys.path.insert(0, str(SERVICES / service))
     from labmate_common.db import Base, get_db
     from labmate_common.tenancy import OrgMiddleware
+    importlib.import_module("labmate_common.push")   # 서비스 main 과 같이 — 비활성화 시 남은 구독 정리용 테이블
     importlib.import_module("app.models")
     router = importlib.import_module("app.routers").router
     eng = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)

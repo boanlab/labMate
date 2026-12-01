@@ -55,7 +55,7 @@ def notify(
 ) -> None:
     """수신자별 알림 행 추가(커밋은 호출부에서). 본인·중복·빈값은 자동 제외.
 
-    인앱 알림(DB)과 함께, 구독한 기기에는 Web Push도 백그라운드로 발송한다.
+    알림은 앱 안(종)으로만 보낸다 — 휴대폰 푸시(Web Push)는 쓰지 않기로 했다(VAPID 키를 넣어도 보내지 않음).
     """
     targets = [uid for uid in dict.fromkeys(recipients or []) if uid and uid != actor.id]
     for uid in targets:
@@ -63,12 +63,6 @@ def notify(
             user_id=uid, kind=kind, title=title, body=body, link=link,
             ref_id=ref_id, actor_id=actor.id, actor_name=actor.name,
         ))
-    if targets:
-        try:
-            from .push import push_to_users
-            push_to_users(db, targets, title=title, body=body, url=link, tag=kind)
-        except Exception:  # noqa: BLE001 — 푸시 실패가 인앱 알림을 막지 않도록
-            pass
 
 
 # 오래된 알림 정리 기준: 읽은 지 30일 경과 or 생성 후 90일 경과(미읽음 포함)
