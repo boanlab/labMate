@@ -41,13 +41,13 @@
 |---|---|
 | 공통 | `whoami` `my_briefing` `search` `list_members` `get_notifications` `mark_notifications_read` `get_lab_settings` |
 | 과제·업무 | `list_projects` `get_project` `create_project` `update_project` `add_milestone` `set_milestone_done` `list_tasks` `create_task` `update_task` |
-| 업무일지 | `list_daily_logs` `add_daily_log` `update_daily_log` |
-| 연구 | `list_notes` `get_note` `write_note` `submit_note` `confirm_note`*** `list_publications` `add_publication` `update_publication` `confirm_publication`* `list_goals` `create_goal` `add_key_result` `update_key_result` |
-| 자료실 | `list_archive` `get_archive_page` `write_archive_page` |
-| 회의·소통 | `list_meetings` `create_meeting` `update_meeting` `toggle_meeting_action` `list_notices` `ack_notice` `create_notice`* `update_notice` `list_posts` `get_post` `create_post` `add_comment` |
+| 업무일지 | `list_daily_logs` `add_daily_log` `update_daily_log` `upcoming_milestones` |
+| 연구 | `list_notes` `get_note` `write_note` `submit_note` `confirm_note`*** `list_publications` `add_publication` `update_publication` `confirm_publication`* `list_goals` `create_goal` `update_goal` `add_key_result` `update_key_result` |
+| 자료실 | `list_archive` `get_archive_page` `write_archive_page` `archive_history` `restore_archive_version` |
+| 회의·소통 | `list_meetings` `create_meeting` `update_meeting` `toggle_meeting_action` `list_notices` `ack_notice` `create_notice`* `update_notice` `list_posts` `get_post` `create_post` `add_comment` `edit_comment` `delete_comment` |
 | 전자결재 | `list_approvals` `get_approval` `create_approval` `decide_approval` `recall_approval` `resubmit_approval` `undo_decision` `approval_away` |
-| 근태·휴가 | `attendance` `leave_status` `request_leave` `cancel_leave` `request_attendance_fix` `pending_hr_requests`* `decide_attendance_fix`* |
-| 연구비 | `list_expenses` `budget_status`* `create_expense`* `submit_expense`* `pay_expense`* `my_payroll` |
+| 근태·휴가 | `attendance` `leave_status` `request_leave` `cancel_leave` `request_attendance_fix` `list_attendance_fixes` `cancel_attendance_fix` `attendance_history` `pending_hr_requests`* `decide_attendance_fix`* `leave_balances`* |
+| 연구비 | `list_expenses` `budget_status`* `create_expense`* `submit_expense`* `pay_expense`* `budget_settlement`* `participation_overview`* `my_payroll` |
 | 일정·예약 | `list_events` `create_event` `update_event` `delete_event` `list_bookings` `book_resource` `update_booking` `cancel_booking` |
 | 자산·인프라 | `list_assets` `save_asset`** `list_infra` `save_device`** |
 | AI 멘토 | `get_lab_principles` `ask_mentor` `mentor_review` `mentor_weekly_review` |
