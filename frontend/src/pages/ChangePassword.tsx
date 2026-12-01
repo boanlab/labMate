@@ -1,4 +1,5 @@
 import { useState, useId } from "react";
+import { startOnboarding } from "../ui/onboarding/state";
 import { takeNext } from "./OAuthAuthorize";
 import { useNavigate } from "react-router-dom";
 import { api, apiError } from "../api/client";
@@ -24,6 +25,7 @@ export default function ChangePassword() {
     try {
       // 변경하면 다른 기기의 세션은 끊기고, 이 기기에는 새 세션 쿠키가 온다(임시 비밀번호 상태 해제)
       await api.post("/members/change-password", { current_password: cur, new_password: pw });
+      if (forced) startOnboarding();      // 첫 로그인(임시 비밀번호) — 투어·시작하기 목록을 띄운다
       await refreshMe();
       nav(takeNext() || "/");
     } catch (e) {
