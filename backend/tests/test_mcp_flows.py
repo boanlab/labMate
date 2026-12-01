@@ -118,9 +118,11 @@ check("전체 일정은 다른 구성원에게 보임, 개인 일정은 안 보�
 check("승인된 휴가가 일정에 함께", cal["leaves"] == [{"who": "이학생", "type": "연차", "start_date": "2026-12-01", "end_date": "2026-12-02"}])
 eid = ev["id"]
 check("남의 일정 삭제 거절", "HTTP 403" in s2.fail("delete_event", event_id=eid))
-# 전체 구성원 일정은 교수·행정만 고치고 지운다(boards 규칙 — 만든 학생도 못 지움)
-check("전체 일정: 만든 학생도 삭제 거절", "HTTP 403" in s1.fail("delete_event", event_id=eid))
-check("전체 일정: 교수는 삭제", "지웠습니다" in pf.call("delete_event", event_id=eid))
+# 전체 구성원 일정: 수정은 교수·행정만, 삭제는 만든 사람도
+check("전체 일정: 만든 학생도 수정은 거절", "HTTP 403" in s1.fail("update_event", event_id=eid, title="랩 세미나(변경)"))
+check("전체 일정: 만든 학생은 삭제", "지웠습니다" in s1.call("delete_event", event_id=eid))
+ev2 = s1.call("create_event", title="랩 회식", date="2026-12-04", scope="전체 구성원")["created"]
+check("전체 일정: 교수는 남이 만든 것도 삭제", "지웠습니다" in pf.call("delete_event", event_id=ev2["id"]))
 check("지운 일정은 목록에서 빠짐", s2.call("list_events", start="2026-12-01", end="2026-12-07")["events"] == [])
 nt = pf.call("create_notice", title="연말 대청소", body="12/20 오후", required=True)
 check("교수 공지(확인 필수)", "연말 대청소" in str(nt))
