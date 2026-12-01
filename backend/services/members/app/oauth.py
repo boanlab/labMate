@@ -24,7 +24,7 @@ from urllib.parse import urlencode, urlparse
 import jwt
 import redis
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -237,6 +237,7 @@ def _usable_user(db: Session, uid: str) -> User | None:
 
 @router.post("/token")
 def token(
+    response: Response,
     grant_type: str = Form(...),
     code: str = Form(""),
     redirect_uri: str = Form(""),
@@ -245,6 +246,8 @@ def token(
     refresh_token: str = Form(""),
     db: Session = Depends(get_db),
 ):
+    response.headers["Cache-Control"] = "no-store"      # RFC 6749 §5.1 — 토큰 응답은 캐시 금지
+    response.headers["Pragma"] = "no-cache"
     if grant_type == "authorization_code":
         try:
             raw = _redis.getdel(CODE_PREFIX + code) if code else None

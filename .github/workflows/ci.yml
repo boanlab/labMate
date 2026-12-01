@@ -51,7 +51,7 @@ jobs:
         run: ruff check .
 
       - name: Import smoke
-        # 서비스가 임포트되는지 — 문법 오류·깨진 임포트·라우터 등록 실패를 잡는다(단위 테스트가 없는 mcp 포함).
+        # 서비스가 임포트되는지 — 문법 오류·깨진 임포트·라우터 등록 실패를 잡는다(mcp 포함).
         # DB 연결은 lifespan 에서만 일어나므로 임포트만으로는 postgres/redis 가 필요 없다.
         run: |
           set -euo pipefail
