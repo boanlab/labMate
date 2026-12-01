@@ -7,7 +7,7 @@ import { useAuth } from "../auth/AuthContext";
 import { Icon } from "../ui/icons";
 import { registerServiceWorker } from "../lib/push";
 
-interface Noti { id: string; title: string; sub: string; link: string; icon: string; svc?: string; read?: boolean; derived?: boolean; }
+interface Noti { id: string; title: string; sub: string; link: string; icon: string; svc?: string; read?: boolean; derived?: boolean; at?: string; actor?: string; }
 // 데스크톱 알림 중복 방지용 — 이것만은 기기별이어야 한다(PC 마다 한 번씩 떠야 하므로 계정에 두지 않는다).
 const SEEN_KEY = "labmate.notif.seen";
 // 영구 알림을 조회할 서비스와 kind→아이콘 매핑
@@ -16,6 +16,19 @@ const KIND_ICON: Record<string, string> = {
   project: "folder", task: "clipboard", note: "book", notice: "bell", meeting: "users",
   comment: "chat", event: "calendar", approval: "doc", leave: "sun", attendance: "clock", booking: "pin",
 };
+
+/** 얼마 전 — 방금·n분·n시간·n일 전, 일주일이 넘으면 날짜 */
+function ago(iso?: string): string {
+  if (!iso) return "";
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return "";
+  const m = Math.floor((Date.now() - t) / 60000);
+  if (m < 1) return "방금";
+  if (m < 60) return `${m}분 전`;
+  if (m < 1440) return `${Math.floor(m / 60)}시간 전`;
+  if (m < 10080) return `${Math.floor(m / 1440)}일 전`;
+  return new Date(t).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric" });
+}
 
 export function NotificationBell() {
   const { me } = useAuth();
@@ -64,8 +77,11 @@ export function NotificationBell() {
         title: n.title, sub: n.body, link: n.link,
         icon: KIND_ICON[n.kind] || "bell", svc: s,
         read: !!n.read_at, derived: !!n.derived,
+        at: n.derived ? "" : (n.created_at || ""), actor: n.actor_name || "",
       }));
     }
+    // 처리할 일(마감·확인 대기 등)을 위에, 받은 알림은 최근 순 — 예전엔 서비스 순서대로 이어 붙여 할 일이 맨 끝에 묻혔다
+    out.sort((a, b) => (a.derived === b.derived ? (b.at || "").localeCompare(a.at || "") : a.derived ? -1 : 1));
     setItems(out);
     setRead(read.filter((id) => out.some((o) => o.id === id)));      // 처리된 항목은 read 목록에서도 제거
     // 새 항목 → 데스크톱 알림
@@ -101,22 +117,45 @@ export function NotificationBell() {
   }
 
   function go(n: Noti) { setOpen(false); nav(n.link); }
+  // 종을 열면 모두 읽음으로 기록되므로, 연 순간 안 읽었던 것을 기억해 그동안은 굵게·점으로 보여 준다
+  const [fresh, setFresh] = useState<Set<string>>(new Set());
+  function toggle() {
+    setOpen((v) => {
+      if (!v) { setFresh(new Set(unread.map((i) => i.id))); markAllRead(); }
+      return !v;
+    });
+  }
+  const todo = items.filter((i) => i.derived);
+  const got = items.filter((i) => !i.derived);
+  const row = (n: Noti) => {
+    const isNew = fresh.has(n.id);
+    return (
+      <button key={n.id} role="menuitem" data-testid="notif-item" data-new={isNew ? "1" : "0"} onClick={() => go(n)}
+        className={"notif-row" + (isNew ? " is-new" : "")} style={{ display: "flex", gap: 9, alignItems: "flex-start" }}>
+        <span style={{ opacity: .7, marginTop: 1 }}><Icon name={n.icon} size={15} /></span>
+        <span style={{ flex: 1, minWidth: 0 }}>
+          <div className="notif-title">{n.title}</div>
+          <div className="muted small" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{n.sub}</div>
+          {(n.at || n.actor) && <div className="muted small">{[n.actor, ago(n.at)].filter(Boolean).join(" · ")}</div>}
+        </span>
+        {isNew && <span className="notif-dot" aria-label="새 알림" />}
+      </button>
+    );
+  };
 
   return (
     <div className="usermenu" ref={ref}>
-      <button className="appbar-icon" data-testid="notif-bell" aria-label="알림" onClick={() => setOpen((v) => { if (!v) markAllRead(); return !v; })} style={{ position: "relative" }}>
+      <button className="appbar-icon" data-testid="notif-bell" aria-label="알림" onClick={toggle} style={{ position: "relative" }}>
         <Icon name="bell" size={17} />
         {unread.length > 0 && <span className="notif-badge" data-testid="notif-count">{unread.length > 9 ? "9+" : unread.length}</span>}
       </button>
       {open && (
         <div className="menu-pop" role="menu" data-testid="notif-pop" style={{ width: 320 }}>
-          <div className="menu-head"><b>알림</b><span className="muted small"> {items.length}건 처리 대기</span></div>
-          {items.map((n) => (
-            <button key={n.id} role="menuitem" onClick={() => go(n)} style={{ display: "flex", gap: 9, alignItems: "flex-start" }}>
-              <span style={{ opacity: .7, marginTop: 1 }}><Icon name={n.icon} size={15} /></span>
-              <span style={{ flex: 1, minWidth: 0 }}><div style={{ fontWeight: 600 }}>{n.title}</div><div className="muted small" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{n.sub}</div></span>
-            </button>
-          ))}
+          <div className="menu-head"><b>알림</b><span className="muted small" data-testid="notif-summary"> 새 알림 {fresh.size}건 · 처리할 일 {todo.length}건</span></div>
+          {todo.length > 0 && <div className="notif-sec" data-testid="notif-sec-todo">처리할 일</div>}
+          {todo.map(row)}
+          {got.length > 0 && <div className="notif-sec" data-testid="notif-sec-got">받은 알림</div>}
+          {got.map(row)}
           {!items.length && <div className="muted small" style={{ padding: "10px 12px", textAlign: "center" }}>새 알림이 없습니다 🎉</div>}
         </div>
       )}
