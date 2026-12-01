@@ -76,9 +76,15 @@ def _is_work_admin(user: CurrentUser) -> bool:
     return user.role in ("prof", "staff", "admin") or bool(user.delegated_admin)
 
 
+def _open_activity(user: CurrentUser, p: Project) -> bool:
+    """활동 프로젝트(논문·스터디 등)는 연구실 구성원 누구나 보고 업무를 더하고 맡는다.
+    연구과제(grant)는 참여율·인건비와 묶여 있어 참여자만 그대로."""
+    return p.kind == "activity" and user.role != "admin"
+
+
 def _can_add_task(user: CurrentUser, p: Project) -> bool:
-    """세부업무 추가 — 교수·행정·위임 + 책임자·담당자 + 참여 연구원."""
-    return _is_work_admin(user) or user.id in (p.lead_id, p.pm_id) or user.id in (p.members or [])
+    """세부업무 추가 — 교수·행정·위임 + 책임자·담당자 + 참여 연구원(활동 프로젝트는 구성원 누구나)."""
+    return _is_work_admin(user) or user.id in (p.lead_id, p.pm_id) or user.id in (p.members or []) or _open_activity(user, p)
 
 
 def _can_manage_task(user: CurrentUser, p: Project, t: Task) -> bool:
@@ -97,8 +103,8 @@ def list_projects(kind: str | None = None, user: CurrentUser = Depends(get_curre
     rows = list(db.scalars(q))
     if _is_work_admin(user):          # 교수·행정·위임은 연구실 전체
         return rows
-    uid = user.id                     # 그 외는 참여(책임자·담당자·참여 연구원) 과제만
-    return [p for p in rows if uid in (p.lead_id, p.pm_id) or uid in (p.members or [])]
+    uid = user.id                     # 그 외는 참여(책임자·담당자·참여 연구원) 과제 + 활동 프로젝트
+    return [p for p in rows if uid in (p.lead_id, p.pm_id) or uid in (p.members or []) or _open_activity(user, p)]
 
 
 @router.post("/projects", response_model=schemas.ProjectOut, status_code=201)
@@ -136,8 +142,8 @@ def _task_link(p: Project | None) -> str:
 
 
 def _check_assignee(p: Project, uid: str) -> None:
-    """담당자는 과제 참여자여야 한다 — 아니면 담당자가 과제를 열 수 없어 업무만 떠 있게 된다."""
-    if uid and uid not in _project_members(p):
+    """연구과제 담당자는 과제 참여자여야 한다 — 참여율·인건비와 맞물린다. 활동 프로젝트는 누구나 볼 수 있어 제한하지 않는다."""
+    if uid and p.kind == "grant" and uid not in _project_members(p):
         raise HTTPException(400, "담당자는 과제 참여자(책임자·실무담당·참여 연구원)여야 합니다 — 먼저 참여자로 추가하세요")
 
 
@@ -166,7 +172,7 @@ def _guard_closed(p: Project | None, what: str = "수정") -> None:
 
 def _in_project(user: CurrentUser, p: Project) -> bool:
     """과제 내용을 볼 수 있는가 — 목록(/projects)과 같은 기준."""
-    return _is_work_admin(user) or user.id in _project_members(p)
+    return _is_work_admin(user) or user.id in _project_members(p) or _open_activity(user, p)
 
 
 @router.get("/projects/{pid}", response_model=schemas.ProjectOut)
@@ -386,7 +392,7 @@ def list_all_tasks(user: CurrentUser = Depends(get_current_user), db: Session = 
         t.project_kind = projects[t.project_id].kind                    # 화면이 /grants·/projects 링크를 고르게
     if _is_work_admin(user):
         return rows
-    mine = {pid for pid, p in projects.items() if user.id in _project_members(p)}
+    mine = {pid for pid, p in projects.items() if _in_project(user, p)}
     return [t for t in rows if t.project_id in mine or user.id in (t.assignee_id, t.by_id)]
 
 

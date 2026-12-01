@@ -38,7 +38,8 @@ export default function Board() {
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [replyText, setReplyText] = useState("");
   const [editC, setEditC] = useState<{ id: string; text: string } | null>(null);
-  const canModerate = !!me && ["prof", "admin"].includes(me.role);
+  // 관리 삭제(부적절한 글·댓글 내리기)는 교수·행정·위임·관리자 — boards _can_moderate 와 같음
+  const canModerate = !!me && (["prof", "staff", "admin"].includes(me.role) || !!me.delegated_admin);
   const [err, setErr] = useState("");
   const [adding, setAdding] = useState(false);
   const [editId, setEditId] = useState("");
@@ -97,7 +98,7 @@ export default function Board() {
   async function openPost(p: Post) {
     try { const r = await api.get<Post>(`/boards/posts/${p.id}`); setOpen(r.data); load(); } catch (e) { setErr(apiError(e)); }
   }
-  const canDel = (p: Post) => !!me && (p.by_id === me.id || me.role === "prof" || me.role === "admin");
+  const canDel = (p: Post) => !!me && (p.by_id === me.id || canModerate);
   async function delPost(p: Post) {
     if (!await confirmDialog("게시물을 삭제할까요?")) return;
     try { await api.delete(`/boards/posts/${p.id}`); detail.hide(); setOpen(null); load(); } catch (e) { setErr(apiError(e)); }

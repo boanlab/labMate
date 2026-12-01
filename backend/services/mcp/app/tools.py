@@ -389,7 +389,7 @@ async def list_tasks(ctx: Ctx, a: dict):
 TASK_STATUS = ["예정", "진행 중", "완료"]
 
 
-@tool("create_task", "업무 추가", "과제·프로젝트에 세부업무를 추가한다. 담당자는 그 과제 참여자여야 한다(배정되면 담당자에게 알림).",
+@tool("create_task", "업무 추가", "과제·프로젝트에 세부업무를 추가한다. 연구과제는 참여자만 추가하고 맡을 수 있고, 활동 프로젝트는 구성원 누구나(배정되면 담당자에게 알림).",
       {"project_id": S("과제 id"), "title": S("업무 제목"), "assignee_id": S("담당자 id(비우면 미지정)"),
        "status": S("상태", enum=TASK_STATUS), "start": S("시작 " + DATE), "due": S("마감 " + DATE), "body": S("설명(글 또는 HTML)")},
       ["project_id", "title"], read_only=False, who=researcher)
@@ -1923,9 +1923,8 @@ async def edit_comment(ctx: Ctx, a: dict):
     return {"updated": pick(cm, "id", "text")}
 
 
-@tool("delete_comment", "댓글 삭제", "댓글을 지운다(대댓글도 함께). 본인 댓글, 교수는 남의 것도. 실행 전 사용자 확인.",
-      {"post_id": S("글 id"), "comment_id": S("댓글 id")}, ["post_id", "comment_id"], read_only=False, destructive=True,
-      who=lambda c: c.role in STUDENT_PROF)
+@tool("delete_comment", "댓글 삭제", "댓글을 지운다(대댓글도 함께). 본인 댓글, 교수·행정·위임은 남의 것도(관리 삭제 — 기록이 남는다). 실행 전 사용자 확인.",
+      {"post_id": S("글 id"), "comment_id": S("댓글 id")}, ["post_id", "comment_id"], read_only=False, destructive=True)
 async def delete_comment(ctx: Ctx, a: dict):
     p = await ctx.call("boards", "DELETE", f"/posts/{a['post_id']}/comments/{a['comment_id']}")
     return {"post": pick(p, "id", "title"), "comments_left": len(p.get("comments") or [])}
@@ -1949,7 +1948,7 @@ DELETE_TARGETS: dict[str, tuple] = {
 
 
 @tool("delete_item", "항목 지우기", "잘못 만들었거나 필요 없어진 항목을 지운다. 권한은 화면과 같다(보통 작성자, 교수·행정·위임은 남의 것도 — "
-      "회의록·게시글 관리 삭제는 교수만). 연구노트는 내 하위 노트도 함께 지워지고 확인(잠금)된 노트는 못 지운다. "
+      "남의 회의록은 교수만). 활동 프로젝트 업무는 구성원 누구나 더하고 맡지만 지우기는 작성자·담당자·관리자. 연구노트는 내 하위 노트도 함께 지워지고 확인(잠금)된 노트는 못 지운다. "
       "결재 문서는 아무도 결재하지 않은 내 문서만, 집행 건은 결재에 올라가지 않은 것만. "
       "일정·예약·댓글·근태 정정 요청은 각각 delete_event·cancel_booking·delete_comment·cancel_attendance_fix 를 쓴다. "
       "반드시 실행 전에 무엇을 지우는지 사용자에게 보여 주고 확인받을 것.",

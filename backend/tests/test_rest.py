@@ -17,7 +17,8 @@ check("funds: 위임 학생 집행 등록 허용", c.post("/expenses", json=e, h
 c, S = h.make("projects")
 from app.models import Project, Task, NotePage
 db = S()
-db.add_all([Project(id="pA", code="A", kind="activity", name="A", lead_id="s1", members=[]), Project(id="pB", code="B", kind="activity", name="B", lead_id="s9", members=[])])
+db.add_all([Project(id="pA", code="A", kind="grant", name="A", lead_id="s1", members=[]), Project(id="pB", code="B", kind="grant", name="B", lead_id="s9", members=[]),
+            Project(id="pC", code="C", kind="activity", name="C", lead_id="s9", members=[])])
 db.add_all([Task(id="t1", project_id="pA", title="a"), Task(id="t2", project_id="pB", title="b"), Task(id="t3", project_id="pB", title="c", assignee_id="s1")])
 db.add_all([NotePage(id="n1", owner_id="s9", title="비공개", share_uids=[]), NotePage(id="n2", owner_id="s9", title="공유", share_uids=["pf"])])
 db.commit()
@@ -25,6 +26,10 @@ ids = {t["id"] for t in c.get("/tasks", headers=H("s1","master")).json()}
 check("projects: /tasks 참여과제+본인 담당만", ids == {"t1", "t3"})
 check("projects: 교수는 전체 업무", len(c.get("/tasks", headers=H("pf","prof")).json()) == 3)
 check("projects: 비참여 과제 단건 404", c.get("/projects/pB", headers=H("s1","master")).status_code == 404)
+check("projects: 활동 프로젝트는 비참여 학생도 단건 조회", c.get("/projects/pC", headers=H("s1","master")).status_code == 200)
+check("projects: 활동 프로젝트는 비참여 학생도 업무 추가·남에게 배정",
+      c.post("/projects/pC/tasks", json={"title": "d", "assignee_id": "s7"}, headers=H("s1","master")).status_code == 201)
+check("projects: 관리자 계정은 활동 프로젝트 열람만(업무 관리 대상 아님)", c.get("/projects/pC", headers=H("ad","admin")).status_code == 200)
 check("projects: 비참여 과제 업무목록 404", c.get("/projects/pB/tasks", headers=H("s1","master")).status_code == 404)
 check("projects: 참여 과제 단건 200", c.get("/projects/pA", headers=H("s1","master")).status_code == 200)
 check("projects: 위임학생 남의 노트 수정 403", c.patch("/notes/n1", json={"title":"x"}, headers=H("d1","master",True)).status_code == 403)

@@ -61,6 +61,11 @@ def _is_manager(u: CurrentUser) -> bool:
     return u.role in MANAGER or u.delegated_admin
 
 
+def _can_moderate(u: CurrentUser) -> bool:
+    """게시판 관리 삭제(부적절한 글·댓글 내리기) — 교수·행정·위임·관리자. 기록·작성자 알림이 남는다. 남의 글 수정은 그대로 교수·관리자."""
+    return _is_manager(u) or u.role == "admin"
+
+
 # 게시판 공개 범위(직급 이상): 학사<석사<박사<교수, 관리자 전체
 ROLE_RANK = {"under": 1, "master": 2, "phd": 3, "prof": 4, "staff": 0, "admin": 5}
 VALID_MIN_ROLE = ("", "under", "master", "phd", "prof")
@@ -303,7 +308,7 @@ def delete_comment(pid: str, cid: str, user: CurrentUser = Depends(get_current_u
     target = next((c for c in p.comments if c.get("id") == cid), None)
     if not target:
         raise HTTPException(404, "댓글 없음")
-    if target.get("by") != user.id and user.role not in ("prof", "admin"):
+    if target.get("by") != user.id and not _can_moderate(user):
         raise HTTPException(403, "삭제 권한이 없습니다")
     if target.get("by") != user.id:
         record(db, user, "댓글 관리 삭제", p.title, f"작성자 {target.get('by')} · {str(target.get('text', ''))[:80]}")
@@ -318,7 +323,7 @@ def delete_comment(pid: str, cid: str, user: CurrentUser = Depends(get_current_u
 @router.delete("/posts/{pid}", status_code=204)
 def delete_post(pid: str, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
     p = db.get(Post, pid)
-    if p and (p.by_id == user.id or user.role in ("prof", "admin")):
+    if p and (p.by_id == user.id or _can_moderate(user)):
         if p.by_id != user.id:                       # 관리 삭제는 기록·작성자 알림
             record(db, user, "게시글 관리 삭제", p.title, f"작성자 {p.by_id}")
             notify(db, recipients=[p.by_id], kind="post", title="게시글 삭제",

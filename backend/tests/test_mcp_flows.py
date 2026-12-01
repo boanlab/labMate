@@ -197,6 +197,25 @@ check("구성원 선택 일정: 참석자 아닌 작성자도 수정", s1.call("
 check("구성원 선택 일정: 참석자 수정", s2.call("update_event", event_id=gv["id"], title="논문 리뷰(변경)")["updated"]["title"] == "논문 리뷰(변경)")
 check("구성원 선택 일정: 관계없는 학생은 보이지도 않음", "찾을 수 없" in s3.fail("update_event", event_id=gv["id"], title="x"))
 
+# ── 활동 프로젝트: 구성원 누구나 보고 업무를 더하고 맡는다(연구과제는 그대로 참여자만) ──
+check("남이 만든 활동 프로젝트도 목록에 보임", any(x["id"] == act["id"] for x in s1.call("list_projects")))
+at = s1.call("create_task", project_id=act["id"], title="자료 조사", assignee_id="s3")["created"]
+check("비참여 학생이 활동 프로젝트에 업무 추가·다른 학생에게 배정", at["assignee_id"] == "s3")
+check("배정받은 학생 업무 목록에 보임", any(x["title"] == "자료 조사" for x in s3.call("list_tasks")))
+check("연구과제는 비참여자에게 배정 거절", "HTTP 400" in s1.fail("create_task", project_id=pid, title="x", assignee_id="s3"))
+check("연구과제는 비참여자에게 안 보임", "HTTP 404" in s3.fail("get_project", project_id=pid))
+check("관리자에게는 업무 도구 없음(그대로)", "create_task" not in ad.names())
+
+# ── 게시판 관리 삭제: 행정·위임도 ──
+p1 = s1.call("create_post", category="자유", title="내릴 글")["created"]
+s2.call("add_comment", post_id=p1["id"], text="부적절한 댓글")
+s2.call("add_comment", post_id=p1["id"], text="평범한 댓글")
+cm_ = {c["text"]: c["id"] for c in s1.call("get_post", post_id=p1["id"])["comments"]}
+check("학생은 남의 댓글 삭제 거절", "HTTP 403" in s3.fail("delete_comment", post_id=p1["id"], comment_id=cm_["평범한 댓글"]))
+check("위임 학생이 남의 댓글 삭제", dl.call("delete_comment", post_id=p1["id"], comment_id=cm_["부적절한 댓글"])["comments_left"] == 1)
+check("행정에게도 댓글 삭제 도구", "delete_comment" in st.names())
+check("행정이 남의 게시글 삭제", "내릴 글" in st.call("delete_item", target="post", target_id=p1["id"]))
+
 # ── delete_item ──
 tk = s1.call("create_task", project_id=pid, title="지울 업무")["created"]
 check("남의 업무 삭제 거절", any(k in s2.fail("delete_item", target="task", target_id=tk["id"]) for k in ("HTTP 403", "찾을 수 없")))
