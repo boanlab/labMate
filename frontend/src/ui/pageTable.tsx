@@ -1,12 +1,14 @@
 // 목록 뷰포트 맞춤 페이지네이션 — 자산 테이블(DataTable autoHeight)과 동일 로직.
 // 브라우저 세로 높이에 맞춰 한 페이지 행 수를 자동 계산하고, 넘치면 페이지 처리(페이지 스크롤 최소화).
 import { RefObject, useEffect, useState } from "react";
+import { usePrinting } from "./print";
 
 // wrapRef: 테이블 래퍼(thead/tbody 포함) div. dep: 목록 길이 등 재계산 트리거.
 // 페이저 + 카드 하단 margin(10) + .content 하단 패딩(16) + 안전 여백을 아래로 예약.
 const BOTTOM_RESERVE = 116;
 export function useAutoPageSize(wrapRef: RefObject<HTMLElement>, dep: number, enabled = true): number {
   const [size, setSize] = useState(10);
+  const printing = usePrinting();                 // 인쇄 중에는 한 페이지에 전부(목록이 잘리지 않게)
   useEffect(() => {
     if (!enabled) return;
     const calc = () => {
@@ -32,13 +34,13 @@ export function useAutoPageSize(wrapRef: RefObject<HTMLElement>, dep: number, en
     return () => { cancelAnimationFrame(raf); clearTimeout(t); window.removeEventListener("resize", calc); ro.disconnect(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dep, enabled]);
-  return size;
+  return printing ? Math.max(size, dep, 1) : size;
 }
 
 export function Pager({ page, pages, set }: { page: number; pages: number; set: (p: number) => void }) {
   if (pages <= 1) return null;
   return (
-    <div className="pager">
+    <div className="pager noprint">
       <button className="btn ghost sm" disabled={page === 0} onClick={() => set(page - 1)}>이전</button>
       <span>{page + 1} / {pages}</span>
       <button className="btn ghost sm" disabled={page >= pages - 1} onClick={() => set(page + 1)}>다음</button>

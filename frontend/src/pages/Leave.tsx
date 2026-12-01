@@ -1,4 +1,5 @@
 import { useEffect, useState, useId } from "react";
+import { pageSlice, usePrinting } from "../ui/print";
 import { useDirectory } from "../api/directory";
 import { Pager } from "../ui/pageTable";
 import { todayKST, dateKST } from "../lib/date";
@@ -57,7 +58,8 @@ export default function Leave() {
   const [minePage, setMinePage] = useState(0);
   useEffect(() => setMinePage(0), [from, to]);
   const minePages = Math.max(1, Math.ceil(shownMine.length / 10)), mineCur = Math.min(minePage, minePages - 1);
-  const mineView = shownMine.slice(mineCur * 10, mineCur * 10 + 10);
+  const printing = usePrinting();   // 인쇄 중에는 전부
+  const mineView = pageSlice(shownMine, mineCur, 10, printing);
 
   const [loaded, setLoaded] = useState(false);   // 첫 조회 완료 여부 — "없음"과 "불러오는 중"을 구분
   async function load() {

@@ -1,4 +1,5 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
+import { printPage, usePrinting } from "../ui/print";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { useTheme } from "../ui/theme";
@@ -84,6 +85,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   const { dark, toggle } = useTheme();
   const brandLogo = useConfig<string>("brand_logo", "");
   const labName = useConfig<string>("lab_name", "");
+  const printing = usePrinting();
   const [drawer, setDrawer] = useState(false);
   // 사이드바 접힘도 계정에 저장 — PC 를 옮겨도 같은 상태로 시작한다
   const [collapsed, setCollapsed] = usePref<boolean>("sidebar_collapsed", false, { hint: true });
@@ -199,6 +201,7 @@ export default function Layout({ children }: { children: ReactNode }) {
           <GlobalSearch />
           <InstallButton />
           <NotificationBell />
+          <button className="appbar-icon" data-testid="print-page" title="이 화면 인쇄·PDF 저장 (Ctrl+P)" aria-label="인쇄" onClick={printPage}>🖨</button>
           <button className="appbar-icon" data-testid="theme-toggle" title="다크모드" onClick={toggle}>{dark ? "☀" : "🌙"}</button>
           <div className="usermenu" ref={menuRef}>
             <button className="user-chip" data-testid="user-menu-btn" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)}>
@@ -250,6 +253,12 @@ export default function Layout({ children }: { children: ReactNode }) {
         <div className="side-foot muted small">LabMate · {labName || "연구실 그룹웨어"}</div>
       </aside>
       <main className="content" id="main" tabIndex={-1} data-testid="content">
+        {printing && (
+          <div className="print-head" data-testid="print-head">
+            <span>LabMate · {labName || "연구실 그룹웨어"}</span>
+            <span>출력: {me.name} · {new Date().toLocaleString("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "medium", timeStyle: "short" })}</span>
+          </div>
+        )}
         {children}
       </main>
       </div>

@@ -2,6 +2,7 @@ import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { loadPrefs, onPrefsReady, peekPref, setPref } from "../api/prefs";
 import { useColumnResize } from "./tableTools";
 import { useAutoPageSize } from "./pageTable";
+import { usePrinting } from "./print";
 
 export interface Col<T> {
   key: string;
@@ -63,7 +64,8 @@ export function DataTable<T>({ rows, cols, testid, searchPlaceholder = "검색�
   // 뷰포트 높이에 맞춰 한 페이지 행 수 계산 — 목록 페이징(useAutoPageSize)과 동일 로직으로 통일.
   const tableRef = useColumnResize(testid || "datatable");   // 컬럼 폭 조절·기억
   const autoSize = useAutoPageSize(wrapRef, filtered.length, autoHeight);
-  const effPageSize = autoHeight ? autoSize : pageSize;
+  const printing = usePrinting();
+  const effPageSize = printing ? Math.max(1, filtered.length) : autoHeight ? autoSize : pageSize;
   const pages = Math.max(1, Math.ceil(filtered.length / effPageSize));
   const cur = Math.min(page, pages - 1);
   const view = filtered.slice(cur * effPageSize, cur * effPageSize + effPageSize);

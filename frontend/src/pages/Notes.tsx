@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useId } from "react";
+import { printRecord, printedBy } from "../ui/pdf";
 import { useDirectory, loadDirectory } from "../api/directory";
 import { useSearchParams } from "react-router-dom";
 import { api, apiError } from "../api/client";
@@ -78,6 +79,23 @@ export default function Notes() {
   }, []);
 
   const cur = pages.find((p) => p.id === sel) || null;
+  // 연구노트 출력물 — 작성자·확인자 서명칸(제출=작성자 잠금, 확인=교수 잠금)과 작성·수정 일시
+  function printNote(p: Note) {
+    const day = (v?: string | null) => (v ? new Date(v).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "medium", timeStyle: "short" }) : "");
+    const proj = projects.find((x) => x.id === p.project_id);
+    const confirmed = !!p.locked_at && p.locked_by !== p.owner_id;
+    printRecord({
+      title: p.title || "제목 없음", kind: "연구노트",
+      meta: [["작성자", dirName(p.owner_id)], ["관련 과제", proj ? `${proj.code} · ${proj.name}` : ""], ["작성", day(p.created_at)],
+             ["최종 수정", day(p.updated_at)], ["태그", (p.tags || []).map((t) => "#" + t).join(" ")],
+             ["공유", (p.share_uids || []).map(dirName).join(", ")],
+             ["상태", p.locked_at ? `${confirmed ? "확인됨" : "제출됨"} · ${dirName(p.locked_by || "")} · ${day(p.locked_at)}` : "작성 중"]],
+      body: p.content,
+      signs: [{ role: "작성자", name: dirName(p.owner_id), state: p.locked_at ? "제출" : "", at: p.locked_at && !confirmed ? day(p.locked_at).split(" ").slice(0, 3).join(" ") : "", ok: !!p.locked_at },
+              { role: "확인자", name: confirmed ? dirName(p.locked_by || "") : "", state: confirmed ? "확인" : "", at: confirmed ? day(p.locked_at).split(" ").slice(0, 3).join(" ") : "", ok: confirmed }],
+      footer: printedBy(me?.name || ""),
+    });
+  }
   // 서버 _note_can_edit 와 같은 기준(목록엔 볼 수 있는 노트만 옴). 확인(잠금)된 노트는 풀기 전까지 읽기 전용.
   const canEdit = (p: Note | null) => !!p && !!me && !p.locked_at && (p.owner_id === me.id || ["prof", "admin"].includes(me.role));
   const isOwner = (p: Note | null) => !!p && !!me && p.owner_id === me.id;   // 공유 대상·위치는 작성자만
@@ -299,6 +317,7 @@ export default function Notes() {
                     {cur.locked_at
                       ? <span className={"badge " + (submitted(cur) ? "s-wait" : "s-ok")} data-testid="note-locked" title={`${dirName(cur.locked_by || "")} · ${(cur.locked_at || "").slice(0, 10)}`}>{submitted(cur) ? "제출됨" : "확인됨"} · {dirName(cur.locked_by || "")} {(cur.locked_at || "").slice(0, 10)}</span>
                       : null}
+                    <button className="btn ghost sm" data-testid="note-print" title="이 노트를 서식대로 인쇄·PDF 저장" onClick={() => printNote(cur)}>🖨 인쇄</button>
                     {canLock(cur) && <button className="btn ghost sm" data-testid="note-lock" onClick={() => setLock(cur, true)}>{cur.owner_id === me?.id ? "제출(잠금)" : "확인"}</button>}
                     {canUnlock(cur) && <button className="btn ghost sm" data-testid="note-unlock" onClick={() => setLock(cur, false)}>{submitted(cur) && cur.owner_id === me?.id ? "제출 취소" : "잠금 해제"}</button>}
                     {saved && <span className="muted small" style={{ marginLeft: "auto" }}>저장됨 {saved}</span>}

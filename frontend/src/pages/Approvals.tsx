@@ -1,4 +1,5 @@
 import { useEffect, useState, useId } from "react";
+import { pageSlice, usePrinting } from "../ui/print";
 import { useDirectory } from "../api/directory";
 import { Pager } from "../ui/pageTable";
 import { richHtml } from "../ui/richHtml";
@@ -53,6 +54,7 @@ function currentIdx(steps: Step[]): number {
 }
 
 export default function Approvals() {
+  const printing = usePrinting();   // 인쇄 중에는 목록 전부
   const uid = useId();   // 라벨-입력 연결용 고유 접두사
   const { me } = useAuth();
   const isApprover = !!me && (["prof", "staff", "admin"].includes(me.role) || !!me.delegated_admin);
@@ -368,9 +370,9 @@ export default function Approvals() {
   const inSorted = inboxSort.apply(inbox, ACC);
   const mineSorted = mineSort.apply(mine, ACC);
   const inPages = Math.max(1, Math.ceil(inbox.length / 10)), inCur = Math.min(inPage, inPages - 1);
-  const inView = inSorted.slice(inCur * 10, inCur * 10 + 10);
+  const inView = pageSlice(inSorted, inCur, 10, printing);
   const minePages = Math.max(1, Math.ceil(mine.length / 10)), mineCur = Math.min(minePage, minePages - 1);
-  const mineView = mineSorted.slice(mineCur * 10, mineCur * 10 + 10);
+  const mineView = pageSlice(mineSorted, mineCur, 10, printing);
 
   // ── 목록(수신함·상신함) ──
   return (
@@ -411,7 +413,7 @@ export default function Approvals() {
         <div className="card" data-testid="appr-cc-box">
           <div className="card-h"><b>참조 문서</b> <span className="muted small">{ccBox.length}건</span></div>
           <table className="tbl fit"><tbody>
-            {ccBox.slice(0, 10).map((a) => <tr key={a.id}><td className="hide-sm muted" style={{ width: 118 }}>{a.doc_no}</td><td style={{ width: 80 }}>{a.type}</td>
+            {(printing ? ccBox : ccBox.slice(0, 10)).map((a) => <tr key={a.id}><td className="hide-sm muted" style={{ width: 118 }}>{a.doc_no}</td><td style={{ width: 80 }}>{a.type}</td>
               <td title={a.title}><a className="lnk" onClick={() => setViewing(a)}>{a.title}</a></td><td style={{ width: 90 }}>{uname(a.by_id)}</td>
               <td style={{ width: 78 }}><span className={"badge " + (SBADGE[a.status] || "s-mute")}>{a.status}</span></td></tr>)}
           </tbody></table>

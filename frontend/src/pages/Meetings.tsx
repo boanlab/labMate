@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useId } from "react";
+import { printPage } from "../ui/print";
 import { useDirectory } from "../api/directory";
 import { richHtml } from "../ui/richHtml";
 import { htmlToPlain, plainToHtml } from "../ui/html";
@@ -233,7 +234,7 @@ export default function Meetings() {
         <PageHeader crumb="소통 › 회의록" title={open.title} action={
           <span style={{ display: "flex", gap: 6 }}>
             {canEdit(open) && <button className="btn ghost" data-testid="meeting-edit" onClick={() => { openEdit(open); detail.hide(); setOpen(null); }}>수정</button>}
-            <button className="btn ghost" data-testid="meeting-back" onClick={detail.hide}>목록</button>
+            <button className="btn ghost" data-testid="meeting-print" title="이 화면 인쇄·PDF 저장" onClick={printPage}>🖨 인쇄</button><button className="btn ghost" data-testid="meeting-back" onClick={detail.hide}>목록</button>
           </span>
         } />
         {err && <div className="form-err" data-testid="meeting-error">{err}</div>}

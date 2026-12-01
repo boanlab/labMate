@@ -1,4 +1,5 @@
 import { useEffect, useState, useId } from "react";
+import { usePrinting } from "../ui/print";
 import { useDirectory } from "../api/directory";
 import { richHtml } from "../ui/richHtml";
 import { api, apiError } from "../api/client";
@@ -72,6 +73,7 @@ function weekDays(ref: Date) {
 export default function Calendar() {
   const uid = useId();   // 라벨-입력 연결용 고유 접두사
   const { me } = useAuth();
+  const printing = usePrinting();   // 인쇄 중에는 날짜 칸의 일정을 모두
   const today = new Date();
   const EVTYPES = names(useConfig<any[]>("event_types", ["업무", "회의", "마감", "출장", "개인", "기타"]));
   // 일정 수정: 교수·행정은 전부 / 개인=작성자 / 구성원 선택=참석(담당)자·작성자 / 전체 구성원=관리자만
@@ -344,8 +346,8 @@ export default function Calendar() {
                   {deep?.on && inMonth && d.getDay() !== 0 && d.getDay() !== 6 && (
                     <span className="ev deep" title={`딥워크 ${deep.from}~${deep.to}`}>🎧 {deep.from}~{deep.to}</span>
                   )}
-                  {evs.slice(0, cap).map((e) => <span key={e.id} className="ev" style={{ background: TCOL[e.type] || "#5a6478" }} title={evLabel(e)}>{e.recurring ? "🔁 " : ""}{evLabel(e)}</span>)}
-                  {evs.length > cap && <span className="more">+{evs.length - cap}건</span>}
+                  {(printing ? evs : evs.slice(0, cap)).map((e) => <span key={e.id} className="ev" style={{ background: TCOL[e.type] || "#5a6478" }} title={evLabel(e)}>{e.recurring ? "🔁 " : ""}{evLabel(e)}</span>)}
+                  {!printing && evs.length > cap && <span className="more">+{evs.length - cap}건</span>}
                 </div>
               );
             })}

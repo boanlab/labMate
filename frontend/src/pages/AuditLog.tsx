@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { pageSlice, usePrinting } from "../ui/print";
 import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { PageHeader } from "../ui/kit";
@@ -49,6 +50,7 @@ export default function AuditLog() {
     (!auditTo || dateKST(a.at) <= auditTo) &&
     (!auditQ || [a.actor, a.action, a.entity, a.detail].join(" ").toLowerCase().includes(auditQ.toLowerCase()))
   );
+  const printing = usePrinting();   // 인쇄 중에는 전부
   const auditMax = Math.max(0, Math.ceil(fAudit.length / PAGE) - 1);
   const apg = Math.min(auditPage, auditMax);
 
@@ -76,7 +78,7 @@ export default function AuditLog() {
           <table className="tbl fit" data-testid="audit-table">
             <thead><tr><th style={{ width: 132 }}>시각</th><th className="hide-sm" style={{ width: 90 }}>행위자</th><th style={{ width: 88 }}>행위</th><th className="hide-sm" style={{ width: 100 }}>대상</th><th>상세</th><th className="hide-sm" style={{ width: 104 }}>서비스</th></tr></thead>
             <tbody>
-              {fAudit.slice(apg * PAGE, apg * PAGE + PAGE).map((a, i) => (
+              {pageSlice(fAudit, apg, PAGE, printing).map((a, i) => (
                 <tr key={i}>
                   <td className="muted small" style={{ whiteSpace: "nowrap" }}>{dtKST(a.at)}</td>
                   <td className="hide-sm"><b>{a.actor}</b></td>

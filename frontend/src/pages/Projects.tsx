@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useId, cloneElement, isValidElement, Children } from "react";
+import { printPage } from "../ui/print";
 import { useDirectory } from "../api/directory";
 import { useAutoPageSize, Pager } from "../ui/pageTable";
 import { richHtml } from "../ui/richHtml";
@@ -433,7 +434,7 @@ export default function Projects({ kind = "grant" }: { kind?: "grant" | "activit
               ? <button className="btn ghost" data-testid="proj-reopen-activity" onClick={() => setManualStatus(open.end && open.end < todayKST() ? "진행 중" : "")}>다시 진행</button>
               : <button className="btn ghost" data-testid="proj-done" onClick={() => setManualStatus("완료")}>완료 처리</button>)}
             {closedG && me?.role === "prof" && <button className="btn ghost" data-testid="proj-reopen" onClick={reopenGrant}>다시 열기</button>}
-            <button className="btn ghost" data-testid="proj-back" onClick={backToList}>목록</button>
+            <button className="btn ghost" data-testid="proj-print" title="이 화면 인쇄·PDF 저장" onClick={printPage}>🖨 인쇄</button><button className="btn ghost" data-testid="proj-back" onClick={backToList}>목록</button>
           </span>
         } />
         {err && <div className="form-err">{err}</div>}
