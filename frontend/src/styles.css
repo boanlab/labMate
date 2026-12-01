@@ -376,6 +376,16 @@ blockquote { border-left: 3px solid var(--line); padding-left: 12px; margin: 8px
 .hamburger { display: inline-block; background: transparent; border: none; color: #fff; font-size: 21px; line-height: 1; padding: 4px 8px; cursor: pointer; }
 /* 폰(≤560px): 반응형 표에서 우선순위 낮은 컬럼 숨김 — 핵심 컬럼(제목·상태 등)이 뭉개지지 않도록 */
 @media (max-width: 560px) { .hide-sm { display: none !important; } }
+.show-sm { display: none; }
+@media (max-width: 560px) {
+  .show-sm { display: inline; } div.show-sm { display: block; }
+  tr.bk-row-edit { cursor: pointer; }
+  /* 자원예약 표: 용도·작업을 숨긴 세 열이 PC 폭(140·128·116px) 그대로면 휴대폰 폭을 넘는다 — 폭을 나눠 쓴다 */
+  table[data-testid="booking-table"] th { width: auto !important; }
+  /* 알림 패널 — 종 위치에서 오른쪽 맞춤하면 휴대폰에서 왼쪽 밖으로 잘렸다. 화면 폭에 맞춰 고정한다 */
+  .menu-pop[data-testid="notif-pop"] { position: fixed !important; left: 8px !important; right: 8px !important; width: auto !important;
+    top: calc(56px + env(safe-area-inset-top, 0px)) !important; max-height: calc(100vh - 72px); overflow: auto; }
+}
 
 /* 손가락으로 쓰는 폭(≤860px)에서는 누를 수 있는 요소의 높이를 40px 이상으로 키운다.
    데스크톱은 정보 밀도를 유지해야 하므로 이 블록 안에서만 조정한다.
@@ -535,8 +545,9 @@ blockquote { border-left: 3px solid var(--line); padding-left: 12px; margin: 8px
 .arch-files-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .arch-file { padding: 5px 10px; }
 
-/* 아주 좁은 폰(≤380px) — 앱바 우측 그룹이 넘치지 않도록 브랜드 글자를 접고 간격을 줄인다 */
-@media (max-width: 380px) {
+/* 폰(≤430px) — 앱바 우측 그룹(안내 ?·검색·종·인쇄·테마·사용자)이 넘치지 않도록 브랜드 글자를 접고 간격을 줄인다.
+   (380px 기준이던 것을 넓혔다 — 화면 안내 ? 가 늘면서 390px 폰에서 사용자 메뉴가 화면 밖으로 밀렸다) */
+@media (max-width: 430px) {
   .appbar { padding: 0 6px 0 8px; }
   .appbar-l { gap: 6px; }
   .appbar-r { gap: 4px; }

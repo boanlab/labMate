@@ -11,6 +11,15 @@ import { confirmDialog } from "../ui/dialog";
 interface Bk { id: string; resource: string; date: string; end_date: string | null; start: string; end: string; purpose: string; by_id: string; }
 const RESOURCES_FB = ["세미나실", "회의실", "GPU 서버", "공용 워크스테이션", "실험장비"];
 
+/** 반복 예약 날짜 — 시작일부터 step 일마다, 종료일까지(포함). 날짜 문자열(YYYY-MM-DD)로 계산해 시간대 영향 없음. */
+function repeatDates(from: string, until: string, step: number): string[] {
+  const out: string[] = [];
+  const d = new Date(from + "T00:00:00Z");
+  const end = new Date(until + "T00:00:00Z");
+  for (let k = 0; d <= end && k < 200; k++) { out.push(d.toISOString().slice(0, 10)); d.setUTCDate(d.getUTCDate() + step); }
+  return out;
+}
+
 export default function Booking() {
   const tableRef = useColumnResize("booking");   // 컬럼 폭 조절
   const sort = useTableSort(null, "booking");   // 머리글 클릭 정렬
@@ -24,7 +33,8 @@ export default function Booking() {
   const [adding, setAdding] = useState(false);
   const [editId, setEditId] = useState("");
   const today = todayKST();
-  const empty = { resource: "세미나실", date: today, end_date: "", start: "10:00", end: "11:00", purpose: "" };
+  const empty = { resource: "세미나실", date: today, end_date: "", start: "10:00", end: "11:00", purpose: "", repeat: "없음", until: "" };
+  const [notice, setNotice] = useState("");      // 반복 예약 결과(몇 건 잡혔고 어느 날이 겹쳤는지)
   const [form, setForm] = useState(empty);
   const multiDay = !!form.end_date && form.end_date > form.date;   // 종료일이 있으면 여러 날 예약
   const [snap, setSnap] = useState("");   // 폼 초기 상태 — 작성 중 이탈 경고 판정용
@@ -61,7 +71,7 @@ export default function Booking() {
   }
   useEffect(() => { load(); }, []);
 
-  function openNew() { setEditId(""); setForm(empty); setAdding(true); setSnap(formSnapshot(empty)); }
+  function openNew() { setEditId(""); setForm(empty); setAdding(true); setSnap(formSnapshot(empty)); setNotice(""); }
   function closeForm() { setAdding(false); setEditId(""); setForm(empty); setSnap(""); }
   // 상단 토글 — 작성 중이면 확인 후 닫는다
   async function toggleForm() {
@@ -69,7 +79,7 @@ export default function Booking() {
     if (!(await confirmDiscard(formSnapshot(form) !== snap))) return;
     closeForm();
   }
-  function startEdit(b: Bk) { const f = { resource: b.resource, date: b.date, end_date: b.end_date || "", start: b.start, end: b.end, purpose: b.purpose }; setEditId(b.id); setForm(f); setAdding(true); setSnap(formSnapshot(f)); }
+  function startEdit(b: Bk) { const f = { resource: b.resource, date: b.date, end_date: b.end_date || "", start: b.start, end: b.end, purpose: b.purpose, repeat: "없음", until: "" }; setEditId(b.id); setForm(f); setAdding(true); setSnap(formSnapshot(f)); }
 
   async function add(e: React.FormEvent) {
     e.preventDefault(); setErr("");
@@ -82,9 +92,28 @@ export default function Booking() {
       if (form.end <= form.start) return setErr("종료 시간이 시작 시간보다 빠르거나 같습니다");
     }
     if (!editId && form.date < today) return setErr("지난 날짜는 예약할 수 없습니다");
+    const repeating = !editId && !multiDay && form.repeat !== "없음";
+    if (repeating && (!form.until || form.until <= form.date)) return setErr("반복 종료일을 시작일 뒤로 정하세요");
+    setNotice("");
+    // 여러 날 예약은 시간이 의미가 없다 — 비워 보내 목록·충돌 검사가 헷갈리지 않게 한다.
+    const { repeat: _r, until: _u, ...base } = form;
+    const payload = multiDay ? { ...base, start: "", end: "" } : { ...base, end_date: null };
+    if (repeating) {
+      // 반복 예약(매주·격주) — 날짜마다 따로 잡는다. 겹치는 날만 건너뛰고 나머지는 잡은 뒤 알려 준다.
+      const dates = repeatDates(form.date, form.until, form.repeat === "격주" ? 14 : 7);
+      if (dates.length > 60) return setErr("반복 예약은 한 번에 60회까지 잡을 수 있습니다 — 종료일을 줄이세요");
+      const failed: string[] = [];
+      for (const d of dates) {
+        try { await api.post("/resource/bookings", { ...payload, date: d }); }
+        catch (e) { failed.push(`${d}(${apiError(e)})`); }
+      }
+      const ok = dates.length - failed.length;
+      if (ok) { setAdding(false); setForm(empty); }
+      setNotice(`${form.resource} ${form.repeat} 반복 예약 ${ok}건을 잡았습니다` + (failed.length ? ` — 잡지 못한 날 ${failed.length}건: ${failed.join(", ")}` : ""));
+      load();
+      return;
+    }
     try {
-      // 여러 날 예약은 시간이 의미가 없다 — 비워 보내 목록·충돌 검사가 헷갈리지 않게 한다.
-      const payload = multiDay ? { ...form, start: "", end: "" } : { ...form, end_date: null };
       if (editId) await api.patch(`/resource/bookings/${editId}`, payload);
       else await api.post("/resource/bookings", payload);
       setAdding(false); setEditId(""); setForm(empty); load();
@@ -104,6 +133,7 @@ export default function Booking() {
         <button className={"btn " + (adding ? "ghost" : "primary")} data-testid="booking-add-open" onClick={toggleForm}>{adding ? "닫기" : "+ 예약"}</button>
       </div>
       {err && <div className="form-err" data-testid="booking-error">{err}</div>}
+      {notice && <div className="io" data-testid="booking-notice" style={{ whiteSpace: "normal" }}>{notice}</div>}
       {adding && (
         <form className="card" onSubmit={add} data-testid="booking-form">
           {editId && <div className="card-h"><b>예약 수정</b></div>}
@@ -122,6 +152,15 @@ export default function Booking() {
               <div><label htmlFor={`${uid}-3`}>시작</label><input id={`${uid}-3`} type="time" data-testid="bk-start" value={form.start} onChange={(e) => setForm({ ...form, start: e.target.value })} /></div>
               <div><label htmlFor={`${uid}-4`}>종료</label><input id={`${uid}-4`} type="time" data-testid="bk-end" value={form.end} onChange={(e) => setForm({ ...form, end: e.target.value })} /></div>
               <div style={{ gridColumn: "1 / -1" }} className="muted small">시간을 둘 다 비우면 하루 종일 예약입니다.</div>
+              {!editId && (<>
+                <div><label htmlFor={`${uid}-7`}>반복</label>
+                  <select id={`${uid}-7`} data-testid="bk-repeat" value={form.repeat} onChange={(e) => setForm({ ...form, repeat: e.target.value })}>
+                    {["없음", "매주", "격주"].map((r) => <option key={r}>{r}</option>)}</select></div>
+                {form.repeat !== "없음" && <div><label htmlFor={`${uid}-8`}>반복 종료일</label>
+                  <input id={`${uid}-8`} data-testid="bk-until" type="date" min={form.date} value={form.until} onChange={(e) => setForm({ ...form, until: e.target.value })} /></div>}
+                {form.repeat !== "없음" && form.until > form.date && <div style={{ gridColumn: "1 / -1" }} className="muted small" data-testid="bk-repeat-hint">
+                  {repeatDates(form.date, form.until, form.repeat === "격주" ? 14 : 7).length}회 예약합니다. 다른 예약과 겹치는 날은 건너뛰고 알려 드려요.</div>}
+              </>)}
             </>)}
             <div style={{ gridColumn: "1 / -1" }}><label htmlFor={`${uid}-5`}>용도</label><input id={`${uid}-5`} data-testid="bk-purpose" value={form.purpose} onChange={(e) => setForm({ ...form, purpose: e.target.value })} /></div>
           </div>
@@ -148,16 +187,19 @@ export default function Booking() {
             <th {...sort.th("date")} style={{ width: 128 }}>일자{sort.mark("date")}</th>
             <th {...sort.th("time")} style={{ width: 116 }}>시간{sort.mark("time")}</th>
             <th {...sort.th("by", "hide-sm")} style={{ width: 92 }}>예약자{sort.mark("by")}</th>
-            <th {...sort.th("purpose")}>용도{sort.mark("purpose")}</th>
-            <th style={{ width: 124 }}>작업</th>
+            <th {...sort.th("purpose", "hide-sm")}>용도{sort.mark("purpose")}</th>
+            <th className="hide-sm" style={{ width: 124 }}>작업</th>
           </tr></thead>
           <tbody>
             {shown.map((b) => (
-              <tr key={b.id} style={b.date === today ? { background: "var(--bsoft)" } : undefined}>
-                <td>{b.resource}</td>
+              // 휴대폰에서는 용도·작업 열을 숨기고, 내가 고칠 수 있는 예약은 행을 눌러 바로 수정한다(버튼이 화면 밖에 있었다)
+              <tr key={b.id} data-testid={`bk-row-${b.id}`} className={canEdit(b) ? "bk-row-edit" : undefined}
+                onClick={() => { if (canEdit(b) && window.matchMedia("(max-width: 560px)").matches) startEdit(b); }}
+                style={b.date === today ? { background: "var(--bsoft)" } : undefined}>
+                <td>{b.resource}{canEdit(b) && <span className="show-sm muted small"> · 수정 ›</span>}{b.purpose && <div className="show-sm muted small">{b.purpose}</div>}</td>
                 <td>{b.end_date && b.end_date > b.date ? `${b.date} ~ ${b.end_date}` : b.date}{b.date === today && <span className="badge s-ok" style={{ marginLeft: 6 }}>오늘</span>}</td>
-                <td>{b.end_date && b.end_date > b.date ? <span className="muted">종일</span> : `${b.start}~${b.end}`}</td><td className="hide-sm">{uname(b.by_id)}</td><td>{b.purpose}</td>
-                <td style={{ whiteSpace: "nowrap" }}>
+                <td>{b.end_date && b.end_date > b.date ? <span className="muted">종일</span> : `${b.start}~${b.end}`}</td><td className="hide-sm">{uname(b.by_id)}</td><td className="hide-sm">{b.purpose}</td>
+                <td className="hide-sm" style={{ whiteSpace: "nowrap" }}>
                   {canEdit(b)
                     ? <button className="btn ghost sm" data-testid={`bk-edit-${b.id}`} onClick={() => startEdit(b)}>수정</button>
                     : <span className="muted small">—</span>}

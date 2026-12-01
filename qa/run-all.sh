@@ -62,6 +62,7 @@ run "화면 세션(httpOnly 쿠키)·CSP"   env TAIL=2 node scripts/verify-sessi
 run "학생 공지·액션 완료·막힌 요청"  env TAIL=2 node scripts/verify-friction.mjs
 run "온보딩(투어·시작하기·화면 안내)" env TAIL=2 node scripts/verify-onboarding.mjs
 run "알림 리마인더 단계·반복 일정 수정" env TAIL=2 node scripts/verify-reminders.mjs
+run "휴대폰 화면·반복 예약·회의 이어 쓰기" env TAIL=2 node scripts/verify-mobile-repeat.mjs
 run "자산 예약 연동"               env TAIL=2 node scripts/verify-bookable.mjs
 run "전역 검색·내 할 일"           env TAIL=2 node scripts/verify-search-todo.mjs
 run "표 정렬·컬럼 폭"              env TAIL=2 node scripts/verify-table-tools.mjs

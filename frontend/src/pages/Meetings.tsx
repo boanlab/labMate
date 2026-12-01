@@ -51,6 +51,7 @@ export default function Meetings() {
   const today = todayKST();
   const [form, setForm] = useState({ date: today, title: "", project_id: "", decisions: "", attendees: [] as string[], actions: [] as Action[] });
   const [dec, setDec] = useState("");
+  const [carried, setCarried] = useState<Meeting | null>(null);   // 이어 쓴 지난 회의(못 끝낸 일 표시용)
 
   const uname = useDirectory();
   const taskById: Record<string, any> = Object.fromEntries(tasks.map((t: any) => [t.id, t]));
@@ -92,7 +93,18 @@ export default function Meetings() {
   }
   useEffect(() => { load(); }, []);
 
-  function openNew() { setBaseAt(null); setForm({ date: today, title: "", project_id: "", decisions: "", attendees: [], actions: [] }); setEditing({}); setDec(""); }
+  function openNew() { setBaseAt(null); setForm({ date: today, title: "", project_id: "", decisions: "", attendees: [], actions: [] }); setEditing({}); setDec(""); setCarried(null); }
+  // 지난 회의에서 이어 쓰기 — 정기회의는 제목·프로젝트·참석자가 매주 같다. 가장 최근 회의록(프로젝트를 골랐으면 그 프로젝트,
+  // 아니면 내가 쓰거나 참석한 것)에서 가져오고, 날짜는 오늘로 둔다. 못 끝낸 액션은 옮기지 않고 아래에 보여 준다
+  // (옮기면 지난 회의록과 새 회의록에 같은 일이 둘로 남는다).
+  const prevMeeting = (() => {
+    const mine = items.filter((m) => m.date <= today && (form.project_id ? m.project_id === form.project_id : (m.by_id === me?.id || (m.attendees || []).includes(me?.id || ""))));
+    return [...mine].sort((a, b) => (b.date + (b.created_at || "")).localeCompare(a.date + (a.created_at || "")))[0] || null;
+  })();
+  function continueFrom(m: Meeting) {
+    setForm((f) => ({ ...f, title: m.title, project_id: m.project_id || "", attendees: [...(m.attendees || [])] }));
+    setCarried(m);
+  }
   function openEdit(m: Meeting) {
     setForm({ date: m.date, title: m.title, project_id: m.project_id || "", decisions: m.decisions, attendees: m.attendees || [], actions: (m.actions || []).map((a) => ({ ...a })) });
     setEditing({ id: m.id }); setDec(m.decisions || ""); setBaseAt(m.updated_at || null);
@@ -174,6 +186,26 @@ export default function Meetings() {
       <div data-testid="page-meeting-form">
         <PageHeader crumb="소통 › 회의록" title={editing.id ? "회의록 수정" : "회의록 작성"} action={<button className="btn ghost" onClick={() => setEditing(null)}>목록</button>} />
         {err && <div className="form-err" data-testid="meeting-error">{err}</div>}
+        {!editing.id && prevMeeting && !carried && (
+          <div className="io" data-testid="mt-continue-box" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <span style={{ flex: 1, minWidth: 0 }}>정기회의인가요? 지난 회의 <b>{prevMeeting.title}</b> <span className="muted small">({prevMeeting.date})</span>의 제목·프로젝트·참석자를 가져올 수 있어요.</span>
+            <button type="button" className="btn ghost sm" data-testid="mt-continue" onClick={() => continueFrom(prevMeeting)}>지난 회의에서 이어 쓰기</button>
+          </div>
+        )}
+        {carried && (() => {
+          const left = (carried.actions || []).filter((a) => !isDone(a));
+          return (
+            <div className="io" data-testid="mt-carried" style={{ whiteSpace: "normal" }}>
+              <b>{carried.date} 회의에서 가져왔어요.</b> 제목은 필요하면 고치세요.
+              {left.length > 0 && <>
+                <div className="small" style={{ marginTop: 6 }}>지난 회의에서 아직 못 끝낸 일 {left.length}건 — 이번 회의에서 확인하세요(지난 회의록에서 완료 처리):</div>
+                <ul className="small" style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+                  {left.map((a, i) => <li key={a.id || i}>{a.title}{a.assignee_id ? ` · ${uname(a.assignee_id)}` : ""}{a.due ? ` · ~${a.due}` : ""}{a.task_id ? " (세부 업무)" : ""}</li>)}
+                </ul>
+              </>}
+            </div>
+          );
+        })()}
         <Card>
           <div><label htmlFor={`${uid}-1`}>제목<Req/></label><input id={`${uid}-1`} data-testid="mt-title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></div>
           <div className="grid2" style={{ marginBottom: 10 }}>
