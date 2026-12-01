@@ -1,8 +1,11 @@
-// 새 창 렌더링 + 브라우저 인쇄로 PDF 저장(별도 라이브러리 없음)
+import { escapeHtml } from "./richHtml";
+
+// 새 창 렌더링 + 브라우저 인쇄로 PDF 저장(별도 라이브러리 없음).
+// innerHtml 은 호출부가 만든다 — 사용자 값은 escapeHtml, 본문 HTML 은 richHtml 로 거른 것만 넣을 것(같은 출처 창이다).
 export function printDoc(title: string, innerHtml: string) {
   const w = window.open("", "_blank", "width=860,height=1000");
   if (!w) { alert("팝업이 차단되었습니다. 팝업을 허용해 주세요."); return; }
-  w.document.write(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${title}</title>
+  w.document.write(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
   <style>
     *{box-sizing:border-box}
     body{font-family:-apple-system,"Segoe UI","Malgun Gothic",sans-serif;color:#1f2733;margin:0;padding:34px 42px;}

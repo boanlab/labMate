@@ -12,6 +12,7 @@ import HtmlEditor from "../ui/HtmlEditorLazy";
 import { MentorButton } from "../ui/Mentor";
 import { useColumnResize, useTableSort } from "../ui/tableTools";
 import { printDoc } from "../ui/pdf";
+import { escapeHtml } from "../ui/richHtml";
 import { todayKST, dateKST } from "../lib/date";
 import { safeFileUrl } from "../lib/safeUrl";
 
@@ -218,21 +219,22 @@ export default function Approvals() {
   const lineSummary = (a: Appr) => a.steps.map((s) => uname(s.uid) + (s.decision ? `(${s.decision})` : "")).join(" → ");
 
   function exportPdf(a: Appr) {
+    const e = escapeHtml;
     const boxes = a.steps.map((s) => {
       const cls = s.decision === "승인" ? "ok" : s.decision === "반려" ? "no" : "wait";
-      return `<div class="box"><div class="h">${urole(s.uid)}</div><div class="b"><div>${uname(s.uid)}</div><div class="${cls}">${s.decision || "대기"}</div><div style="color:#9aa3ad;font-size:10px">${s.at || ""}</div></div></div>`;
+      return `<div class="box"><div class="h">${e(urole(s.uid))}</div><div class="b"><div>${e(uname(s.uid))}</div><div class="${cls}">${e(s.decision || "대기")}</div><div style="color:#9aa3ad;font-size:10px">${e(s.at || "")}</div></div></div>`;
     }).join("");
     const html = `
       <div style="display:flex;justify-content:space-between;align-items:flex-end">
-        <div><div class="doc-title">${a.title}</div><div class="doc-sub">전자결재 문서 · ${a.doc_no}</div></div>
+        <div><div class="doc-title">${e(a.title)}</div><div class="doc-sub">전자결재 문서 · ${e(a.doc_no)}</div></div>
         <div class="sign">${boxes}</div>
       </div>
       <table class="kv"><tbody>
-        <tr><th>문서번호</th><td>${a.doc_no}</td><th>문서유형</th><td>${a.type}</td></tr>
-        <tr><th>기안자</th><td>${uname(a.by_id)}</td><th>관련 프로젝트</th><td>${projName(a.project_id)}</td></tr>
-        <tr><th>상태</th><td>${a.status}</td><th>결재선</th><td>${lineSummary(a)}</td></tr>
+        <tr><th>문서번호</th><td>${e(a.doc_no)}</td><th>문서유형</th><td>${e(a.type)}</td></tr>
+        <tr><th>기안자</th><td>${e(uname(a.by_id))}</td><th>관련 프로젝트</th><td>${e(projName(a.project_id))}</td></tr>
+        <tr><th>상태</th><td>${e(a.status)}</td><th>결재선</th><td>${e(lineSummary(a))}</td></tr>
       </tbody></table>
-      <div class="doc-body">${a.content || "<span style='color:#9aa3ad'>본문 없음</span>"}</div>`;
+      <div class="doc-body">${richHtml(a.content) || "<span style='color:#9aa3ad'>본문 없음</span>"}</div>`;
     printDoc(`${a.doc_no} ${a.title}`, html);
   }
 
