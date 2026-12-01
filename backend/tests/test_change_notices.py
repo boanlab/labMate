@@ -54,4 +54,16 @@ check("담당자에게 '세부업무 마감 변경'(전·후)", any(t_ == "세�
 n0 = len(inbox(S, "s1"))
 c.patch(f"/tasks/{t['id']}", json={**body, "due": "2026-12-16"}, headers=S1)
 check("담당자 본인이 바꾸면 알림 없음", len(inbox(S, "s1")) == n0)
+# ── 휴가 승인 대기(파생 알림): 결재로 올라간 휴가는 결재가 맡는다 ──
+c, S = h.make("attendance")
+import importlib
+from app.models import Leave
+from labmate_common.deps import CurrentUser
+dv = importlib.import_module("app.derived")
+with S() as d:
+    d.add_all([Leave(id="L1", uid="s1", start_date=date(2026, 12, 21), end_date=date(2026, 12, 21), approval_id="AP1"),
+               Leave(id="L2", uid="s2", start_date=date(2026, 12, 22), end_date=date(2026, 12, 22), approval_id="")]); d.commit()
+    ids = [x.id for x in dv.derive(CurrentUser(id="st", role="staff", name="st"), d)]
+check("결재 문서가 있는 휴가는 '휴가 승인 요청'으로 다시 띄우지 않음", "lv-L1" not in ids)
+check("결재 없이 남은 휴가는 그대로 알림", "lv-L2" in ids)
 print(f"\n{h.n} checks passed")

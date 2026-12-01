@@ -637,6 +637,14 @@ body.dark .ph-turn.me { background: #26313f; }
    메뉴·버튼·검색창 같은 화면 장치는 숨기고 기록만 남긴다. 페이지로 나뉜 목록은 인쇄하는 동안 모든 행을 펼친다(ui/print.ts).
    다크 모드여도 종이는 흰 바탕. 표는 잘리지 않게 줄바꿈하고 머리행을 쪽마다 반복한다. */
 .print-head { display: none; }
+/* ── 알림 종 목록 ── */
+.notif-sec { padding: 8px 12px 4px; font-size: 11.5px; font-weight: 700; color: var(--sub); border-top: 1px solid var(--line2); }
+.notif-sec:first-of-type { border-top: 0; }
+.notif-row .notif-title { font-weight: 500; }
+.notif-row.is-new .notif-title { font-weight: 700; }
+.notif-row.is-new { background: var(--bsoft, var(--soft)); }
+.notif-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--brand); flex: none; margin-top: 6px; }
+
 /* ── 온보딩: 첫 로그인 투어·화면 안내·시작하기 ── */
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 .tour { position: fixed; inset: 0; z-index: 3000; }
