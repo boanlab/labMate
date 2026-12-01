@@ -32,6 +32,9 @@ with S() as d:
     al = [x for x in dv.derive(CurrentUser(id="s1", role="master", name="s1"), d) if x.id.startswith("ms-")]
     check("참여자에게 임박 마일스톤 알림(D-5)", any("D-5" in x.title and "중간보고" in x.body for x in al))
     check("알림 링크는 /grants?open=", al and al[0].link == "/grants?open=G")
+    # 단계가 id 에 들어가 — 종을 열어 읽은 뒤에도 임박·지남으로 바뀌면 다시 안 읽음으로 뜬다
+    check("리마인더 id 에 단계(D-5 = soon)", al and al[0].id.endswith("-soon"))
+    check("단계: 다가옴 → 임박 → 지남", (dv._stage(5, 3), dv._stage(3, 3), dv._stage(0, 1), dv._stage(-1, 1)) == ("soon", "near", "near", "over"))
 check("마일스톤 삭제", c.delete(f"/milestones/{m1['id']}", headers=S1).status_code == 204)
 c.delete("/projects/G", headers=PF)
 check("과제 삭제 후 마일스톤도 목록에서 빠짐", all(m["project_id"] != "G" for m in c.get("/milestones", headers=ST).json()))

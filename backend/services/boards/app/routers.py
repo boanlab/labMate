@@ -450,6 +450,7 @@ def _expand_recurrence(e: Event, horizon_days: int = 400) -> list[dict]:
         "end_date": e.end_date.isoformat() if e.end_date else None,
         "repeat": e.repeat, "until": e.until.isoformat() if e.until else None,
         "by_id": e.by_id,
+        "series_date": e.date.isoformat(),      # 반복 일정의 첫 날 — 회차를 눌러 고쳐도 시리즈 시작일을 지키려고
     }
     if not e.repeat or e.repeat == "없음":
         return [{**base, "date": e.date.isoformat()}]

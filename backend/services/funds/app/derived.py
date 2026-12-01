@@ -17,6 +17,7 @@ def derive(user: CurrentUser, db: Session) -> list[Derived]:
                                                  Expense.status == "작성중")))
     if not rows:
         return []
-    return [Derived(id="exp-req", kind="expense", title=f"품의 집행 초안 {len(rows)}건",
+    # 건수를 id 에 — 새 초안이 들어오면 종에 다시 뜬다
+    return [Derived(id=f"exp-req-{len(rows)}", kind="expense", title=f"품의 집행 초안 {len(rows)}건",
                     body=", ".join(r.title for r in rows[:2]) + (" 외" if len(rows) > 2 else "") + " — 증빙을 붙여 처리하세요",
                     link="/expenses?filter=request", ref_id="exp-req")]

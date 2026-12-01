@@ -10,7 +10,7 @@ from labmate_common.deps import CurrentUser
 r = c.post("/publications", json={"kind":"국제논문지","title":"내 논문","status":"투고"}, headers=S1)
 check("학생 실적 등록", r.status_code == 201); p1 = r.json()
 check("학생 등록은 확인 대기 + 본인 저자", p1["confirmed"] is False and "s1" in p1["author_uids"])
-al = [x for x in dv.derive(CurrentUser(id="pf", role="prof", name="pf"), S()) if x.id == "pub-wait"]
+al = [x for x in dv.derive(CurrentUser(id="pf", role="prof", name="pf"), S()) if x.id.startswith("pub-wait")]
 check("교수 알림: 실적 확인 대기", al and "1건" in al[0].title)
 check("다른 학생은 수정 403", c.patch(f"/publications/{p1['id']}", json={"kind":"국제논문지","title":"x"}, headers=S2).status_code == 403)
 check("저자 학생 상태 변경", c.patch(f"/publications/{p1['id']}", json={"kind":"국제논문지","title":"내 논문","status":"게재확정"}, headers=S1).json()["status"] == "게재확정")

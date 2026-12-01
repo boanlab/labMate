@@ -4,6 +4,8 @@
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -12,9 +14,12 @@ from labmate_common.notifications import Derived
 
 from .models import Meeting, Notice
 
+KST = timezone(timedelta(hours=9))
+
 
 def derive(user: CurrentUser, db: Session) -> list[Derived]:
     out: list[Derived] = []
+    today = datetime.now(KST).date()
 
     # 필독인데 아직 확인하지 않은 공지.
     # 관리자는 연구실 업무 공지의 수신자가 아니다(화면도 '확인 대상이 아닙니다'로 막는다).
@@ -27,7 +32,9 @@ def derive(user: CurrentUser, db: Session) -> list[Derived]:
             continue                                   # 대상 지정 공지인데 나는 대상이 아님
         if user.id in (n.acked_user_ids or []):
             continue
-        out.append(Derived(id=f"nt-{n.id}", kind="notice", title="필독 공지 미확인",
+        # 확인 기한이 하루 안으로 다가오면(지나도) 한 번 더 '안 읽음'으로 뜨게 단계를 id 에 넣는다
+        near = bool(n.due) and (n.due - today).days <= 1
+        out.append(Derived(id=f"nt-{n.id}-{'near' if near else 'open'}", kind="notice", title="필독 공지 미확인",
                            body=n.title, link=f"/notices?open={n.id}", ref_id=n.id))
 
     # 회의록 액션아이템 중 내가 담당이고 아직 끝내지 않은 것
