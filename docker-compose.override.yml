@@ -44,3 +44,9 @@ services:
     volumes:
       - ./backend/services/mentor/app:/app/app
       - ./backend/libs/common/labmate_common:/usr/local/lib/python3.12/site-packages/labmate_common
+
+  mcp-service:
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    volumes:
+      - ./backend/services/mcp/app:/app/app
+      - ./backend/libs/common/labmate_common:/usr/local/lib/python3.12/site-packages/labmate_common

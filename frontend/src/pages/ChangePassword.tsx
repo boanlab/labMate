@@ -1,4 +1,5 @@
 import { useState, useId } from "react";
+import { takeNext } from "./OAuthAuthorize";
 import { useNavigate } from "react-router-dom";
 import { api, apiError, tokenStore } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
@@ -25,7 +26,7 @@ export default function ChangePassword() {
       const { data } = await api.post("/members/change-password", { current_password: cur, new_password: pw });
       if (data?.access) tokenStore.set(data.access, data.refresh);
       await refreshMe();
-      nav("/");
+      nav(takeNext() || "/");
     } catch (e) {
       setErr(apiError(e));
     } finally {

@@ -69,3 +69,36 @@ def create_refresh_token(*, sub: str, tv: int = 0) -> str:
 def decode_token(token: str) -> dict[str, Any]:
     """검증 실패 시 jwt 예외를 던진다(호출부에서 401 처리)."""
     return jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+
+
+# ── Claude 연결(MCP) 토큰 ──
+# MCP 서버만 받는 접근 토큰. aud 가 붙어 있어 다른 서비스(decode_token 은 audience 를 주지 않는다)는
+# 이 토큰을 거절한다 — Claude 에 준 토큰이 그대로 일반 API 에 쓰이지 않게(MCP 스펙의 토큰 통과 금지).
+MCP_AUDIENCE = "labmate-mcp"
+
+
+def create_mcp_access_token(*, sub: str, role: str, name: str, delegated: bool, infra: bool, org: str, tv: int, gid: str) -> str:
+    return _encode(
+        {"sub": sub, "role": role, "name": name, "delegated_admin": delegated, "infra_manager": infra,
+         "org": org, "tv": tv, "gid": gid, "aud": MCP_AUDIENCE},
+        timedelta(minutes=settings.access_token_minutes),
+        "access",
+    )
+
+
+def create_mcp_refresh_token(*, sub: str, tv: int, gid: str) -> str:
+    # 일반 refresh 와 type 이 달라 /members/refresh 로는 쓸 수 없다(연결별 해제·재사용 감지를 거치게)
+    return _encode({"sub": sub, "tv": tv, "gid": gid, "aud": MCP_AUDIENCE}, timedelta(days=settings.refresh_token_days * 2), "mcp_refresh")
+
+
+def decode_mcp_token(token: str) -> dict[str, Any]:
+    return jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm], audience=MCP_AUDIENCE)
+
+
+def public_base_url(headers) -> str:
+    """외부 접속 주소. PUBLIC_URL 이 있으면 그것, 없으면 게이트웨이가 넘긴 헤더로 짐작한다."""
+    if settings.public_url:
+        return settings.public_url.rstrip("/")
+    proto = (headers.get("x-forwarded-proto") or "http").split(",")[0].strip()
+    host = (headers.get("x-forwarded-host") or headers.get("host") or "localhost").split(",")[0].strip()
+    return f"{proto}://{host}"

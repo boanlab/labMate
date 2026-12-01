@@ -18,6 +18,7 @@
 | **자원** | 자산, 인프라(장비·랙), 예약 |
 | **성과** | 연구실적 등록·집계, 과제별 목표 대비 달성 현황 |
 | **AI 멘토** | 글 점검, 주간 회고, 상시 대화, 지도교수 철학 반영, 밀린 일 독려 |
+| **Claude 연결** | Claude(앱·웹·Claude Code)에서 내 계정으로 업무 처리 — MCP 서버 + OAuth |
 
 ## 빠른 시작
 
@@ -47,6 +48,7 @@ nginx 게이트웨이 · Docker Compose.
 | boards | `/api/boards` | 공지·게시판·회의록·전자결재 |
 | resource | `/api/resource` | 자산·인프라·예약 |
 | mentor | `/api/mentor` | AI 멘토 |
+| mcp | `/mcp` | Claude 연결(MCP 서버, DB 없음 — 사용자 권한으로 각 서비스 API 호출) |
 
 각 서비스는 독립 DB(`labmate_<service>`)를 쓰고, 서로 직접 호출하지 않습니다 — 공통 JWT 로만 인증을 공유합니다.
 서비스를 넘나드는 상태(전자결재 결과 → 휴가·연구비 집행)는 Redis Stream 이벤트로 서버끼리 맞춥니다([운영](docs/operations.md#서비스-간-연동전자결재--휴가연구비-집행)).
@@ -60,6 +62,7 @@ PC 를 옮겨도 같은 화면으로 시작하고, 한 PC 를 여럿이 써도 �
 |---|---|
 | [운영](docs/operations.md) | 환경설정 · 명령어 · 배포 · 백업/복구 · 트러블슈팅 |
 | [AI 멘토](docs/ai-mentor.md) | 켜는 방법 · 기능 · 비용 · 키 취급 |
+| [Claude 연결](docs/claude.md) | MCP 서버 · 연결 방법 · 도구 목록 · 보안 설계 |
 | [보안](docs/security.md) | 인증 · 권한 · 첨부 · 감사 로그 |
 | [회귀 검증](qa/README.md) | 실제 브라우저로 도는 검증 — `make qa` |
 | [기여](CONTRIBUTING.md) | 개발 환경 · 코드 규약 · CI · 변경 절차 |

@@ -108,6 +108,8 @@ export default function MyPage() {
         </form>
       </Card>
 
+      <ClaudeConnect />
+
       <Card title="딥워크 시간" testid="mp-deep">
         <p className="muted small" style={{ marginTop: 0 }}>
           매일 같은 시각에 방해받지 않는 시간을 정해 두면 연구가 밀리지 않습니다.
@@ -129,5 +131,52 @@ export default function MyPage() {
         </div>
       </Card>
     </div>
+  );
+}
+
+/** Claude 연결 — MCP 서버 주소 안내와 내가 허용한 연결 목록(끊기). */
+function ClaudeConnect() {
+  const url = `${window.location.origin}/mcp`;
+  const [rows, setRows] = useState<{ id: string; client_name: string; created_at: string; last_used_at?: string }[]>([]);
+  const [copied, setCopied] = useState("");
+  const [err, setErr] = useState("");
+  const load = () => api.get("/members/oauth/grants").then((r) => setRows(r.data)).catch((e) => setErr(apiError(e)));
+  useEffect(() => { load(); }, []);
+  const copy = (t: string) => navigator.clipboard?.writeText(t).then(() => { setCopied(t); setTimeout(() => setCopied(""), 1500); }).catch(() => {});
+  async function drop(id: string) {
+    try { await api.delete(`/members/oauth/grants/${id}`); load(); } catch (e) { setErr(apiError(e)); }
+  }
+  const when = (v?: string) => (v ? new Date(v).toLocaleString("ko-KR", { dateStyle: "short", timeStyle: "short" }) : "—");
+  const cli = `claude mcp add --transport http labmate ${url}`;
+  return (
+    <Card title="Claude 연결" testid="mp-claude">
+      <p className="muted small" style={{ marginTop: 0 }}>
+        Claude(웹·데스크톱·모바일·Claude Code)에서 <b>내 계정으로</b> LabMate 업무를 볼 수 있습니다 —
+        오늘 할 일 정리, 업무일지·연구노트 작성, 결재 확인·처리, 휴가 신청, 예약 등. 권한은 화면과 같습니다.
+      </p>
+      <div className="small" style={{ lineHeight: 1.8 }}>
+        <div><b>Claude 앱·웹</b> — 설정 → 커넥터 → 커스텀 커넥터 추가 → 아래 주소 입력 → 연결하면 이 사이트의 허용 화면이 열립니다.</div>
+        <div style={{ display: "flex", gap: 6, alignItems: "center", margin: "4px 0 8px" }}>
+          <code data-testid="mp-mcp-url" style={{ padding: "4px 8px", background: "var(--bg-2, #f3f4f6)", borderRadius: 6, overflowX: "auto" }}>{url}</code>
+          <button className="btn ghost sm" onClick={() => copy(url)}>{copied === url ? "복사됨 ✓" : "복사"}</button>
+        </div>
+        <div><b>Claude Code</b> — 터미널에서 실행한 뒤 <code>/mcp</code> 에서 인증</div>
+        <div style={{ display: "flex", gap: 6, alignItems: "center", margin: "4px 0 8px" }}>
+          <code style={{ padding: "4px 8px", background: "var(--bg-2, #f3f4f6)", borderRadius: 6, overflowX: "auto" }}>{cli}</code>
+          <button className="btn ghost sm" onClick={() => copy(cli)}>{copied === cli ? "복사됨 ✓" : "복사"}</button>
+        </div>
+        <div className="muted">Claude 앱·웹 연결은 이 주소가 인터넷에서 https 로 열려 있어야 합니다(학내망 전용이면 Claude Code 만 됩니다).</div>
+      </div>
+      {err && <div className="form-err">{err}</div>}
+      <div style={{ marginTop: 10 }}>
+        {rows.length === 0 ? <div className="muted small" data-testid="mp-claude-empty">연결된 Claude 가 없습니다.</div> : (
+          <table className="tbl" data-testid="mp-claude-list"><thead><tr><th>연결</th><th>허용한 때</th><th>마지막 사용</th><th /></tr></thead>
+            <tbody>{rows.map((g) => <tr key={g.id}>
+              <td>{g.client_name}</td><td>{when(g.created_at)}</td><td>{when(g.last_used_at)}</td>
+              <td style={{ textAlign: "right" }}><button className="btn ghost sm" data-testid="mp-claude-drop" onClick={() => drop(g.id)}>연결 끊기</button></td>
+            </tr>)}</tbody></table>
+        )}
+      </div>
+    </Card>
   );
 }

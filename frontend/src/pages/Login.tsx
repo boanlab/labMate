@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { api, apiError } from "../api/client";
 import { fileUrl } from "../api/config";
+import { takeNext } from "./OAuthAuthorize";
 
 export default function Login() {
   const { login } = useAuth();
@@ -21,7 +22,7 @@ export default function Login() {
     setBusy(true);
     try {
       const { mustChange } = await login(email, password);
-      nav(mustChange ? "/change-password" : "/");
+      nav(mustChange ? "/change-password" : (takeNext() || "/"));
     } catch (e) {
       setErr(apiError(e));
     } finally {
