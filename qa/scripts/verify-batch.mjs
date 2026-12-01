@@ -69,9 +69,10 @@ const chk = (ok, label, detail) => { ok ? pass++ : fail++; console.log(`${ok ? "
   const { ctx, page } = await newPage(b, { w: 1440, h: 900 });
   await uiLogin(page, P.prof.email);
   await page.goto(BASE + "/approvals"); await settle(page, 800);
-  const btn = page.locator('[data-testid^="a-approve-"]').first();
+  const btn = page.locator('[data-testid^="a-open-"]').first();
   if (await btn.count()) {
-    await btn.click(); await settle(page, 700);
+    await btn.click(); await settle(page, 500);          // 목록에서는 문서를 연다(바로 승인 없음)
+    await page.click('[data-testid="v-approve"]'); await settle(page, 700);
     const dlg = await page.evaluate(() => {
       const d = [...document.querySelectorAll(".modal,[role=dialog],.dlg,.dlg-card")].filter((e) => e.offsetParent !== null);
       return d.length ? d[d.length - 1].innerText.replace(/\n/g, " ").slice(0, 160) : null;

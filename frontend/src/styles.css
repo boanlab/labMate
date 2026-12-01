@@ -380,6 +380,7 @@ blockquote { border-left: 3px solid var(--line); padding-left: 12px; margin: 8px
 @media (max-width: 560px) {
   .show-sm { display: inline; } div.show-sm { display: block; }
   tr.bk-row-edit { cursor: pointer; }
+  td.appr-title { white-space: normal !important; overflow-wrap: anywhere; }
   /* 자원예약 표: 용도·작업을 숨긴 세 열이 PC 폭(140·128·116px) 그대로면 휴대폰 폭을 넘는다 — 폭을 나눠 쓴다 */
   table[data-testid="booking-table"] th { width: auto !important; }
   /* 알림 패널 — 종 위치에서 오른쪽 맞춤하면 휴대폰에서 왼쪽 밖으로 잘렸다. 화면 폭에 맞춰 고정한다 */

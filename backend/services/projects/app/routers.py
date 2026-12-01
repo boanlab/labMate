@@ -347,6 +347,7 @@ def update_task(tid: str, body: schemas.TaskIn, user: CurrentUser = Depends(get_
         raise HTTPException(403, "수정 권한이 없습니다")
     _guard_closed(p, "업무를 수정")
     prev_assignee = t.assignee_id
+    prev_due = t.due
     if body.assignee_id != prev_assignee:
         _check_assignee(p, body.assignee_id)
     for k, v in body.model_dump().items():
@@ -361,6 +362,10 @@ def update_task(tid: str, body: schemas.TaskIn, user: CurrentUser = Depends(get_
             notify(db, recipients=[prev_assignee], kind="task", title="세부업무 담당 해제",
                    body=f"{user.name}님이 '{t.title}' 업무 담당에서 회원님을 해제했습니다", link=_task_link(p),
                    actor=user, ref_id=t.id)
+    elif t.assignee_id and t.due != prev_due:                 # 같은 담당자인데 남이 마감일을 바꿈 — 담당자가 모르면 일정이 어긋난다
+        notify(db, recipients=[t.assignee_id], kind="task", title="세부업무 마감 변경",
+               body=f"{user.name}님이 '{t.title}' 마감을 {prev_due or '없음'} → {t.due or '없음'}(으)로 바꿨습니다", link=_task_link(p),
+               actor=user, ref_id=t.id)
     db.commit()
     db.refresh(t)
     return t

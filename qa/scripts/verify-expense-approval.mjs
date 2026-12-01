@@ -87,7 +87,8 @@ chk(await setApproval(true) === 200, "관리자가 집행 결재를 켤 수 있�
   const appr = s2.page.locator("table tbody tr", { hasText: TAG }).first();
   chk(await appr.count() > 0, "결재 켬: 결재 문서 생성됨");
   if (await appr.count()) {
-    await appr.locator('[data-testid^="a-approve-"]').click(); await settle(s2.page, 900);
+    await appr.locator('[data-testid^="a-open-"]').click(); await settle(s2.page, 600);
+    await s2.page.click('[data-testid="v-approve"]'); await settle(s2.page, 900);
     await s2.page.getByRole("button", { name: /^확인$/ }).last().click(); await settle(s2.page, 2200);
   }
   await s2.page.goto(BASE + "/expenses"); await settle(s2.page, 1700);

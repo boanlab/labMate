@@ -532,9 +532,17 @@ def update_event(eid: str, body: schemas.EventIn, user: CurrentUser = Depends(ge
     if not _can_edit_event(user, e):
         raise HTTPException(403, "수정 권한이 없습니다")
     before = set(e.attendees or []) if e.scope == "구성원 선택" else set()
+    when = lambda: (e.date, e.end_date, e.time, e.repeat, e.until)   # noqa: E731
+    when_before = when()
     for k, v in body.model_dump().items():
         setattr(e, k, v)
     after = set(e.attendees or []) if e.scope == "구성원 선택" else set()
+    if when() != when_before and e.scope == "구성원 선택":
+        # 날짜·시간·반복이 바뀜 — 계속 참석하는 사람(과 만든 사람)에게. 새로 지정·제외된 사람은 아래 알림으로 안다.
+        new_when = f"{e.date}{'~' + str(e.end_date) if e.end_date else ''}{' ' + e.time if e.time else ''}{' · ' + e.repeat if e.repeat and e.repeat != '없음' else ''}"
+        notify(db, recipients=[u for u in (before & after) | {e.by_id}], kind="event", title="일정 변경",
+               body=f"{user.name}님이 '{e.title}' 일정을 {new_when}(으)로 바꿨습니다", link="/calendar",
+               actor=user, ref_id=e.id)
     notify(db, recipients=[u for u in after if u not in before], kind="event", title="일정 공유",
            body=f"{user.name}님이 '{e.title}' 일정에 회원님을 지정했습니다", link="/calendar",
            actor=user, ref_id=e.id)

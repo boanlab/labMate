@@ -182,11 +182,10 @@ export default function Approvals() {
     setReject(null); setRejectMsg("");
   }
   // 승인은 되돌리기 어려운 처리다. 반려·삭제와 마찬가지로 확인을 받는다.
-  async function approveWithConfirm(a: Appr, opened = false) {
-    const msg = opened
-      ? `"${a.title}" 문서를 승인할까요?`
-      : `"${a.title}" 문서를 내용 확인 없이 승인합니다.\n승인하면 다음 결재 단계로 넘어갑니다. 계속할까요?`;
-    if (!(await confirmDialog(msg, { title: "결재 승인" }))) return;
+  // 목록에서 바로 승인하던 버튼은 없앴다 — 휴대폰에서는 제목이 잘려 무엇을 승인하는지 모른 채 누를 수 있었다.
+  // 결재는 항상 문서를 열어(본문·첨부·금액을 본 뒤) 한다.
+  async function approveWithConfirm(a: Appr) {
+    if (!(await confirmDialog(`"${a.title}" 문서를 승인할까요?`, { title: "결재 승인" }))) return;
     decide(a, "승인");
   }
   async function decide(a: Appr, decision: string, comment = "") {
@@ -426,7 +425,7 @@ export default function Approvals() {
           <table ref={inboxRef} className="tbl fit" data-testid="appr-inbox">
             <thead><tr>
               <th {...inboxSort.th("doc_no", "hide-sm")} style={{ width: 118 }}>문서번호{inboxSort.mark("doc_no")}</th>
-              <th {...inboxSort.th("type")} style={{ width: 80 }}>유형{inboxSort.mark("type")}</th>
+              <th {...inboxSort.th("type", "hide-sm")} style={{ width: 80 }}>유형{inboxSort.mark("type")}</th>
               <th {...inboxSort.th("title")}>제목{inboxSort.mark("title")}</th>
               <th {...inboxSort.th("by", "hide-sm")} style={{ width: 90 }}>기안자{inboxSort.mark("by")}</th>
               <th {...inboxSort.th("created", "hide-sm")} style={{ width: 96 }}>상신일{inboxSort.mark("created")}</th>
@@ -441,16 +440,17 @@ export default function Approvals() {
                 const iAmPending = a.steps.some((s) => s.uid === me?.id && !s.decision);
                 return (
                   <tr key={a.id}>
-                    <td className="hide-sm">{a.doc_no}</td><td title={a.type}>{a.type}</td>
-                    <td title={a.title}><a className="lnk" onClick={() => setViewing(a)}>{a.title}</a></td>
+                    <td className="hide-sm">{a.doc_no}</td><td className="hide-sm" title={a.type}>{a.type}</td>
+                    {/* 휴대폰에서는 유형·기안자를 제목 아래에 — 제목이 잘려 문서를 구분할 수 없었다 */}
+                    <td title={a.title} className="appr-title"><a className="lnk" onClick={() => setViewing(a)}>{a.title}</a>
+                      <div className="show-sm muted small">{a.type} · {uname(a.by_id)}</div></td>
                     <td className="hide-sm">{uname(a.by_id)}</td>
                     <td className="muted small hide-sm">{dateKST(a.created_at) || "—"}</td>
                     <td className="muted small hide-sm" title={lineSummary(a)}>{lineSummary(a)}</td>
                     <td><span className={"badge " + (SBADGE[a.status] || "s-mute")}>{a.status}</span></td>
-                    <td>{a.status === "진행" && iAmPending ? (myTurn ? (<>
-                      <button className="btn ghost sm" data-testid={`a-approve-${a.id}`} onClick={() => approveWithConfirm(a)}>승인</button>{" "}
-                      <button className="btn ghost sm" onClick={() => { setReject(a); setRejectMsg(""); }}>반려</button>
-                    </>) : <span className="muted small">이전 결재 대기</span>) : <span className="muted small">-</span>}</td>
+                    <td>{a.status === "진행" && iAmPending ? (myTurn
+                      ? <button className="btn primary sm" data-testid={`a-open-${a.id}`} onClick={() => setViewing(a)}>열어서 결재</button>
+                      : <span className="muted small">이전 결재 대기</span>) : <span className="muted small">-</span>}</td>
                   </tr>
                 );
               })}
@@ -564,7 +564,7 @@ export default function Approvals() {
               <div className="modal-f" style={{ justifyContent: "space-between", alignItems: "center" }}>
                 <span style={{ display: "flex", gap: 6 }}>
                   {vMyTurn && <>
-                    <button className="btn ghost sm" data-testid="v-approve" onClick={() => approveWithConfirm(viewing, true)}>승인</button>
+                    <button className="btn ghost sm" data-testid="v-approve" onClick={() => approveWithConfirm(viewing)}>승인</button>
                     <button className="btn ghost sm" style={{ color: "var(--bad-text)" }} onClick={() => { setReject(viewing); setRejectMsg(""); }}>반려</button>
                   </>}
                 </span>
