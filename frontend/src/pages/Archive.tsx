@@ -1,4 +1,5 @@
 import { useRef, useState, useEffect } from "react";
+import { printRecord, printedBy } from "../ui/pdf";
 import { useDirectory } from "../api/directory";
 import { useSearchParams } from "react-router-dom";
 import { api, apiError } from "../api/client";
@@ -170,6 +171,12 @@ export default function Archive() {
                   </span>
                   <AuthorMeta by={cur.owner_id} updatedBy={cur.updated_by} createdAt={cur.created_at} updatedAt={cur.updated_at} nameOf={dirName} />
                   <button className="btn ghost sm" data-testid="arch-revs" onClick={() => openRevs(cur.id)}>이전 판</button>
+                  <button className="btn ghost sm" data-testid="arch-print" title="이 문서를 인쇄·PDF 저장" onClick={() => printRecord({
+                    title: cur.title || "제목 없음", kind: "자료실",
+                    meta: [["작성자", dirName(cur.owner_id)], ["최종 수정", `${dirName(cur.updated_by || cur.owner_id)} · ${(cur.updated_at || "").slice(0, 10)}`],
+                           ["태그", cur.tags.map((t) => "#" + t).join(" ")]],
+                    body: cur.content, files: cur.files, footer: printedBy(me?.name || ""),
+                  })}>🖨 인쇄</button>
                   {saved && <span className="muted small" style={{ marginLeft: "auto" }}>저장됨 {saved}</span>}
                 </div>
               </div>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useId } from "react";
+import { printPage } from "../ui/print";
 import { useDirectory } from "../api/directory";
 import { useAutoPageSize, Pager } from "../ui/pageTable";
 import { api, apiError } from "../api/client";
@@ -155,7 +156,7 @@ export default function Board() {
   if (open) {
     return (
       <div data-testid="page-board-view">
-        <PageHeader crumb="소통 › 게시판" title={open.title} action={<span style={{ display: "flex", gap: 6 }}>{canDel(open) && <button className="btn ghost" data-testid="post-edit" onClick={() => editPost(open)}>수정</button>}<button className="btn ghost" data-testid="post-back" onClick={detail.hide}>목록</button></span>} />
+        <PageHeader crumb="소통 › 게시판" title={open.title} action={<span style={{ display: "flex", gap: 6 }}>{canDel(open) && <button className="btn ghost" data-testid="post-edit" onClick={() => editPost(open)}>수정</button>}<button className="btn ghost" data-testid="post-print" title="이 화면 인쇄·PDF 저장" onClick={printPage}>🖨 인쇄</button><button className="btn ghost" data-testid="post-back" onClick={detail.hide}>목록</button></span>} />
         {err && <div className="form-err" data-testid="board-error">{err}</div>}
         <Card>
           <table className="metatbl"><tbody>

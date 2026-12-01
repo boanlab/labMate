@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useId } from "react";
+import { printPage } from "../ui/print";
 import { useDirectory } from "../api/directory";
 import { richHtml } from "../ui/richHtml";
 import { useAutoPageSize, Pager } from "../ui/pageTable";
@@ -137,7 +138,7 @@ export default function Notices() {
         <PageHeader crumb={"소통 › 공지사항" + (open.required ? " · 필독" : "")} title={open.title} action={
           <span style={{ display: "flex", gap: 6 }}>
             {canEdit(open) && <button className="btn ghost" onClick={() => editNotice(open)}>수정</button>}
-            <button className="btn ghost" data-testid="notice-back" onClick={detail.hide}>목록</button>
+            <button className="btn ghost" data-testid="notice-print" title="이 화면 인쇄·PDF 저장" onClick={printPage}>🖨 인쇄</button><button className="btn ghost" data-testid="notice-back" onClick={detail.hide}>목록</button>
           </span>
         } />
         {err && <div className="form-err" data-testid="notice-error">{err}</div>}

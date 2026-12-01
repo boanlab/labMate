@@ -1,4 +1,5 @@
 import { useEffect, useState, useId } from "react";
+import { pageSlice, usePrinting } from "../ui/print";
 import { Pager } from "../ui/pageTable";
 import { todayKST, workdayKST, WORKDAY_START_HOUR } from "../lib/date";
 import { api, apiError } from "../api/client";
@@ -65,9 +66,10 @@ export default function Attendance() {
     date: (r) => r.date, req: (r) => r.requested_status, reason: (r) => r.reason, status: (r) => r.status,
   });
   const minePages = Math.max(1, Math.ceil(shownMine.length / 10)), mineCur = Math.min(minePage, minePages - 1);
-  const mineView = sortedShown.slice(mineCur * 10, mineCur * 10 + 10);
+  const printing = usePrinting();   // 인쇄 중에는 전부
+  const mineView = pageSlice(sortedShown, mineCur, 10, printing);
   const reqPages = Math.max(1, Math.ceil(myReqs.length / 10)), reqCur = Math.min(reqPage, reqPages - 1);
-  const reqView = sortedReqs.slice(reqCur * 10, reqCur * 10 + 10);
+  const reqView = pageSlice(sortedReqs, reqCur, 10, printing);
 
   async function checkIn() { try { await api.post("/attendance/attendance/check-in", { status: "업무 중", note: "" }); load(); } catch (e) { setErr(apiError(e)); } }
   async function checkOut() { try { await api.post("/attendance/attendance/check-out"); load(); } catch (e) { setErr(apiError(e)); } }

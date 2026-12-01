@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { pageSlice, usePrinting } from "../ui/print";
 import { useDirectory } from "../api/directory";
 import { api, apiError } from "../api/client";
 import { dateKST } from "../lib/date";
@@ -150,6 +151,7 @@ export default function AttendanceAdmin() {
     at: (l) => logDate(l), target: (l) => uname(l.target_uid), by: (l) => uname(l.by_id),
     chg: (l) => `${l.after?.status || ""} ${l.after?.check_in || ""}`, reason: (l) => l.reason,
   });
+  const printing = usePrinting();   // 인쇄 중에는 전부
   const attMax = Math.max(0, Math.ceil(shownAtts.length / PAGE) - 1), attPg = Math.min(attPage, attMax);
   const logMax = Math.max(0, Math.ceil(sortedLogs.length / 3) - 1), logPg = Math.min(logPage, logMax);
 
@@ -209,7 +211,7 @@ export default function AttendanceAdmin() {
               <th {...histSort.th("status")}>결과{histSort.mark("status")}</th>
             </tr></thead>
             <tbody>
-              {histView.slice(reqPg * 3, reqPg * 3 + 3).map((r) => (
+              {pageSlice(histView, reqPg, 3, printing).map((r) => (
                 <tr key={r.id}>
                   <td>{uname(r.uid)}</td>
                   <td>{r.date}</td>
@@ -249,7 +251,7 @@ export default function AttendanceAdmin() {
             <th {...attSort.th("note")}>비고{attSort.mark("note")}</th>
           </tr></thead>
           <tbody>
-            {attView.slice(attPg * PAGE, attPg * PAGE + PAGE).map((a) => (
+            {pageSlice(attView, attPg, PAGE, printing).map((a) => (
               <tr key={a.id}>
                 <td>{a.date}{a.corrected && <span className="badge s-wait" style={{ marginLeft: 6 }}>보정</span>}</td>
                 <td><b>{uname(a.uid)}</b></td>
@@ -305,7 +307,7 @@ export default function AttendanceAdmin() {
             <th {...logSort.th("reason")}>사유{logSort.mark("reason")}</th>
           </tr></thead>
           <tbody>
-            {logView.slice(logPg * 3, logPg * 3 + 3).map((l) => (
+            {pageSlice(logView, logPg, 3, printing).map((l) => (
               <tr key={l.id}>
                 <td className="small muted">{logDate(l) || "—"}</td>
                 <td>{uname(l.target_uid)}</td><td>{uname(l.by_id)}</td>

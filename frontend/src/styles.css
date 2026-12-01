@@ -620,3 +620,42 @@ body.dark .ph-turn.me { background: #26313f; }
 .mentor-panel-f input { margin: 0; }
 @media (max-width: 480px) { .mentor-panel { right: 8px; left: 8px; bottom: 8px; width: auto; } }
 .ev.deep { background: transparent; color: var(--sub); border: 1px dashed var(--line2, var(--line)); }
+
+/* ── 인쇄(출력물) — 어느 화면이든 상단 🖨·Ctrl+P 로 지금 보는 기록을 종이·PDF 로 ──
+   메뉴·버튼·검색창 같은 화면 장치는 숨기고 기록만 남긴다. 페이지로 나뉜 목록은 인쇄하는 동안 모든 행을 펼친다(ui/print.ts).
+   다크 모드여도 종이는 흰 바탕. 표는 잘리지 않게 줄바꿈하고 머리행을 쪽마다 반복한다. */
+.print-head { display: none; }
+@media print {
+  @page { size: A4; margin: 12mm; }
+  body, body.dark {
+    --bg: #fff; --panel: #fff; --soft: #f5f7fa; --line: #cfd5dd; --line2: #dde2e8; --ink: #111; --sub: #4a5260; --brand: #1f3f63;
+    --ok-text: #1d7a51; --warn-text: #8a5f0b; --bad-text: #b3261e;
+    --st-work: #1d7a51; --st-out: #5b47a8; --st-trip: #26706f; --st-leave: #8a5f0b; --st-off: #4c5568; --st-none: #b3261e;
+    --sh-sm: none; background: #fff !important; color: #111;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  .appbar, .side, .backdrop, .skip-link, .topbar-progress, .pager, .noprint,
+  .content button, .content .btn, .content input[type="search"], .content [role="tablist"] button:not([aria-selected="true"]),
+  .toast, .mentor-fab, [data-testid="mentor-chat"], [data-testid="mentor-nudge"] { display: none !important; }
+  .content input:placeholder-shown, .content textarea:placeholder-shown { display: none !important; }   /* 빈 검색·입력칸 */
+  html, .appshell, .appbody, .content { background: #fff !important; }
+  .appshell, .appbody { display: block; min-height: 0; }
+  .content { padding: 0; overflow: visible; max-width: none; }
+  .print-head { display: flex; justify-content: space-between; gap: 12px; font-size: 10.5px; color: #4a5260;
+    border-bottom: 1px solid #cfd5dd; padding-bottom: 5px; margin-bottom: 12px; }
+  .card, .card.scroll, .scroll, .dash-today { overflow: visible !important; box-shadow: none; break-inside: auto; }
+  .tbl { min-width: 0 !important; width: 100%; }
+  .tbl th, .tbl td { white-space: normal !important; overflow: visible !important; text-overflow: clip !important; padding: 5px 8px; font-size: 11px; }
+  .tbl td.ell { max-width: none; }
+  .tbl th { position: static; }
+  .tbl .col-stick-l, .tbl .col-stick-r { position: static; box-shadow: none; }
+  .tbl thead { display: table-header-group; }      /* 쪽이 넘어가도 머리행 반복 */
+  .tbl tr { break-inside: avoid; }
+  a { color: inherit; text-decoration: none; }
+  h1 { font-size: 18px; }
+  img { max-width: 100% !important; break-inside: avoid; }
+  .cal .day, .cal .day:hover { background: #fff !important; min-height: 64px; break-inside: avoid; }
+  .cal .day.off { background: #f5f7fa !important; }
+  .cal .day.today { border: 2px solid #1f3f63; box-shadow: none; }
+  .cal .ev { white-space: normal; }
+}

@@ -57,6 +57,7 @@ run "마일스톤"                       env TAIL=2 node scripts/verify-mileston
 run "연차 마감·정산·과제 종료"      env TAIL=2 node scripts/verify-year-close.mjs
 run "Claude 연결(MCP OAuth)"         env TAIL=2 node scripts/verify-claude-connect.mjs
 run "Claude 연결 관리(환경설정)"     env TAIL=2 node scripts/verify-claude-admin.mjs
+run "출력물(인쇄)"                  env TAIL=2 node scripts/verify-print.mjs
 run "자산 예약 연동"               env TAIL=2 node scripts/verify-bookable.mjs
 run "전역 검색·내 할 일"           env TAIL=2 node scripts/verify-search-todo.mjs
 run "표 정렬·컬럼 폭"              env TAIL=2 node scripts/verify-table-tools.mjs
