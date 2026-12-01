@@ -86,8 +86,8 @@ function App() {
           <Route path="/leave" element={<Protected roles={STUDENT5}><Leave /></Protected>} />
           <Route path="/calendar" element={<Protected><CalendarPage /></Protected>} />
           <Route path="/notices" element={<Protected roles={STUDENT5}><Notices /></Protected>} />
-          <Route path="/board" element={<Protected roles={NO_STAFF}><Board /></Protected>} />
-          <Route path="/meetings" element={<Protected roles={NO_STAFF}><Meetings /></Protected>} />
+          <Route path="/board" element={<Protected roles={STUDENT5}><Board /></Protected>} />
+          <Route path="/meetings" element={<Protected roles={STUDENT5}><Meetings /></Protected>} />
           {/* 행정은 휴가·연구비 집행의 결재자이기도 하다 — 결재 화면은 열어 둔다 */}
           <Route path="/approvals" element={<Protected roles={STUDENT5}><Approvals /></Protected>} />
           <Route path="/archive" element={<Protected roles={STUDENT5}><Archive /></Protected>} />

@@ -803,7 +803,7 @@ def delete_archive(aid: str, user: CurrentUser = Depends(get_current_user), db: 
     if not p:
         return
     if not _arch_can_delete(user, p):
-        raise HTTPException(403, "삭제 권한이 없습니다 (작성자·교수만)")
+        raise HTTPException(403, "삭제 권한이 없습니다 (작성자·교수·위임만)")
     now = datetime.now(timezone.utc)
     # 하위 트리 중 내가 지울 수 있는 것(내 문서, 또는 교수·위임이면 전부)만 함께 지우고,
     # 남이 쓴 하위 문서는 한 단계 위로 올린다 — 폴더를 지우다 남의 자료까지 사라지지 않게(연구노트 삭제와 같은 규칙)

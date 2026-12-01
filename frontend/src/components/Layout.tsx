@@ -47,8 +47,8 @@ const GROUPS: { title: string; items: MenuItem[] }[] = [
   // 남과 주고받는 것. 전자결재도 결국 문서를 넘기는 절차라 여기에 둔다.
   { title: "소통", items: [
     { to: "/notices", label: "공지사항", icon: "bell", roles: ALL },
-    { to: "/board", label: "게시판", icon: "chat", roles: NO_STAFF },
-    { to: "/meetings", label: "회의록", icon: "clipboard", roles: NO_STAFF },
+    { to: "/board", label: "게시판", icon: "chat", roles: ALL },          // 행정도 관리 삭제·공지성 글 확인
+    { to: "/meetings", label: "회의록", icon: "clipboard", roles: ALL },  // 행정도 회의록 열람·수정(서버 권한과 같게)
     { to: "/approvals", label: "전자결재", icon: "doc", roles: ALL },   // 행정도 결재자
   ] },
   { title: "연구비", items: [
