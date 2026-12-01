@@ -54,7 +54,7 @@ export function GlobalSearch() {
     const staffLike = r === "staff";
     const blocked = new Set<string>(
       r === "admin" ? ["공지", "게시글", "회의록", "연구과제", "프로젝트", "세부업무", "연구노트", "실적"]
-      : staffLike ? ["게시글", "회의록", "프로젝트", "연구노트"] : []);
+      : staffLike ? ["프로젝트", "연구노트"] : []);
     Promise.all(GROUPS.filter((g) => !blocked.has(g.g)).map((g) =>
       api.get<any[]>(g.url, silent).then((r) => (r.data || []).map((x) => ({
         group: g.g, title: String(g.t(x) || ""), sub: String(g.s(x) || ""), to: g.to(x),
