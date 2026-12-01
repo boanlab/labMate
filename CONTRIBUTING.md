@@ -23,6 +23,7 @@ make logs S=members-service   # 개별 서비스 로그
 | `backend/libs/common/labmate_common/` | 공통 모듈(db · config · security · deps · audit · configstore · dataadmin · tenancy · migrate · notifications · push · uploads) |
 | `frontend/src/` | `pages/` 화면 · `components/` 공용 UI · `ui/` 표·폼·다이얼로그 · `api/` 서버 통신·설정 · `lib/` 순수 유틸 |
 | `deploy/` | nginx 게이트웨이 · postgres 초기화 |
+| `backend/tests/` | 단위 테스트(서비스 API 를 메모리 SQLite 위에서) — `make test` |
 | `qa/` | 회귀 검증(Playwright) — `make qa` |
 
 서비스 7종(members · projects · funds · attendance · boards · resource · mentor)은 독립 DB를 사용하고 공통 JWT로 인증을 공유합니다. 서비스 간 직접 호출은 없습니다.
@@ -42,7 +43,7 @@ PR과 `main` push마다 GitHub Actions(`.github/workflows/ci.yml`)가 돕니다.
 
 | CI 잡 | 확인 내용 | 로컬 실행 |
 | --- | --- | --- |
-| `backend` | 린트(`backend/ruff.toml`) + 전 서비스 임포트 | `cd backend && ruff check .` |
+| `backend` | 린트(`backend/ruff.toml`) + 전 서비스 임포트 + 단위 테스트 | `cd backend && ruff check .` · `make test` |
 | `frontend` | 타입 체크 + 빌드 | `cd frontend && npm ci && npm run build` |
 | `compose` | compose 파일 보간/스키마 | `docker compose config -q` |
 | `shell` | postgres init 스크립트 | `shellcheck deploy/postgres/init/*.sh` |
@@ -71,5 +72,6 @@ CI 는 초록인데 그 서비스를 아예 검사하지 않거나, `make up` �
 1. 브랜치 생성 후 작업합니다.
 2. 백엔드 변경 시 `make dev-up && make health`로 정상 기동을 확인합니다.
 3. 게이트웨이가 옛 컨테이너 IP를 캐시하면 `make gateway-restart`.
-4. 새 동작을 추가했으면 `qa/scripts/`에 검증도 함께 넣고, 로컬 스택(`make dev-up`)에 대고 `make qa`로 돌려 확인합니다. 이 회귀는 CI 에 물려 있지 않습니다 — 전제 데이터가 쌓인 로컬 DB에서만 안정적으로 통과합니다(빈 DB 대응은 별도 과제).
+4. 서버 규칙(권한·상태 전이·계산)을 바꿨으면 `backend/tests/test_*.py`에 검사를 넣고 `make test`로 확인합니다. 테스트는 시계를 `run.py`의 `FIXED_TODAY`로 고정해 돌리므로 그 날짜를 '오늘'로 보고 씁니다.
+   화면 동작을 추가했으면 `qa/scripts/`에 검증도 함께 넣고, 로컬 스택(`make dev-up`)에 대고 `make qa`로 돌려 확인합니다. 이 회귀는 CI 에 물려 있지 않습니다 — 전제 데이터가 쌓인 로컬 DB에서만 안정적으로 통과합니다(빈 DB 대응은 별도 과제).
 5. PR에 변경 의도와 영향 범위를 간략히 적습니다.
