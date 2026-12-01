@@ -382,7 +382,9 @@ export default function Projects({ kind = "grant" }: { kind?: "grant" | "activit
   }
   const progress = () => { if (!tasks.length) return 0; return Math.round(tasks.filter((t) => t.status === "완료").length / tasks.length * 100); };
   const closedG = isGrant && open?.status === "종료";   // 종료한 연구과제는 읽기 전용(서버도 409)
-  const canTasks = !closedG && (canManageWork || (!!open && !!me && [open.lead_id, open.pm_id, ...(open.members || [])].includes(me.id)));
+  // 활동 프로젝트는 구성원 누구나 업무를 더하고 맡는다(서버 _open_activity 와 같음). 연구과제는 참여자만.
+  const openAct = !!open && !isGrant && !!me && me.role !== "admin";
+  const canTasks = !closedG && (canManageWork || openAct || (!!open && !!me && [open.lead_id, open.pm_id, ...(open.members || [])].includes(me.id)));
   // 수정·삭제·이동: 교수·행정·위임·책임자·실무담당, 참여 연구원은 본인이 추가했거나 맡은 업무만
   // 담당자도 자기 업무를 옮기고 고칠 수 있다(서버 _can_manage_task 와 같은 기준)
   const canEditTask = (t: Task) => !closedG && (canManageWork || (!!open && !!me && [open.lead_id, open.pm_id].includes(me.id)) || t.by_id === me?.id || t.assignee_id === me?.id);
@@ -594,7 +596,7 @@ export default function Projects({ kind = "grant" }: { kind?: "grant" | "activit
                 <input id={`${uid}-1`} data-testid="tf-title" value={taskForm.title} onChange={(e) => setTaskForm({ ...taskForm, title: e.target.value })} required />
                 <div className="grid2">
                   <div><label htmlFor={`${uid}-2`}>상태</label><select id={`${uid}-2`} value={taskForm.status} onChange={(e) => setTaskForm({ ...taskForm, status: e.target.value })}>{["예정", "진행 중", "완료"].map((s) => <option key={s}>{s}</option>)}</select></div>
-                  <div><label htmlFor={`${uid}-3`}>담당자</label><select id={`${uid}-3`} value={taskForm.assignee_id} onChange={(e) => setTaskForm({ ...taskForm, assignee_id: e.target.value })}><option value="">미지정</option>{users.filter((u) => u.role !== "admin" && !!open && [open.lead_id, open.pm_id, ...(open.members || [])].includes(u.id)).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></div>
+                  <div><label htmlFor={`${uid}-3`}>담당자</label><select id={`${uid}-3`} value={taskForm.assignee_id} onChange={(e) => setTaskForm({ ...taskForm, assignee_id: e.target.value })}><option value="">미지정</option>{users.filter((u) => u.role !== "admin" && u.active !== false && !!open && (!isGrant || [open.lead_id, open.pm_id, ...(open.members || [])].includes(u.id))).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></div>
                   <div><label htmlFor={`${uid}-4`}>시작일<Req/></label><input id={`${uid}-4`} type="date" min={open.start || undefined} max={taskForm.due || open.end || undefined} value={taskForm.start} onChange={(e) => setTaskForm({ ...taskForm, start: e.target.value })} /></div>
                   <div><label htmlFor={`${uid}-5`}>마감일<Req/></label><input id={`${uid}-5`} type="date" min={taskForm.start || open.start || undefined} max={open.end || undefined} value={taskForm.due} onChange={(e) => setTaskForm({ ...taskForm, due: e.target.value })} /></div>
                   <div><label htmlFor={`${uid}-6`}>실제 마감일 <span className="muted small">(완료 시 자동)</span></label><input id={`${uid}-6`} type="date" data-testid="tf-donedate" value={taskForm.done_date} onChange={(e) => setTaskForm({ ...taskForm, done_date: e.target.value })} /></div>

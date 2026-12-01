@@ -31,6 +31,9 @@ export default function Meetings() {
   const uid = useId();   // 라벨-입력 연결용 고유 접두사
   const { me } = useAuth();
   const isMgr = !!me && ["prof", "staff", "admin"].includes(me.role);
+  // boards 와 같은 규칙 — 수정: 작성자·참석자·교수·행정·위임·관리자 / 삭제: 작성자·교수·관리자
+  const canEdit = (m: Meeting) => !!me && (m.by_id === me.id || (m.attendees || []).includes(me.id) || isMgr || !!me.delegated_admin);
+  const canDelete = (m: Meeting) => !!me && (m.by_id === me.id || ["prof", "admin"].includes(me.role));
   const [items, setItems] = useState<Meeting[]>([]);
   const [users, setUsers] = useState<any[]>([]);
   const [grants, setGrants] = useState<any[]>([]);
@@ -229,7 +232,7 @@ export default function Meetings() {
       <div data-testid="page-meeting-view">
         <PageHeader crumb="소통 › 회의록" title={open.title} action={
           <span style={{ display: "flex", gap: 6 }}>
-            {(open.by_id === me?.id || isMgr) && <button className="btn ghost" data-testid="meeting-edit" onClick={() => { openEdit(open); detail.hide(); setOpen(null); }}>수정</button>}
+            {canEdit(open) && <button className="btn ghost" data-testid="meeting-edit" onClick={() => { openEdit(open); detail.hide(); setOpen(null); }}>수정</button>}
             <button className="btn ghost" data-testid="meeting-back" onClick={detail.hide}>목록</button>
           </span>
         } />
@@ -265,7 +268,7 @@ export default function Meetings() {
             </table>
           ) : <div className="muted small" style={{ marginTop: 8 }}>액션아이템 없음</div>}
         </Card>
-        {(open.by_id === me?.id || isMgr) && (
+        {canDelete(open) && (
           <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 4 }}>
             <button data-testid="meeting-del" onClick={() => del(open)} style={{ background: "none", border: "none", color: "var(--bad-text)", fontSize: 11.5, padding: "2px 4px", textDecoration: "underline", opacity: 0.8 }}>회의록 삭제</button>
           </div>
