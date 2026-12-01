@@ -174,15 +174,17 @@ export default function Leave() {
           <thead><tr>
             <th {...sort.th("type")} style={{ width: 72 }}>종류{sort.mark("type")}</th>
             <th {...sort.th("period")}>기간{sort.mark("period")}</th>
-            <th {...sort.th("days")} style={{ width: 56 }}>일수{sort.mark("days")}</th>
+            <th {...sort.th("days", "hide-sm")} style={{ width: 56 }}>일수{sort.mark("days")}</th>
             <th {...sort.th("reason", "hide-sm")}>사유{sort.mark("reason")}</th>
             <th {...sort.th("created", "hide-sm")} style={{ width: 92 }}>신청일{sort.mark("created")}</th>
             <th {...sort.th("status")} style={{ width: 78 }}>상태{sort.mark("status")}</th>
             <th {...sort.th("approver", "hide-sm")} style={{ width: 84 }}>승인자{sort.mark("approver")}</th>
-            <th style={{ width: 56 }}></th>
+            <th className="leave-act" style={{ width: 56 }}></th>
           </tr></thead>
           <tbody>
-            {mineView.map((l) => <tr key={l.id}><td>{l.type}</td><td>{l.start_date}~{l.end_date}</td><td>{l.days}일</td><td className="muted hide-sm">{l.reason}</td><td className="muted small hide-sm">{dateKST(l.created_at) || "—"}</td><td><span className={"badge " + (SB[l.status] || "s-mute")}>{l.status}</span></td><td className="muted hide-sm">{l.status === "승인" || l.status === "반려" ? uname(l.approver_id || "") : "—"}</td>
+            {mineView.map((l) => <tr key={l.id}><td>{l.type}</td>
+              {/* 휴대폰: 기간을 두 줄로(시작 / ~종료) + 일수를 아래에 — 종료일이 잘려 보이지 않았다 */}
+              <td className="leave-period"><span style={{ whiteSpace: "nowrap" }}>{l.start_date}</span><wbr /><span style={{ whiteSpace: "nowrap" }}>~{l.end_date}</span><div className="show-sm muted small">{l.days}일</div></td><td className="hide-sm">{l.days}일</td><td className="muted hide-sm">{l.reason}</td><td className="muted small hide-sm">{dateKST(l.created_at) || "—"}</td><td><span className={"badge " + (SB[l.status] || "s-mute")}>{l.status}</span></td><td className="muted hide-sm">{l.status === "승인" || l.status === "반려" ? uname(l.approver_id || "") : "—"}</td>
               <td>{(l.status === "대기" || (l.status === "승인" && l.start_date > today)) && <button className="btn ghost sm" data-testid={`leave-cancel-${l.id}`} onClick={() => cancelLeave(l)}>취소</button>}</td></tr>)}
             {!shownMine.length && <tr><td colSpan={8} className="muted">{!loaded ? "불러오는 중…" : (from || to) ? "해당 기간 신청 내역 없음" : "신청 내역이 없습니다"}</td></tr>}
           </tbody>
