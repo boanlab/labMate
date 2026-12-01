@@ -381,6 +381,9 @@ blockquote { border-left: 3px solid var(--line); padding-left: 12px; margin: 8px
   .show-sm { display: inline; } div.show-sm { display: block; }
   tr.bk-row-edit { cursor: pointer; }
   td.appr-title { white-space: normal !important; overflow-wrap: anywhere; }
+  /* 휴가 신청 내역: 기간은 두 줄, 취소 버튼 열은 버튼 폭만큼 */
+  td.leave-period { white-space: normal !important; }
+  table[data-testid="leave-table"] th.leave-act { width: 64px !important; }
   /* 자원예약 표: 용도·작업을 숨긴 세 열이 PC 폭(140·128·116px) 그대로면 휴대폰 폭을 넘는다 — 폭을 나눠 쓴다 */
   table[data-testid="booking-table"] th { width: auto !important; }
   /* 알림 패널 — 종 위치에서 오른쪽 맞춤하면 휴대폰에서 왼쪽 밖으로 잘렸다. 화면 폭에 맞춰 고정한다 */
@@ -403,6 +406,14 @@ blockquote { border-left: 3px solid var(--line); padding-left: 12px; margin: 8px
   .switch { width: 38px; height: 26px; }
   .switch::after { top: 4px; width: 18px; height: 18px; }
   .switch.on::after { left: 17px; }
+}
+/* 손가락으로 누르는 화면(터치) — 휴대폰 점검에서 나온 것 */
+@media (max-width: 860px) and (pointer: coarse) {
+  /* 입력칸 글자가 16px 보다 작으면 아이폰(사파리)이 누를 때 화면을 확대한다 */
+  input, select, textarea { font-size: 16px; }
+  /* 글자 링크·밑줄 버튼(승인취소·삭제 등)이 높이 17~19px 이라 누르기 어려웠다 — 누르는 영역을 40px 로 */
+  .lnk.small, button[style*="text-decoration: underline"] { display: inline-flex; align-items: center; min-height: 40px; padding-left: 6px !important; padding-right: 6px !important; }
+  a.lnk:not(.small) { display: inline-block; padding: 9px 0; }
 }
 /* 데스크탑: 사이드바 접기 */
 @media (min-width: 861px) {
