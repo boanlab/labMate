@@ -359,7 +359,7 @@ def list_meetings(user: CurrentUser = Depends(get_current_user), db: Session = D
 
 @router.post("/meetings", response_model=schemas.MeetingOut, status_code=201)
 def create_meeting(body: schemas.MeetingIn, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
-    # 누구나 작성, 수정·삭제는 작성자·관리자
+    # 누구나 작성. 수정은 작성자·참석자·교수·행정·위임, 삭제는 작성자·교수·관리자
     data = body.model_dump(exclude={"base_updated_at"})
     data["actions"] = _normalize_actions(data.get("actions", []))
     m = Meeting(by_id=user.id, **data)
@@ -371,13 +371,18 @@ def create_meeting(body: schemas.MeetingIn, user: CurrentUser = Depends(get_curr
     return m
 
 
+def _can_edit_meeting(user: CurrentUser, m: Meeting) -> bool:
+    """회의록 수정 — 작성자·참석자(같이 다듬는다)·교수·행정·위임·관리자. 삭제는 작성자·교수·관리자만."""
+    return m.by_id == user.id or user.id in (m.attendees or []) or _is_manager(user) or user.role == "admin"
+
+
 @router.put("/meetings/{mid}", response_model=schemas.MeetingOut)
 def update_meeting(mid: str, body: schemas.MeetingIn, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
     m = db.get(Meeting, mid)
     if not m:
         raise HTTPException(404, "회의록 없음")
-    if m.by_id != user.id and user.role not in ("prof", "admin"):
-        raise HTTPException(403, "수정 권한이 없습니다")
+    if not _can_edit_meeting(user, m):
+        raise HTTPException(403, "수정 권한이 없습니다(작성자·참석자·교수·행정·위임)")
     _check_stale(m, body.base_updated_at, "회의록")
     data = body.model_dump(exclude={"base_updated_at"})
     before = set(m.attendees or [])
@@ -499,13 +504,13 @@ def create_event(body: schemas.EventIn, user: CurrentUser = Depends(get_current_
 
 
 def _can_edit_event(user: CurrentUser, e: Event) -> bool:
-    """개인=작성자 / 구성원 선택=참석(담당)자 / 전체 구성원=관리자만. 교수·행정은 전부 가능."""
+    """개인=작성자 / 구성원 선택=참석(담당)자·작성자 / 전체 구성원=관리자만. 교수·행정은 전부 가능."""
     if _is_manager(user):
         return True
     if e.scope == "개인":
         return e.by_id == user.id
     if e.scope == "구성원 선택":
-        return user.id in (e.attendees or [])
+        return user.id in (e.attendees or []) or e.by_id == user.id
     return False
 
 

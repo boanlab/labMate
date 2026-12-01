@@ -547,7 +547,7 @@ async def add_publication(ctx: Ctx, a: dict):
 
 # ───────────────────────── 회의록 ─────────────────────────
 @tool("list_meetings", "회의록", "회의록 목록(최근 순). 액션아이템 포함.",
-      {"limit": I("최대 건수(기본 10)"), "project_id": S("이 과제 회의만")}, who=lambda c: c.role != "staff")
+      {"limit": I("최대 건수(기본 10)"), "project_id": S("이 과제 회의만")})
 async def list_meetings(ctx: Ctx, a: dict):
     nm = await names(ctx)
     rows = await ctx.get("boards", "/meetings")
@@ -1243,7 +1243,7 @@ async def update_notice(ctx: Ctx, a: dict):
     return {"updated": pick(r, "id", "title", "required", "due")}
 
 
-@tool("update_meeting", "회의록 수정", "작성자·교수: 회의록을 고친다(준 항목만). decisions 는 mode 에 따라 덧붙이거나 바꾸고, add_actions 로 액션아이템을 더한다.",
+@tool("update_meeting", "회의록 수정", "작성자·참석자·교수·행정·위임: 회의록을 고친다(준 항목만). decisions 는 mode 에 따라 덧붙이거나 바꾸고, add_actions 로 액션아이템을 더한다.",
       {"meeting_id": S("회의 id"), "title": S("제목"), "date": S(DATE), "project_id": S("관련 과제 id"),
        "attendee_ids": L("참석자 id(통째로 바뀜)"), "decisions": S("논의·결정 사항(글 또는 HTML)"),
        "mode": S("decisions 를 append(기본) | replace", enum=["append", "replace"]),
@@ -1251,7 +1251,7 @@ async def update_notice(ctx: Ctx, a: dict):
                        "items": {"type": "object", "properties": {"title": S("할 일"), "assignee_id": S("담당자 id"), "due": S("기한 " + DATE)},
                                  "required": ["title"]}},
        "remove_action_ids": L("뺄 액션아이템 id")},
-      ["meeting_id"], read_only=False, who=lambda c: c.role != "staff")
+      ["meeting_id"], read_only=False)
 async def update_meeting(ctx: Ctx, a: dict):
     m = await _find(ctx, "boards", "/meetings", a["meeting_id"], "회의록")
     acts = [x for x in m.get("actions") or [] if x.get("id") not in set(a.get("remove_action_ids") or [])]
@@ -1929,6 +1929,46 @@ async def edit_comment(ctx: Ctx, a: dict):
 async def delete_comment(ctx: Ctx, a: dict):
     p = await ctx.call("boards", "DELETE", f"/posts/{a['post_id']}/comments/{a['comment_id']}")
     return {"post": pick(p, "id", "title"), "comments_left": len(p.get("comments") or [])}
+
+
+# ───────────────────────── 지우기 ─────────────────────────
+# (대상, 찾을 목록[서비스, 경로] — None 이면 찾지 않고 바로, 지울 경로, 이름 필드, 한국어 이름)
+DELETE_TARGETS: dict[str, tuple] = {
+    "task": (("projects", "/tasks"), "projects", "/tasks/{id}", "title", "업무"),
+    "milestone": (("projects", "/milestones"), "projects", "/milestones/{id}", "name", "마일스톤"),
+    "note": (("projects", "/notes"), "projects", "/notes/{id}", "title", "연구노트"),
+    "daily_log": (None, "projects", "/dailylogs/{id}", "title", "일일 기록"),
+    "publication": (("projects", "/publications"), "projects", "/publications/{id}", "title", "실적"),
+    "goal": (("projects", "/objectives"), "projects", "/objectives/{id}", "title", "목표"),
+    "post": (None, "boards", "/posts/{id}", "title", "게시글"),
+    "meeting": (("boards", "/meetings"), "boards", "/meetings/{id}", "title", "회의록"),
+    "notice": (("boards", "/notices"), "boards", "/notices/{id}", "title", "공지"),
+    "approval": (None, "boards", "/approvals/{id}", "title", "결재 문서"),
+    "expense": (("funds", "/expenses"), "funds", "/expenses/{id}", "title", "집행 건"),
+}
+
+
+@tool("delete_item", "항목 지우기", "잘못 만들었거나 필요 없어진 항목을 지운다. 권한은 화면과 같다(보통 작성자, 교수·행정·위임은 남의 것도 — "
+      "회의록·게시글 관리 삭제는 교수만). 연구노트는 내 하위 노트도 함께 지워지고 확인(잠금)된 노트는 못 지운다. "
+      "결재 문서는 아무도 결재하지 않은 내 문서만, 집행 건은 결재에 올라가지 않은 것만. "
+      "일정·예약·댓글·근태 정정 요청은 각각 delete_event·cancel_booking·delete_comment·cancel_attendance_fix 를 쓴다. "
+      "반드시 실행 전에 무엇을 지우는지 사용자에게 보여 주고 확인받을 것.",
+      {"target": S("지울 것: " + ", ".join(f"{k}({v[4]})" for k, v in DELETE_TARGETS.items()), enum=list(DELETE_TARGETS)),
+       "target_id": S("그 항목의 id(결재는 문서번호도 됨)")}, ["target", "target_id"], read_only=False, destructive=True)
+async def delete_item(ctx: Ctx, a: dict):
+    if a["target"] not in DELETE_TARGETS:
+        raise ToolError(f"지울 수 없는 대상입니다: {a['target']} (가능: {', '.join(DELETE_TARGETS)})")
+    find, svc, path, label, what = DELETE_TARGETS[a["target"]]
+    rid, title = a["target_id"], ""
+    if a["target"] == "approval":
+        doc = await _find_doc(ctx, rid)
+        rid, title = doc["id"], f"{doc.get('doc_no', '')} {doc.get('title', '')}".strip()
+    elif a["target"] == "post":
+        title = (await ctx.get("boards", f"/posts/{rid}")).get("title", "")
+    elif find:
+        title = (await _find(ctx, *find, rid, what)).get(label, "")    # 일부 서비스는 없는 id 도 204 로 답한다 — 먼저 확인
+    await ctx.call(svc, "DELETE", path.format(id=rid))
+    return f"{what} '{title}'을(를) 지웠습니다." if title else f"{what}({rid})을(를) 지웠습니다."
 
 
 # ───────────────────────── 교수·행정 조회 ─────────────────────────
