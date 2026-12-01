@@ -2,6 +2,7 @@ import { useEffect, useState, useId } from "react";
 import { useDirectory } from "../api/directory";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { todayKST } from "../lib/date";
+import { readHint, writeHint } from "../api/prefs";
 import { api, apiError } from "../api/client";
 import { confirmDialog } from "../ui/dialog";
 import { useAuth } from "../auth/AuthContext";
@@ -122,8 +123,19 @@ const EMPTY = { project_id: projects[0]?.id || "", category: "인건비", subcat
     setEditId("");
     const yr = today.slice(0, 4); setFormYear(yr);                               // 등록 시작: 현 시점 연도
     const yp = projects.filter((p) => projInYear(p, yr));
-    const f = { ...EMPTY, project_id: yp[0]?.id || projects[0]?.id || "" };
+    // 새 등록의 과제·비목은 마지막에 쓴 값으로 — 비목 기본값이 '인건비'라 거의 매번 바꿔야 했다
+    const last = readHint<{ project_id?: string; category?: string }>("exp_last", {});
+    const f = { ...EMPTY, project_id: (last.project_id && yp.some((p) => p.id === last.project_id)) ? last.project_id : (yp[0]?.id || projects[0]?.id || ""),
+      category: last.category || EMPTY.category };
     setForm(f); setAdding(true); setSnap(formSnapshot(f));
+  }
+  // 복제 — 매달 같은 지출(클라우드 사용료 등)을 이번 날짜로 다시 등록. 증빙은 새로 붙인다.
+  function copyExpense(x: Exp) {
+    setEditId("");
+    setFormYear(today.slice(0, 4));
+    const f = { project_id: x.project_id, category: x.category, subcategory: x.subcategory || "", title: x.title, claim_date: today, amount: x.amount, files: [] as TFile[] };
+    setForm(f); setAdding(true); setSnap(formSnapshot({ ...EMPTY, project_id: f.project_id }));
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
   // 상단 토글 — 작성 중이면 확인 후 닫는다
   async function toggleForm() {
@@ -145,7 +157,7 @@ const EMPTY = { project_id: projects[0]?.id || "", category: "인건비", subcat
     const payload = { ...form, amount: Number(form.amount) };
     try {
       if (editId) await api.put(`/funds/expenses/${editId}`, payload);
-      else await api.post("/funds/expenses", payload);
+      else { await api.post("/funds/expenses", payload); writeHint("exp_last", { project_id: form.project_id, category: form.category }); }
       closeForm(); load();
     } catch (e) { setErr(apiError(e)); }
   }
@@ -304,7 +316,7 @@ const EMPTY = { project_id: projects[0]?.id || "", category: "인건비", subcat
             <th {...sort.th("amount")} style={{ width: 104 }}>금액{sort.mark("amount")}</th>
             <th className="hide-sm" style={{ width: 64 }}>증빙</th>
             {approvalOn && <th {...sort.th("status")} style={{ width: 78 }}>상태{sort.mark("status")}</th>}
-            <th style={{ width: 124 }}>처리</th>
+            <th style={{ width: isAdmin ? 196 : 124 }}>처리</th>
           </tr></thead>
           <tbody>
             {shown.map((x) => (
@@ -323,6 +335,7 @@ const EMPTY = { project_id: projects[0]?.id || "", category: "인건비", subcat
                   {approvalOn && isAdmin && x.status === "승인"
                     && <><button className="btn primary sm" data-testid={`e-pay-${x.id}`} onClick={() => payExpense(x)}>지급 처리</button>{" "}</>}
                   {(x.by_id === me?.id || isAdmin) && <button className="btn ghost sm" data-testid={`e-edit-${x.id}`} onClick={() => editExpense(x)}>수정</button>}
+                  {isAdmin && <>{" "}<button className="btn ghost sm" data-testid={`e-copy-${x.id}`} title="같은 내용으로 오늘 날짜 새 등록(증빙은 새로)" onClick={() => copyExpense(x)}>복제</button></>}
                 </td>
               </tr>
             ))}

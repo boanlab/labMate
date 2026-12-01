@@ -4,6 +4,8 @@
 // 주간·월간 보고를 쓸 때 "지난주에 뭐 했더라"를 기억으로 되짚지 않아도 되게,
 // 이 기록을 기간별로 묶어 보고서 초안으로 만들어 준다.
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { plainToHtml } from "../ui/html";
 
 import { api, apiError } from "../api/client";
 import { todayKST } from "../lib/date";
@@ -137,6 +139,12 @@ export default function Daily() {
     const n = rows.length, d = rows.filter((l) => l.done).length;
     return `${head}\n\n${body}\n\n합계: ${n}건 중 완료 ${d}건 · 진행 중 ${n - d}건`;
   }
+  // 보고 초안을 결재 기안으로 — 복사·화면 이동·붙여넣기·제목 입력을 한 번에(유형·제목·본문이 채워진 새 기안이 열린다)
+  const nav = useNavigate();
+  function toApproval() {
+    const kind = span === "week" ? "주간" : "월간";
+    nav("/approvals", { state: { draft: { type: `${kind}보고`, title: `${kind} 업무 보고 (${range[0]} ~ ${range[1]})`, body: plainToHtml(report) } } });
+  }
   function makeReport() {
     const t = buildReport();
     setReport(t);
@@ -233,13 +241,14 @@ export default function Daily() {
             <textarea value={report} onChange={(e) => setReport(e.target.value)} data-testid="daily-report-out"
               style={{ width: "100%", minHeight: 220, fontFamily: "inherit" }} aria-label="보고서 초안" />
             <div className="field-head">
-              <span className="muted small">그대로 결재 기안·주간보고에 붙여 넣으세요</span>
+              <span className="muted small">고친 뒤 결재로 올리거나 복사해 쓰세요</span>
               <MentorButton feature="report" label="멘토 점검" collect={() => ({
                 title: `${span === "week" ? "주간" : "월간"} 업무 보고 (${range[0]} ~ ${range[1]})`,
                 body: report,
                 context: { 기간: `${range[0]} ~ ${range[1]}` },
               })} onApply={(t) => setReport(t)} />
               <button className="btn ghost sm" onClick={() => navigator.clipboard.writeText(report).catch(() => setErr("복사하지 못했습니다"))}>복사</button>
+              <button className="btn primary sm" data-testid="daily-to-approval" onClick={toApproval} disabled={!report.trim()}>결재로 올리기</button>
             </div>
           </>
         )}

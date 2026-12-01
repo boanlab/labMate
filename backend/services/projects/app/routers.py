@@ -611,6 +611,7 @@ def list_notes(user: CurrentUser = Depends(get_current_user), db: Session = Depe
 @router.post("/notes", response_model=schemas.NotePageOut, status_code=201)
 def create_note(body: schemas.NotePageIn, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
     data = body.model_dump()
+    parent = None
     if data.get("parent_id"):                                      # 남의 노트 밑에 몰래 붙이지 못하게
         parent = db.get(NotePage, data["parent_id"])
         if not parent or not _note_visible(user, parent):
@@ -620,7 +621,9 @@ def create_note(body: schemas.NotePageIn, user: CurrentUser = Depends(get_curren
         data["sort"] = (max((s.sort for s in sibs), default=0) + 1)
     p = NotePage(owner_id=user.id, updated_by=user.id, **data)
     db.add(p); db.flush()
-    notify(db, recipients=p.share_uids or [], kind="note", title="연구노트 공유",
+    # 상위 노트에서 이미 공유받던 사람에게는 하위 페이지마다 다시 알리지 않는다(날짜별 실험 기록이 매일 알림이 되지 않게)
+    already = set(parent.share_uids or []) if parent else set()
+    notify(db, recipients=[u for u in (p.share_uids or []) if u not in already], kind="note", title="연구노트 공유",
            body=f"{user.name}님이 연구노트 '{p.title}'을(를) 회원님과 공유했습니다", link=f"/notes?open={p.id}",
            actor=user, ref_id=p.id)
     db.commit(); db.refresh(p)
