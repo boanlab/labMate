@@ -213,7 +213,7 @@ async def list_members(ctx: Ctx, a: dict):
     return out
 
 
-NOTIF_SVCS = ("projects", "boards", "attendance", "funds")
+NOTIF_SVCS = ("projects", "boards", "attendance", "funds", "resource")
 
 
 @tool("get_notifications", "알림", "내 알림(결재 요청·업무 배정·마감 임박·공지 등)을 모아 보여 준다. id 는 mark_notifications_read 에 쓴다.",

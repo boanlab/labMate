@@ -16,6 +16,7 @@ from .masters import DEFAULTS
 from labmate_common.audit import make_audit_router
 from labmate_common.tenancy import OrgMiddleware
 from labmate_common.dataadmin import make_data_admin_router
+from labmate_common.notifications import Notification, make_notifications_router  # noqa: F401 — 예약 변경·취소 알림
 from .routers import router
 
 
@@ -50,3 +51,4 @@ app.include_router(router)
 app.include_router(make_data_admin_router("resource"))
 app.include_router(make_audit_router("resource"))
 app.include_router(make_config_router(DEFAULTS))
+app.include_router(make_notifications_router())

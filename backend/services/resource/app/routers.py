@@ -13,6 +13,7 @@ from labmate_common.audit import record
 from labmate_common.configstore import get_setting
 from labmate_common.db import get_db
 from labmate_common.deps import CurrentUser, get_current_user
+from labmate_common.notifications import notify
 
 from . import schemas
 from .masters import DEFAULTS
@@ -273,6 +274,12 @@ def create_booking(body: schemas.BookingIn, user: CurrentUser = Depends(get_curr
     return bk
 
 
+def _when(bk: Booking) -> str:
+    if bk.end_date and bk.end_date > bk.date:
+        return f"{bk.date}~{bk.end_date}"
+    return f"{bk.date} {bk.start}~{bk.end}" if bk.start else f"{bk.date} 종일"
+
+
 def _can_edit_booking(user: CurrentUser, bk: Booking) -> bool:
     """예약은 본인 또는 조정 권한자(지도교수·행정·위임)만 수정·삭제 — 세미나실 겹침 조정은 행정·랩장이 맡는다."""
     return bk.by_id == user.id or user.role in ("prof", "staff") or bool(user.delegated_admin)
@@ -293,10 +300,15 @@ def update_booking(bid: str, body: schemas.BookingIn, user: CurrentUser = Depend
     _validate_booking(db, body, check_resource=body.resource != bk.resource)   # 기존 자원은 목록에서 빠졌어도 유지 허용
     if (why := _clash(db, body, skip_id=bid)):
         raise HTTPException(400, why)
+    was = _when(bk)
     for k, v in body.model_dump().items():
         setattr(bk, k, v)
     if bk.by_id != user.id:
         record(db, user, "남의 예약 수정", bk.resource, f"{bk.date} {bk.start}~{bk.end} · 예약자 {bk.by_id}")
+        # 조정 권한자(교수·행정·위임)가 남의 예약을 옮기면 예약자에게 — 모르면 당일에야 자리가 없는 것을 안다
+        notify(db, recipients=[bk.by_id], kind="booking", title="예약 변경",
+               body=f"{user.name}님이 {bk.resource} 예약을 {was} → {_when(bk)}(으)로 바꿨습니다", link="/booking",
+               actor=user, ref_id=bk.id)
     db.commit(); db.refresh(bk)
     return bk
 
@@ -312,6 +324,9 @@ def delete_booking(bid: str, user: CurrentUser = Depends(get_current_user), db: 
         raise HTTPException(409, "이미 끝난 예약은 지울 수 없습니다(사용 이력)")
     if bk.by_id != user.id:
         record(db, user, "남의 예약 삭제", bk.resource, f"{bk.date} {bk.start}~{bk.end} · 예약자 {bk.by_id}")
+        notify(db, recipients=[bk.by_id], kind="booking", title="예약 취소",
+               body=f"{user.name}님이 {bk.resource} 예약({_when(bk)})을 취소했습니다", link="/booking",
+               actor=user, ref_id=bk.id)
     bk.deleted_at = datetime.now(timezone.utc)     # 다른 데이터처럼 소프트삭제(이력 보존)
     db.commit()
 
