@@ -1293,7 +1293,7 @@ async def update_event(ctx: Ctx, a: dict):
     return {"updated": pick(r, "id", "title", "date", "end_date", "time", "scope")}
 
 
-@tool("delete_event", "일정 삭제", "일정을 지운다(수정 권한과 같은 범위). 구성원 일정이면 참석자에게 알림이 간다. 실행 전 사용자에게 확인받을 것.",
+@tool("delete_event", "일정 삭제", "일정을 지운다(수정 권한 범위 + 만든 사람). 구성원 일정이면 참석자에게 알림이 간다. 실행 전 사용자에게 확인받을 것.",
       {"event_id": S("일정 id")}, ["event_id"], read_only=False, destructive=True)
 async def delete_event(ctx: Ctx, a: dict):
     eid = a["event_id"]

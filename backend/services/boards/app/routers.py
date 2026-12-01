@@ -509,6 +509,11 @@ def _can_edit_event(user: CurrentUser, e: Event) -> bool:
     return False
 
 
+def _can_delete_event(user: CurrentUser, e: Event) -> bool:
+    """삭제는 수정 범위 + 만든 사람(전체 구성원 일정도 올린 사람은 거둘 수 있다)."""
+    return _can_edit_event(user, e) or e.by_id == user.id
+
+
 @router.put("/events/{eid}", response_model=schemas.EventOut)
 def update_event(eid: str, body: schemas.EventIn, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
     e = db.get(Event, eid)
@@ -533,7 +538,7 @@ def update_event(eid: str, body: schemas.EventIn, user: CurrentUser = Depends(ge
 @router.delete("/events/{eid}", status_code=204)
 def delete_event(eid: str, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
     e = db.get(Event, eid)
-    if e and _can_edit_event(user, e):
+    if e and _can_delete_event(user, e):
         if e.scope == "구성원 선택":
             notify(db, recipients=e.attendees or [], kind="event", title="일정 삭제",
                    body=f"{user.name}님이 '{e.title}' 일정을 삭제했습니다", link="/calendar",

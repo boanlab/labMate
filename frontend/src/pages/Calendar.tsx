@@ -74,11 +74,13 @@ export default function Calendar() {
   const { me } = useAuth();
   const today = new Date();
   const EVTYPES = names(useConfig<any[]>("event_types", ["업무", "회의", "마감", "출장", "개인", "기타"]));
-  // 일정 수정/삭제: 교수·행정은 전부 / 개인=작성자 / 구성원 선택=참석(담당)자 / 전체 구성원=관리자만
+  // 일정 수정: 교수·행정은 전부 / 개인=작성자 / 구성원 선택=참석(담당)자 / 전체 구성원=관리자만
+  // 삭제: 수정 범위 + 만든 사람(전체 구성원 일정도 올린 사람은 지울 수 있다) — boards 와 같은 규칙
   const isMgr = !!me && (["prof", "staff"].includes(me.role) || !!me.delegated_admin);
   const canEditEvent = (e: Item) => isMgr
     || (e.scope === "개인" && e.by_id === me?.id)
     || (e.scope === "구성원 선택" && (e.attendees || []).includes(me?.id || ""));
+  const canDeleteEvent = (e: Item) => canEditEvent(e) || (!!me && e.by_id === me.id);
   const [items, setItems] = useState<Item[]>([]);
   const [users, setUsers] = useState<any[]>([]);
   const [err, setErr] = useState("");
@@ -385,8 +387,8 @@ export default function Calendar() {
                         {e.end && e.start && e.end > e.start && <div className="muted small" style={{ marginTop: 4 }}>📅 {e.start} ~ {e.end}</div>}
                         {e.attendees && e.attendees.length > 0 && <div className="muted small" style={{ marginTop: 4 }}>👥 {e.attendees.map((id) => uname(id) || id.slice(0, 6)).join(", ")}</div>}
                       </div>
-                      {e.src === "event" && canEditEvent(e) && <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
-                        <button className="btn ghost sm" data-testid={`ev-edit-${e.id}`} onClick={() => editEvent(e)}>수정</button>
+                      {e.src === "event" && canDeleteEvent(e) && <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+                        {canEditEvent(e) && <button className="btn ghost sm" data-testid={`ev-edit-${e.id}`} onClick={() => editEvent(e)}>수정</button>}
                         <button className="btn ghost sm" data-testid={`ev-del-${e.id}`} onClick={() => delEvent(e.id)}>삭제</button>
                       </div>}
                     </div>
