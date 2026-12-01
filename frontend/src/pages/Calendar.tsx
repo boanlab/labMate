@@ -13,7 +13,7 @@ import HtmlEditor from "../ui/HtmlEditorLazy";
 import { MentorButton } from "../ui/Mentor";
 import { safeLink } from "../lib/safeUrl";
 
-interface Item { id: string; title: string; date: string; time?: string; type: string; scope?: string; detail?: string; link?: string; attendees?: string[]; start?: string; end?: string; src: string; recurring?: boolean; by_id?: string; }
+interface Item { id: string; title: string; date: string; time?: string; type: string; scope?: string; detail?: string; link?: string; attendees?: string[]; start?: string; end?: string; src: string; recurring?: boolean; by_id?: string; repeat?: string; until?: string; seriesDate?: string; seriesEnd?: string; }
 const SCOPES = ["개인", "전체 구성원", "구성원 선택"];
 const REPEATS = ["없음", "매주", "격주", "매월"];
 const LAYERS = ["업무", "회의", "마감", "예약", "출장", "휴가", "개인", "기타"];
@@ -117,7 +117,8 @@ export default function Calendar() {
       const evs = (await api.get<any[]>("/boards/events")).data;
       evs.forEach((e) => {
         const span = e.end_date && e.end_date > e.date ? eachDay(e.date, e.end_date) : [e.date];
-        span.forEach((d) => out.push({ id: e.id, title: e.title, date: d, time: e.time, type: e.type, scope: e.scope, detail: e.detail, link: e.link, attendees: e.attendees, start: e.date, end: e.end_date || "", src: "event", recurring: e.recurring, by_id: e.by_id }));
+        span.forEach((d) => out.push({ id: e.id, title: e.title, date: d, time: e.time, type: e.type, scope: e.scope, detail: e.detail, link: e.link, attendees: e.attendees, start: e.date, end: e.end_date || "", src: "event", recurring: e.recurring, by_id: e.by_id,
+          repeat: e.repeat || "없음", until: e.until || "", seriesDate: e.series_date || e.date, seriesEnd: e.end_date || "" }));
       });
       try {
         const lvs = (await api.get<any[]>("/attendance/leaves/approved")).data;
@@ -205,7 +206,12 @@ export default function Calendar() {
   }
   function openNew(date?: string) { setForm({ ...empty, date: date || empty.date }); setDayModal(null); setAdding(true); setDetail(""); }
   function editEvent(it: Item) {
-    setForm({ id: it.id, title: it.title, date: it.start || it.date, end: it.end || "", time: it.time || "", type: it.type, scope: it.scope || "개인", attendees: it.attendees || [], link: it.link || "", repeat: "없음", until: "" });
+    // 반복 일정은 누른 회차가 아니라 시리즈 전체를 고친다 — 시작일·반복·종료일을 그대로 싣는다.
+    // (예전엔 반복을 '없음'으로, 시작일을 그 회차로 바꿔 보내 장소 하나만 고쳐도 반복이 풀리고 지난 회차가 사라졌다)
+    const rec = !!it.repeat && it.repeat !== "없음";
+    setForm({ id: it.id, title: it.title, date: rec ? (it.seriesDate || it.date) : (it.start || it.date), end: rec ? (it.seriesEnd || "") : (it.end || ""),
+      time: it.time || "", type: it.type, scope: it.scope || "개인", attendees: it.attendees || [], link: it.link || "",
+      repeat: it.repeat || "없음", until: it.until || "" });
     setDayModal(null); setAdding(true); setDetail(it.detail || "");
   }
 
@@ -252,6 +258,7 @@ export default function Calendar() {
             {form.repeat !== "없음" && (
               <div style={{ gridColumn: "1 / -1", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0 14px" }}>
                 <div><label htmlFor={`${uid}-8`}>반복 종료일</label><input id={`${uid}-8`} data-testid="ev-until" type="date" value={form.until} onChange={(e) => setForm({ ...form, until: e.target.value })} /></div>
+                {form.id && <div className="muted small" data-testid="ev-series-note" style={{ alignSelf: "end", paddingBottom: 10 }}>반복 일정은 모든 회차가 함께 바뀝니다(시작일은 첫 회차).</div>}
               </div>
             )}
             {form.scope === "구성원 선택" && (

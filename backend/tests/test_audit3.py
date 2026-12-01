@@ -52,4 +52,13 @@ a = c4.post("/approvals", json={"type":"일반","title":"t","content":"","approv
 check("B1: 결재 첨부의 외부 주소 제거", a["files"] == [])
 n = c4.post("/notices", json={"title":"t","link":"https://ok.example/x"}, headers=PF).json()
 check("B1: 정상 http(s) 링크는 유지", n["link"] == "https://ok.example/x")
+# 반복 일정: 회차마다 시리즈 시작일(series_date)·반복·종료일을 함께 내려 — 화면이 회차를 고쳐도 시리즈를 지킨다
+ev = c4.post("/events", json={"title":"랩 세미나","date":"2026-11-02","time":"10:00","type":"회의","scope":"개인","repeat":"매주","until":"2026-12-28"}, headers=PF).json()
+occ = [e for e in c4.get("/events", headers=PF).json() if e["id"] == ev["id"]]
+check("반복 일정: 회차마다 series_date·repeat·until", len(occ) > 3 and all(e["series_date"] == "2026-11-02" and e["repeat"] == "매주" and e["until"] == "2026-12-28" for e in occ))
+# 화면이 회차(3번째)를 눌러 장소만 고치는 것과 같은 요청 — 시리즈 값 그대로
+o = occ[2]
+c4.put(f"/events/{ev['id']}", json={"title":"랩 세미나(6층)","date":o["series_date"],"time":"10:00","type":"회의","scope":"개인","repeat":o["repeat"],"until":o["until"],"detail":"","link":"","attendees":[]}, headers=PF)
+occ2 = [e for e in c4.get("/events", headers=PF).json() if e["id"] == ev["id"]]
+check("반복 일정 수정 후에도 반복·첫 회차 유지", len(occ2) == len(occ) and occ2[0]["date"] == "2026-11-02" and all(e["title"] == "랩 세미나(6층)" for e in occ2))
 print(f"\n{h.n} checks passed")

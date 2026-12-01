@@ -32,6 +32,15 @@ def _parse(v) -> date | None:
         return None
 
 
+def _stage(left: int, near: int) -> str:
+    """리마인더 단계 — 알림 id 에 붙여 단계가 바뀌면 종에 다시 '안 읽음'으로 뜨게 한다.
+
+    id 가 고정이면 종을 한 번 연 뒤로는 마감이 다가오거나 지나도 다시 뜨지 않았다(종을 열면 모두 읽음 처리).
+    날마다 바뀌는 D-n 을 그대로 쓰면 매일 새로 뜨므로 단계로 묶는다: 다가옴 → 임박(near 일 이내) → 지남.
+    """
+    return "over" if left < 0 else ("near" if left <= near else "soon")
+
+
 def derive(user: CurrentUser, db: Session) -> list[Derived]:
     today = datetime.now(KST).date()
     out: list[Derived] = []
@@ -49,7 +58,7 @@ def derive(user: CurrentUser, db: Session) -> list[Derived]:
         if left > TASK_DUE_DAYS:
             continue
         title = f"업무 마감 D-{left}" if left >= 0 else f"업무 마감 {-left}일 지남"
-        out.append(Derived(id=f"td-{t.id}", kind="task", title=title,
+        out.append(Derived(id=f"td-{t.id}-{_stage(left, 1)}", kind="task", title=title,
                            body=t.title, link=f"{'/grants' if live[t.project_id] == 'grant' else '/projects'}?open={t.project_id}", ref_id=t.id))
 
     # 내가 책임자·실무담당·참여자인 과제의 마일스톤 마감 — 과제 일정의 큰 마디라 업무보다 조금 일찍(14일) 알린다.
@@ -66,7 +75,7 @@ def derive(user: CurrentUser, db: Session) -> list[Derived]:
         if left > MS_DUE_DAYS:
             continue
         title = f"마일스톤 D-{left}" if left >= 0 else f"마일스톤 {-left}일 지남"
-        out.append(Derived(id=f"ms-{m.id}", kind="project", title=title, body=f"{p.code} · {m.name}",
+        out.append(Derived(id=f"ms-{m.id}-{_stage(left, 3)}", kind="project", title=title, body=f"{p.code} · {m.name}",
                            link=f"{'/grants' if p.kind == 'grant' else '/projects'}?open={p.id}", ref_id=m.id))
 
     if user.role not in MANAGER and not user.delegated_admin:
@@ -84,12 +93,13 @@ def derive(user: CurrentUser, db: Session) -> list[Derived]:
             continue
         if left > NOTICE_DAYS:
             continue
-        out.append(Derived(id=f"gd-{p.id}", kind="project", title=f"연구과제 종료 D-{left}",
+        out.append(Derived(id=f"gd-{p.id}-{_stage(left, 7)}", kind="project", title=f"연구과제 종료 D-{left}",
                            body=f"{p.code} · {p.name}", link=f"/grants?open={p.id}", ref_id=p.id))
     # 학생이 올린 실적 중 확인을 기다리는 것
     waiting = list(db.scalars(select(Publication).where(Publication.confirmed.is_(False))))
     if waiting:                                     # (위에서 교수·행정·위임만 남았다)
-        out.append(Derived(id="pub-wait", kind="project", title=f"실적 확인 대기 {len(waiting)}건",
+        # 건수를 id 에 — 새 실적이 올라오면 다시 뜬다
+        out.append(Derived(id=f"pub-wait-{len(waiting)}", kind="project", title=f"실적 확인 대기 {len(waiting)}건",
                            body=", ".join(w.title for w in waiting[:2]) + (" 외" if len(waiting) > 2 else ""),
                            link="/publications?filter=wait", ref_id="pub-wait"))
     return out

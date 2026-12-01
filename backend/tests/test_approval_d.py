@@ -46,7 +46,7 @@ with S2_() as d:
     check("품의 승인 → 작성중 초안 1건(중복 없음)", len(rows) == 1 and rows[0].status == "작성중" and rows[0].by_id == "" and rows[0].category == "장비비")
 import importlib; fd = importlib.import_module("app.derived")
 from labmate_common.deps import CurrentUser
-with S2_() as d: check("행정 알림: 품의 집행 초안", any(x.id == "exp-req" for x in fd.derive(CurrentUser(id="st", role="staff", name="st"), d)))
+with S2_() as d: check("행정 알림: 품의 집행 초안", any(x.id.startswith("exp-req") for x in fd.derive(CurrentUser(id="st", role="staff", name="st"), d)))
 eid = rows[0].id
 r = c2.put(f"/expenses/{eid}", json={"project_id":"G","category":"장비비","title":"GPU","amount":3000000,"claim_date":today.isoformat(),"files":[{"name":"r.pdf","url":"/uploads/a/r.pdf"}]}, headers=ST)
 check("행정이 고치면 초안을 맡음", r.status_code == 200 and r.json()["by_id"] == "st")
