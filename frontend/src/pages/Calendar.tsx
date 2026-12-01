@@ -76,12 +76,12 @@ export default function Calendar() {
   const printing = usePrinting();   // 인쇄 중에는 날짜 칸의 일정을 모두
   const today = new Date();
   const EVTYPES = names(useConfig<any[]>("event_types", ["업무", "회의", "마감", "출장", "개인", "기타"]));
-  // 일정 수정: 교수·행정은 전부 / 개인=작성자 / 구성원 선택=참석(담당)자 / 전체 구성원=관리자만
+  // 일정 수정: 교수·행정은 전부 / 개인=작성자 / 구성원 선택=참석(담당)자·작성자 / 전체 구성원=관리자만
   // 삭제: 수정 범위 + 만든 사람(전체 구성원 일정도 올린 사람은 지울 수 있다) — boards 와 같은 규칙
   const isMgr = !!me && (["prof", "staff"].includes(me.role) || !!me.delegated_admin);
   const canEditEvent = (e: Item) => isMgr
     || (e.scope === "개인" && e.by_id === me?.id)
-    || (e.scope === "구성원 선택" && (e.attendees || []).includes(me?.id || ""));
+    || (e.scope === "구성원 선택" && ((e.attendees || []).includes(me?.id || "") || e.by_id === me?.id));
   const canDeleteEvent = (e: Item) => canEditEvent(e) || (!!me && e.by_id === me.id);
   const [items, setItems] = useState<Item[]>([]);
   const [users, setUsers] = useState<any[]>([]);

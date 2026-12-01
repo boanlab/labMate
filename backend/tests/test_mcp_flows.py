@@ -179,6 +179,82 @@ check("검색: 남의 비공개 노트는 안 걸림", "실험 1일차" not in s
 brief = s1.call("my_briefing")
 check("브리핑", isinstance(brief, dict))
 
+# ── 회의록: 참석자·행정도 수정, 삭제는 작성자·교수 ──
+mt = s1.call("create_meeting", title="주간 회의", date="2026-11-24", attendee_ids=["s2"], decisions="안건 1")["created"]
+check("참석자도 회의록 수정", s2.call("update_meeting", meeting_id=mt["id"], decisions="안건 2 추가")["updated"]["title"] == "주간 회의")
+check("행정도 회의록 수정", st.call("update_meeting", meeting_id=mt["id"], title="주간 회의(정리)")["updated"]["title"] == "주간 회의(정리)")
+ms.user("s3", "under", "한학부")
+s3 = ms.Client("s3")
+mt2 = s1.call("create_meeting", title="소규모 회의", date="2026-11-24", attendee_ids=["s2"])["created"]
+check("참석자 아닌 학생은 수정 거절(또는 안 보임)", any(k in s3.fail("update_meeting", meeting_id=mt2["id"], title="x") for k in ("HTTP 403", "찾을 수 없")))
+check("참석자는 회의록 삭제 거절", "HTTP 403" in s2.fail("delete_item", target="meeting", target_id=mt["id"]))
+check("행정도 남의 회의록 삭제는 거절", "HTTP 403" in st.fail("delete_item", target="meeting", target_id=mt["id"]))
+check("작성자는 회의록 삭제", s1.call("delete_item", target="meeting", target_id=mt["id"]) == "회의록 '주간 회의(정리)'을(를) 지웠습니다.")
+
+# ── 구성원 선택 일정: 만든 사람도 수정 ──
+gv = s1.call("create_event", title="논문 리뷰", date="2026-12-08", scope="구성원 선택", attendee_ids=["s2"])["created"]
+check("구성원 선택 일정: 참석자 아닌 작성자도 수정", s1.call("update_event", event_id=gv["id"], time="15:00")["updated"]["time"] == "15:00")
+check("구성원 선택 일정: 참석자 수정", s2.call("update_event", event_id=gv["id"], title="논문 리뷰(변경)")["updated"]["title"] == "논문 리뷰(변경)")
+check("구성원 선택 일정: 관계없는 학생은 보이지도 않음", "찾을 수 없" in s3.fail("update_event", event_id=gv["id"], title="x"))
+
+# ── 활동 프로젝트: 구성원 누구나 보고 업무를 더하고 맡는다(연구과제는 그대로 참여자만) ──
+check("남이 만든 활동 프로젝트도 목록에 보임", any(x["id"] == act["id"] for x in s1.call("list_projects")))
+at = s1.call("create_task", project_id=act["id"], title="자료 조사", assignee_id="s3")["created"]
+check("비참여 학생이 활동 프로젝트에 업무 추가·다른 학생에게 배정", at["assignee_id"] == "s3")
+check("배정받은 학생 업무 목록에 보임", any(x["title"] == "자료 조사" for x in s3.call("list_tasks")))
+check("연구과제는 비참여자에게 배정 거절", "HTTP 400" in s1.fail("create_task", project_id=pid, title="x", assignee_id="s3"))
+check("연구과제는 비참여자에게 안 보임", "HTTP 404" in s3.fail("get_project", project_id=pid))
+check("관리자에게는 업무 도구 없음(그대로)", "create_task" not in ad.names())
+
+# ── 게시판 관리 삭제: 행정·위임도 ──
+p1 = s1.call("create_post", category="자유", title="내릴 글")["created"]
+s2.call("add_comment", post_id=p1["id"], text="부적절한 댓글")
+s2.call("add_comment", post_id=p1["id"], text="평범한 댓글")
+cm_ = {c["text"]: c["id"] for c in s1.call("get_post", post_id=p1["id"])["comments"]}
+check("학생은 남의 댓글 삭제 거절", "HTTP 403" in s3.fail("delete_comment", post_id=p1["id"], comment_id=cm_["평범한 댓글"]))
+check("위임 학생이 남의 댓글 삭제", dl.call("delete_comment", post_id=p1["id"], comment_id=cm_["부적절한 댓글"])["comments_left"] == 1)
+check("행정에게도 댓글 삭제 도구", "delete_comment" in st.names())
+check("행정이 남의 게시글 삭제", "내릴 글" in st.call("delete_item", target="post", target_id=p1["id"]))
+
+# ── delete_item ──
+tk = s1.call("create_task", project_id=pid, title="지울 업무")["created"]
+check("남의 업무 삭제 거절", any(k in s2.fail("delete_item", target="task", target_id=tk["id"]) for k in ("HTTP 403", "찾을 수 없")))
+check("내가 만든 업무 삭제", s1.call("delete_item", target="task", target_id=tk["id"]) == "업무 '지울 업무'을(를) 지웠습니다.")
+check("지운 업무는 목록에서 빠짐", all(x["title"] != "지울 업무" for x in s1.call("list_tasks", scope="all", include_done=True)))
+check("없는 id 는 찾을 수 없다고(조용히 성공하지 않음)", "찾을 수 없" in s1.fail("delete_item", target="task", target_id="nope"))
+ml = next(m for m in s1.call("get_project", project_id=pid)["milestones"] if m["name"] == "중간보고")
+check("마일스톤 삭제", "중간보고" in s1.call("delete_item", target="milestone", target_id=ml["id"]))
+nn = s1.call("write_note", title="지울 노트")["created"]
+check("남의 노트는 찾을 수 없음", "찾을 수 없" in s2.fail("delete_item", target="note", target_id=nn["id"]))
+check("내 노트 삭제", "지울 노트" in s1.call("delete_item", target="note", target_id=nn["id"]))
+check("확인(잠금)된 노트는 삭제 거절", "HTTP 409" in s1.fail("delete_item", target="note", target_id=n["id"]))
+dlg = s1.call("add_daily_log", title="지울 기록")["created"]
+check("남의 일일 기록 삭제 거절", "HTTP 404" in s2.fail("delete_item", target="daily_log", target_id=dlg["id"]))
+check("내 일일 기록 삭제", "지웠습니다" in s1.call("delete_item", target="daily_log", target_id=dlg["id"]))
+pb = s1.call("add_publication", kind="논문", title="지울 실적", author_uids=["s1"])["created"]
+check("확인 전 내 실적 삭제", "지울 실적" in s1.call("delete_item", target="publication", target_id=pb["id"]))
+gl = s1.call("create_goal", title="지울 목표")["created"]
+check("남의 목표 삭제 거절", any(k in s2.fail("delete_item", target="goal", target_id=gl["id"]) for k in ("HTTP 403", "찾을 수 없")))
+check("내 목표 삭제", "지울 목표" in s1.call("delete_item", target="goal", target_id=gl["id"]))
+ps = s1.call("create_post", category="자유", title="지울 글")["created"]
+check("남의 게시글 삭제 거절(학생)", "HTTP 403" in s2.fail("delete_item", target="post", target_id=ps["id"]))
+check("교수는 남의 게시글 삭제", "지울 글" in pf.call("delete_item", target="post", target_id=ps["id"]))
+nc = pf.call("create_notice", title="지울 공지")["created"]
+check("학생은 공지 삭제 거절", "HTTP 403" in s1.fail("delete_item", target="notice", target_id=nc["id"]))
+check("교수 공지 삭제", "지울 공지" in pf.call("delete_item", target="notice", target_id=nc["id"]))
+ad1 = s1.call("create_approval", type="일반보고", title="지울 보고", approver_ids=["pf"])["created"]
+check("결재 전 내 문서 삭제(문서번호로)", "지울 보고" in s1.call("delete_item", target="approval", target_id=ad1["doc_no"]))
+check("삭제한 문서는 교수 결재함에서 빠짐", "지울 보고" not in str(pf.call("list_approvals")))
+check("결재가 끝난 문서는 삭제 거절", "HTTP 409" in s1.fail("delete_item", target="approval", target_id=ap["doc_no"]))
+ms.pump()                                                     # 과제 기간 → funds 연차 구간
+r = ms.svc["funds"].post("/budgets/set", json={"project_id": pid, "category": "재료비", "allocated": 1_000_000}, headers=ms.H("pf"))
+check("예산 편성(준비)", r.status_code == 200)
+ex = dl.call("create_expense", project_id=pid, category="재료비", title="지울 소모품", amount=10000)
+ex_id = ex["created"]["id"] if "created" in ex else ex["id"]
+check("학생에게는 집행 건이 안 보임(삭제 불가)", "찾을 수 없" in s2.fail("delete_item", target="expense", target_id=ex_id))
+check("작성 중인 내 집행 건 삭제(위임)", "지울 소모품" in dl.call("delete_item", target="expense", target_id=ex_id))
+check("모르는 대상", "지울 수 없는 대상" in s1.fail("delete_item", target="user", target_id="pf"))
+
 try:
     ad.call("attendance")
     check("관리자 출퇴근 도구 숨김", False)
