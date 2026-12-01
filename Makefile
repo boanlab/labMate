@@ -166,6 +166,10 @@ reset: ## ⚠ 모든 데이터 삭제 후 관리자만 재시드(백업 먼저 �
 	@echo "초기화 완료 — 관리자(admin@example.com)만 재시드됨"
 
 ## ─── 검증 ───
+.PHONY: test
+test: ## 백엔드 단위 테스트(메모리 SQLite, 스택 불필요) — 인자: T="att sync" 로 일부만
+	@python3 backend/tests/run.py $(T)
+
 .PHONY: qa
 qa: ## 회귀 검증 실행(실제 브라우저) — 스택이 떠 있어야 한다
 	@cd qa && [ -d node_modules ] || npm ci --no-audit --no-fund
