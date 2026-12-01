@@ -1,21 +1,35 @@
 import { newBrowser, newPage, uiLogin, settle, shot } from "./lib.mjs";
-import { PERSONAS, BASE } from "./personas.mjs";
+import { PERSONAS, BASE, PW, login, j } from "./personas.mjs";
 import { clickBtn } from "./helpers.mjs";
 const b = await newBrowser();
 const P = Object.fromEntries(PERSONAS.map((p) => [p.key, p]));
 let pass = 0, fail = 0;
 const chk = (ok, label, detail) => { ok ? pass++ : fail++; console.log(`${ok ? "✅" : "❌"} ${label}${detail ? "\n     " + detail : ""}`); };
 
-// 1) 모바일에서 연구비집행 수정·삭제 가능
+// 1) 모바일에서 연구비집행 수정·삭제 가능 — 행의 '수정'으로 폼을 열고, 삭제는 폼 안에 있다
+//    (검증용 과제·예산·집행을 직접 만든다 — 기존 집행 내역에 기대면 데이터가 없는 환경에서 실패했다)
 {
+  const HD = { Authorization: `Bearer ${(await login(P.deleg.email, PW)).access}` };
+  const kd = (d) => new Date(Date.now() + 9 * 3600e3 + d * 864e5).toISOString().slice(0, 10);
+  const tag = "BX" + Date.now().toString(36);
+  const pj = (await j(`${BASE}/api/projects/projects`, { method: "POST", headers: HD, body: JSON.stringify({ kind: "grant", code: tag, name: "모바일 집행 검증", start: kd(-30), end: kd(300), meta: { year_start: kd(-30), year_end: kd(300) } }) })).body;
+  let ex = null;
+  for (let k = 0; k < 15 && !ex; k++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    if ((await j(`${BASE}/api/funds/budgets/set`, { method: "POST", headers: HD, body: JSON.stringify({ project_id: pj.id, category: "재료비", allocated: 1000000, reason: "검증" }) })).ok)
+      ex = (await j(`${BASE}/api/funds/expenses`, { method: "POST", headers: HD, body: JSON.stringify({ project_id: pj.id, category: "재료비", subcategory: "", title: `${tag} 모바일`, claim_date: kd(0), amount: 1000, files: [] }) })).body;
+  }
   const { ctx, page } = await newPage(b, { w: 390, h: 844 });
   await uiLogin(page, P.deleg.email);
   await page.goto(BASE + "/expenses"); await settle(page, 800);
-  const acts = await page.evaluate(() => {
-    const tr = document.querySelector("table tbody tr");
-    return tr ? [...tr.querySelectorAll("button")].filter((e) => e.offsetParent !== null).map((e) => e.textContent.trim()) : [];
-  });
-  chk(acts.includes("수정") && acts.includes("삭제"), "모바일(390px) 연구비집행 수정·삭제 노출", `행 내 조작: ${JSON.stringify(acts)}`);
+  const edit = page.locator(`[data-testid="e-edit-${ex?.id}"]`);
+  const box = await edit.boundingBox().catch(() => null);
+  chk(!!box && box.x >= 0 && box.x + box.width <= 390, "모바일(390px) 연구비집행 행의 '수정'이 화면 안", JSON.stringify(box));
+  if (box) { await edit.click(); await settle(page, 500); }
+  const del = await page.locator('[data-testid="exp-del"]').boundingBox().catch(() => null);
+  chk(!!del && del.x + del.width <= 390, "모바일 연구비집행 수정 폼 안에 '삭제'", JSON.stringify(del));
+  if (ex?.id) await j(`${BASE}/api/funds/expenses/${ex.id}`, { method: "DELETE", headers: HD });
+  if (pj?.id) await j(`${BASE}/api/projects/projects/${pj.id}`, { method: "DELETE", headers: { Authorization: `Bearer ${(await login(P.prof.email, PW)).access}` } });
   const ov = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   chk(ov <= 1, "모바일 연구비집행 가로 오버플로 없음", `초과 ${ov}px`);
   await shot(page, "fix-expenses-mobile");
