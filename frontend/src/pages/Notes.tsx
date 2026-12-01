@@ -155,7 +155,11 @@ export default function Notes() {
 
   async function create(parent = "") {
     try {
-      const p = (await api.post<Note>("/projects/notes", { parent_id: parent, title: "제목 없음" })).data;
+      // 하위 페이지는 상위의 과제·태그를 물려받고(내 노트면 공유 대상도), 제목은 오늘 날짜로 시작한다 —
+      // 과제별 노트 밑에 날짜별 기록을 쌓을 때 매번 과제·태그·공유를 다시 고르지 않게
+      const up = parent ? pages.find((x) => x.id === parent) : undefined;
+      const inherit = up ? { project_id: up.project_id || "", tags: up.tags || [], ...(up.owner_id === me?.id ? { share_uids: up.share_uids || [] } : {}) } : {};
+      const p = (await api.post<Note>("/projects/notes", { parent_id: parent, title: up ? todayKST() : "제목 없음", ...inherit })).data;
       setPages((ps) => [...ps, p]); setSel(p.id);
       if (parent) setCollapsed((c) => ({ ...c, [parent]: false }));
     } catch (e) { setErr(apiError(e)); }
@@ -236,7 +240,7 @@ export default function Notes() {
           <span className="note-ico">{p.icon}</span>
           <span className="note-title">{p.title || "제목 없음"}</span>
           {own && (p.share_uids?.length ?? 0) > 0 && <span className="note-share" title={`공유 중 · ${p.share_uids.length}명`}>👥</span>}
-          {own && <button className="note-add" title="하위 페이지" onClick={(e) => { e.stopPropagation(); create(p.id); }}>＋</button>}
+          {own && <button className="note-add" data-testid={`note-add-${p.id}`} title="하위 페이지" onClick={(e) => { e.stopPropagation(); create(p.id); }}>＋</button>}
         </div>
         {open && kids.map((k) => <Node key={k.id} p={k} depth={depth + 1} set={set} dnd={dnd} />)}
       </div>

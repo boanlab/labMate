@@ -54,6 +54,14 @@ check("담당자에게 '세부업무 마감 변경'(전·후)", any(t_ == "세�
 n0 = len(inbox(S, "s1"))
 c.patch(f"/tasks/{t['id']}", json={**body, "due": "2026-12-16"}, headers=S1)
 check("담당자 본인이 바꾸면 알림 없음", len(inbox(S, "s1")) == n0)
+# ── 연구노트: 상위에서 이미 공유받던 사람에게 하위 페이지마다 다시 알리지 않음 ──
+top = c.post("/notes", json={"title": "과제 실험 노트", "share_uids": ["pf"]}, headers=S1).json()
+n0 = sum(1 for t_, _ in inbox(S, "pf") if t_ == "연구노트 공유")
+c.post("/notes", json={"parent_id": top["id"], "title": "2026-12-01", "share_uids": ["pf"]}, headers=S1)
+check("하위 페이지가 같은 공유를 물려받으면 다시 알리지 않음", sum(1 for t_, _ in inbox(S, "pf") if t_ == "연구노트 공유") == n0 == 1)
+c.post("/notes", json={"parent_id": top["id"], "title": "2026-12-02", "share_uids": ["pf", "s2"]}, headers=S1)
+check("새로 추가된 공유 대상에게는 알림", any(t_ == "연구노트 공유" for t_, _ in inbox(S, "s2")))
+
 # ── 휴가 승인 대기(파생 알림): 결재로 올라간 휴가는 결재가 맡는다 ──
 c, S = h.make("attendance")
 import importlib

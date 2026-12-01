@@ -66,6 +66,7 @@ run "휴대폰 화면·반복 예약·회의 이어 쓰기" env TAIL=2 node scri
 run "열어서 결재·바뀐 것 알림"        env TAIL=2 node scripts/verify-approve-notices.mjs
 run "알림 종 정렬·휴가 대기 알림"      env TAIL=2 node scripts/verify-bell.mjs
 run "휴대폰 터치·입력·휴가 내역"      env TAIL=2 node scripts/verify-mobile-touch.mjs
+run "반복 입력 줄이기(보고·노트·집행)" env TAIL=2 node scripts/verify-less-retyping.mjs
 run "자산 예약 연동"               env TAIL=2 node scripts/verify-bookable.mjs
 run "전역 검색·내 할 일"           env TAIL=2 node scripts/verify-search-todo.mjs
 run "표 정렬·컬럼 폭"              env TAIL=2 node scripts/verify-table-tools.mjs

@@ -1,4 +1,5 @@
 import { useEffect, useState, useId } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { pageSlice, usePrinting } from "../ui/print";
 import { useDirectory } from "../api/directory";
 import { Pager } from "../ui/pageTable";
@@ -125,12 +126,29 @@ export default function Approvals() {
 
   // 기본 결재선은 지도교수 — 다만 교수 본인이 기안하면 자기 자신을 결재자로 넣지 않는다
   function defaultLine(): string[] { const prof = users.find((u) => u.role === "prof" && u.id !== me?.id); return prof ? [prof.id] : []; }
-  function openNew() {
-    const t0 = TYPES[0] || "구매";
-    setForm({ ...EMPTY_FORM, type: t0, approver_ids: defaultLine() });
-    setEditing({}); setAddApprover(""); setErr("");
-    setBody(TEMPLATES[t0] || "");
+  // 같은 유형으로 마지막에 올린 내 문서 — 결재선·참조·관련 과제를 그대로 쓴다(주간보고처럼 매주 같은 문서는 매번 다시 고르지 않게)
+  function lastOf(type: string): Appr | undefined {
+    return [...mine].filter((a) => a.type === type).sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""))[0];
   }
+  function openNew(draft?: { type?: string; title?: string; body?: string }) {
+    const t0 = draft?.type && TYPES.includes(draft.type) ? draft.type : (TYPES[0] || "구매");
+    const last = lastOf(t0);
+    setForm({ ...EMPTY_FORM, type: t0, title: draft?.title || "",
+      approver_ids: last?.steps?.length ? last.steps.map((s) => s.uid).filter((u) => u !== me?.id) : defaultLine(),
+      cc_uids: last?.cc_uids || [], project_id: last?.project_id || "" });
+    setEditing({}); setAddApprover(""); setErr("");
+    setBody(draft?.body || TEMPLATES[t0] || "");
+  }
+  // 업무일지 '결재로 올리기'에서 넘어온 초안 — 목록·구성원을 받은 뒤 한 번 연다
+  const loc = useLocation();
+  const navTo = useNavigate();
+  const draftIn = (loc.state as any)?.draft;
+  useEffect(() => {
+    if (!draftIn || !users.length) return;
+    openNew(draftIn);
+    navTo(loc.pathname, { replace: true, state: null });       // 새로고침·뒤로 가기에 다시 열리지 않게
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftIn, users.length, mine.length]);
   function openEdit(a: Appr, resubmit = false) {
     setForm({ type: a.type, title: a.title, project_id: a.project_id, approver_ids: a.steps.map((s) => s.uid), files: a.files || [],
       amount: a.amount || 0, deduct_account: a.deduct_account || "", cc_uids: a.cc_uids || [], period_start: a.period_start || "", period_end: a.period_end || "" });
@@ -381,7 +399,7 @@ export default function Approvals() {
         <span style={{ display: "flex", gap: 6 }}>
           {isApprover && <button className="btn ghost" data-testid="appr-away-open" onClick={() => setAwayEdit({ start: away?.start || todayKST(), end: away?.end || todayKST(), to_uid: away?.to_uid || "" })}>
             {away ? `부재 ${away.active ? "중" : "예정"} · ${uname(away.to_uid)} 대결` : "부재 설정"}</button>}
-          <button className="btn primary" data-testid="appr-add-open" onClick={openNew}>+ 기안 작성</button>
+          <button className="btn primary" data-testid="appr-add-open" onClick={() => openNew()}>+ 기안 작성</button>
         </span>
       </div>
       {err && <div className="form-err" data-testid="appr-error">{err}</div>}
