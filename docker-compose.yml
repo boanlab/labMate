@@ -10,9 +10,6 @@ x-common-env: &common-env
   MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-30}
   REDIS_URL: redis://redis:6379/0
   ENV: ${ENV:-development}
-  VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
-  VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
-  VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:admin@labmate.local}
   PUBLIC_URL: ${PUBLIC_URL:-}          # 외부 접속 주소(https://...) — Claude 연결(MCP)에 필요
 
 services:

@@ -5,7 +5,7 @@ import { api, silent } from "../api/client";
 import { usePref } from "../api/prefs";
 import { useAuth } from "../auth/AuthContext";
 import { Icon } from "../ui/icons";
-import { registerPush, pushActive } from "../lib/push";
+import { registerServiceWorker } from "../lib/push";
 
 interface Noti { id: string; title: string; sub: string; link: string; icon: string; svc?: string; read?: boolean; derived?: boolean; }
 // 데스크톱 알림 중복 방지용 — 이것만은 기기별이어야 한다(PC 마다 한 번씩 떠야 하므로 계정에 두지 않는다).
@@ -37,10 +37,12 @@ export function NotificationBell() {
   }
 
   useEffect(() => {
-    if (!("Notification" in window)) return;
-    if (Notification.permission === "granted") { registerPush(); return; }
+    registerServiceWorker();
+    // 알림은 앱 안(종)으로만 — 휴대폰 푸시는 쓰지 않는다. PC 에서는 창을 열어 둔 동안 새 항목을 데스크톱 팝업으로도
+    // 알려 주므로 권한을 묻는다. 휴대폰·태블릿(터치 화면)에서는 묻지 않는다(허용해도 받을 알림이 없어 헷갈린다).
+    if (!("Notification" in window) || !window.matchMedia?.("(pointer: fine)").matches) return;
     if (Notification.permission === "default") {
-      try { Notification.requestPermission().then((p) => { if (p === "granted") registerPush(); }); } catch { /* */ }
+      try { Notification.requestPermission(); } catch { /* */ }
     }
   }, []);
 
@@ -70,8 +72,8 @@ export function NotificationBell() {
     let seen: string[] = [];
     try { seen = JSON.parse(localStorage.getItem(SEEN_KEY) || "[]"); } catch { /* */ }
     const fresh = out.filter((o) => !seen.includes(o.id) && !(o.svc && o.read));
-    // 서버 푸시(SW)가 활성이면 OS 알림은 그쪽에서 처리 → 폴링 중복 알림 억제
-    if (fresh.length && !inDeepWork() && !pushActive() && "Notification" in window && Notification.permission === "granted") {
+    // 창을 열어 둔 PC 에서만 데스크톱 팝업(휴대폰 푸시는 쓰지 않는다)
+    if (fresh.length && !inDeepWork() && "Notification" in window && Notification.permission === "granted") {
       const n = fresh[0];
       try { new Notification("LabMate 알림", { body: n.title + " · " + n.sub + (fresh.length > 1 ? ` 외 ${fresh.length - 1}건` : ""), tag: "labmate" }); } catch { /* */ }
     }

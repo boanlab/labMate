@@ -18,9 +18,6 @@ JWT_SECRET=change-me               # openssl rand -hex 32
 ADMIN_EMAIL=admin@example.com      # 첫 배포 자동 관리자 시드
 ADMIN_PASSWORD=(무작위)             # make env 가 채움
 
-VAPID_PUBLIC_KEY=                  # Web Push(선택). 미설정 시 인앱 알림만
-VAPID_PRIVATE_KEY=                 # 공개키=uncompressed point, 개인키=raw 32B scalar (base64url)
-
 MAX_UPLOAD_MB=30                   # 첨부 한 개당 상한
 DOWNLOAD_TOKEN_HOURS=12            # 첨부 다운로드 쿠키 수명(로그아웃 시 즉시 폐기)
 PUBLIC_URL=https://lab.example.ac.kr  # 외부 주소 — Claude 연결(MCP)에 필요(docs/claude.md)
@@ -127,6 +124,12 @@ docker compose exec funds-service python -c "from labmate_common.events import r
   금액과 사유를 적고, 음수를 넣으면 이월을 되돌립니다. 이월은 편성액과 따로 남아 구분해 볼 수 있습니다.
 - 이 기능 전의 예산(연차 미지정)은 과제 기간 이벤트가 처음 올 때 자리를 잡습니다.
   편성액은 지금 연차로 옮기고, 집행액은 실제 집행·지급 기록으로 연차별로 다시 계산합니다.
+
+## 알림
+
+알림은 앱 안 알림(상단 종)으로만 보냅니다. 휴대폰 푸시(Web Push)는 쓰지 않습니다.
+PC 에서는 LabMate 창을 열어 둔 동안 새 알림을 데스크톱 팝업으로도 띄웁니다(브라우저 알림 허용 시, 집중 시간 제외).
+예전 버전에서 휴대폰 푸시를 허용해 둔 기기는 다음 접속 때 구독이 자동으로 지워집니다.
 
 ## 새 구성원 안내(온보딩)
 
