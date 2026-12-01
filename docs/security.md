@@ -24,6 +24,7 @@
 | 첨부 응답 | `nosniff` · `Content-Security-Policy: default-src 'none'; sandbox` · 이미지·PDF 외에는 `Content-Disposition: attachment` |
 | AI 키 | 암호화 저장, 평문 미노출, 관리자 전용 — [AI 멘토](ai-mentor.md#키-취급) |
 | 감사 로그 | 서비스별 `audit_logs` 기록, 관리자 화면에서 전 서비스 집계 조회 |
+| 막힌 요청 | 각 서비스의 403·400·409·422 응답을 (서비스·경로 틀·사유)별로 Redis 에 날짜별로 세어 40일 보관(`labmate_common/friction.py`). 감사로그 화면 위 '막힌 요청' 표(지도교수·관리자). 사유의 숫자는 `#` 로 묶고, 화면·API 에는 사람 수와 역할만 — 이름·id 는 내보내지 않음 |
 
 첨부는 앱과 같은 출처(`/uploads/...`)에서 서빙되므로 업로드(형식 제한)와 다운로드(인증·응답 헤더)
 양쪽에서 막습니다. 로그인 화면 로고는 파일이 아니라 설정값(data URI)으로 보관해 무인증 경로를

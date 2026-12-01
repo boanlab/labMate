@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from labmate_common.friction import install as install_friction
 
 from labmate_common.db import Base, engine, wait_for_db
 from labmate_common.migrate import rename_columns, rename_json_list_keys, add_columns
@@ -53,6 +54,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="LabMate Boards Service", version="0.1.0", lifespan=lifespan)
+install_friction(app, "boards")    # 거절·입력 오류 집계(감사로그 > 막힌 요청)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False, allow_methods=["*"], allow_headers=["*"])
 app.add_middleware(OrgMiddleware)
 

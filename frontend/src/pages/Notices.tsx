@@ -21,7 +21,8 @@ interface Notice { id: string; title: string; body: string; by_id: string; requi
 export default function Notices() {
   const uid = useId();   // 라벨-입력 연결용 고유 접두사
   const { me } = useAuth();
-  const isMgr = !!me && (["prof", "staff"].includes(me.role) || !!me.delegated_admin);   // 공지 작성·관리 = 교수·행정·위임
+  const isMgr = !!me && (["prof", "staff"].includes(me.role) || !!me.delegated_admin);   // 남의 공지 관리·확인 현황 = 교수·행정·위임
+  const canWrite = !!me && me.role !== "admin";            // 공지 작성은 구성원 누구나(세미나 담당 등)
   const [items, setItems] = useState<Notice[]>([]);
   const [users, setUsers] = useState<any[]>([]);
   const [err, setErr] = useState("");
@@ -158,7 +159,7 @@ export default function Notices() {
               </div>
             </div>
           )}
-          {isMgr && (
+          {(isMgr || open.by_id === me?.id) && (
             <div style={{ marginTop: 16, borderTop: "1px solid var(--line)", paddingTop: 12 }}>
               <div style={{ marginBottom: 6 }}><b className="small">확인 현황 {ackInfo(open).acked}/{ackInfo(open).total}</b></div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
@@ -192,7 +193,7 @@ export default function Notices() {
     <div data-testid="page-notices">
       <div className="page-head">
         <div><div className="crumb">소통 › 공지사항</div><h1>공지사항</h1></div>
-        {isMgr && <button className={"btn " + (adding ? "ghost" : "primary")} data-testid="notice-add-open" onClick={toggleForm}>{adding ? "닫기" : "+ 공지 작성"}</button>}
+        {canWrite && <button className={"btn " + (adding ? "ghost" : "primary")} data-testid="notice-add-open" onClick={toggleForm}>{adding ? "닫기" : "+ 공지 작성"}</button>}
       </div>
       {err && <div className="form-err" data-testid="notice-error">{err}</div>}
       {adding && (

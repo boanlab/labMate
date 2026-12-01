@@ -254,10 +254,11 @@ export default function Meetings() {
                 {(open.actions || []).map((a) => {
                   const linked = a.task_id ? taskById[a.task_id] : null;
                   const done = isDone(a);
-                  const canToggle = isMgr || !!me?.delegated_admin || a.assignee_id === me?.id;   // 완료 처리는 교수·행정·담당자만
+                  // 완료 처리 — 서버와 같은 규칙: 담당자, 담당 미정 항목은 누구나, 회의록 작성자, 교수·행정·위임
+                  const canToggle = isMgr || !!me?.delegated_admin || !a.assignee_id || a.assignee_id === me?.id || open.by_id === me?.id;
                   return (
                     <tr key={a.id}>
-                      <td><input type="checkbox" checked={done} disabled={!!a.task_id || !canToggle} onChange={() => { if (!a.task_id && canToggle) toggleAction(open, a); }} data-testid={`mt-action-toggle-${a.id}`} style={{ width: "auto", margin: 0 }} title={a.task_id ? "세부 업무 상태에 따라 자동 반영" : canToggle ? "클릭해 완료 처리" : "담당자·교수·행정만 완료 처리"} /></td>
+                      <td><input type="checkbox" checked={done} disabled={!!a.task_id || !canToggle} onChange={() => { if (!a.task_id && canToggle) toggleAction(open, a); }} data-testid={`mt-action-toggle-${a.id}`} style={{ width: "auto", margin: 0 }} title={a.task_id ? "세부 업무 상태에 따라 자동 반영" : canToggle ? "클릭해 완료 처리" : "담당자·회의록 작성자·교수·행정만 완료 처리"} /></td>
                       <td style={{ whiteSpace: "normal", textDecoration: done ? "line-through" : "none", color: done ? "var(--sub)" : "inherit" }}>{a.title || "—"}</td>
                       <td className="small muted">{a.assignee_id ? uname(a.assignee_id) : "미정"}</td>
                       <td className="small muted">{a.due || "—"}</td>
