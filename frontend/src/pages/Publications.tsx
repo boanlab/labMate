@@ -4,7 +4,7 @@ import { loadDirectory, DirEntry } from "../api/directory";
 import { api, apiError } from "../api/client";
 import { todayKST } from "../lib/date";
 import { useAuth } from "../auth/AuthContext";
-import { PageHeader, Card, ATTACH_ACCEPT } from "../ui/kit";
+import { PageHeader, Card, ATTACH_ACCEPT, Hint } from "../ui/kit";
 import { useColumnResize, useTableSort } from "../ui/tableTools";
 import { DataTable, Col } from "../ui/DataTable";
 import { confirmDialog } from "../ui/dialog";
@@ -231,14 +231,14 @@ export default function Publications() {
             <input data-testid="u-title" aria-label="논문·특허 제목" value={f.title} onChange={(e) => up("title", e.target.value)} />
             <label htmlFor={`${uid}-st`} style={{ marginTop: 10 }}>진행 상태</label>
             <select id={`${uid}-st`} data-testid="u-status" value={f.status} onChange={(e) => up("status", e.target.value)}>{PUB_STATUS.map((s) => <option key={s}>{s}</option>)}</select>
-            <label style={{ marginTop: 10 }}>연구실 저자 <span className="muted small">(구성원 — 학생별 실적 집계)</span></label>
+            <label style={{ marginTop: 10 }}>연구실 저자<Hint>연구실 구성원을 고르면 학생별 실적에 집계됩니다</Hint></label>
             <div className="fchips" data-testid="u-author-uids">
               {dir.map((d) => <button type="button" key={d.id} className={"chip" + (f.author_uids.includes(d.id) ? " on" : "")}
                 onClick={() => up("author_uids", f.author_uids.includes(d.id) ? f.author_uids.filter((x: string) => x !== d.id) : [...f.author_uids, d.id])}>{d.name}</button>)}
             </div>
             {!canManage && <div className="muted small" style={{ marginTop: 4 }}>등록하면 지도교수·행정이 확인한 뒤 과제 성과에 반영됩니다.</div>}
             {!!acts.length && <>
-              <label htmlFor={`${uid}-act`} style={{ marginTop: 10 }}>관련 프로젝트 <span className="muted small">(논문 프로젝트 — 선택)</span></label>
+              <label htmlFor={`${uid}-act`} style={{ marginTop: 10 }}>관련 프로젝트<Hint>이 논문을 진행한 프로젝트가 있으면 고르세요</Hint></label>
               <select id={`${uid}-act`} data-testid="u-activity" value={f.activity_id} onChange={(e) => up("activity_id", e.target.value)}>
                 <option value="">없음</option>{acts.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
               </select>
@@ -312,7 +312,7 @@ export default function Publications() {
 
             <label style={{ marginTop: 10 }}>{family(f.kind) === "특허" ? "발명자(소속)" : "저자(소속)"}</label>
             <input data-testid="u-authors" aria-label="저자" value={f.authors} onChange={(e) => up("authors", e.target.value)} placeholder="예: 홍길동(단국대), 김연구(단국대)" />
-            <label style={{ marginTop: 10 }}>{family(f.kind) === "특허" ? "특허사사" : "사사"}{f.funding_type === "연구과제" && selFunding.length ? ` · ${selFunding.length}건 선택` : ""} {f.funding_type === "연구과제" && <span className="muted small">(과제 중복 선택 가능)</span>}</label>
+            <label style={{ marginTop: 10 }}>{family(f.kind) === "특허" ? "특허사사" : "사사"}{f.funding_type === "연구과제" && selFunding.length ? ` · ${selFunding.length}건 선택` : ""} {f.funding_type === "연구과제" &&<Hint>과제 여러 개를 고를 수 있습니다</Hint>}</label>
             <div className="grid3">
               <select data-testid="u-funding-type" aria-label="사사 유형" value={f.funding_type} onChange={(e) => setF((s) => ({ ...s, funding_type: e.target.value, funding: "" }))}>
                 <option>연구과제</option><option>기타</option>
@@ -325,7 +325,7 @@ export default function Publications() {
                   : <input data-testid="u-funding" value={f.funding} onChange={(e) => up("funding", e.target.value)} placeholder="사사 문구 직접 입력" />}
               </div>
             </div>
-            <label style={{ marginTop: 10 }}>증빙 파일 첨부 (PDF·이미지 등, 여러 개 가능)</label>
+            <label style={{ marginTop: 10 }}>증빙 파일 <Hint>PDF·이미지 등, 여러 개 가능</Hint></label>
             <input type="file" multiple accept={ATTACH_ACCEPT} data-testid="u-file" aria-label="증빙 파일" onChange={onUpload} />
             {uploading && <div className="muted small">업로드 중…</div>}
             {files.map((fi, i) => (

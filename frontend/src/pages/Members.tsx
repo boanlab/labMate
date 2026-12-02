@@ -6,6 +6,7 @@ import { todayKST } from "../lib/date";
 import { alertDialog, confirmDialog, promptDialog } from "../ui/dialog";
 import { useAuth } from "../auth/AuthContext";
 import { randomTempPassword } from "../lib/password";
+import { Hint } from "../ui/kit";
 
 interface User {
   id: string; email: string; name: string; role: string; position: string; grade: string; last_login_at?: string | null;
@@ -25,6 +26,8 @@ export function sortMembers<T extends { role: string; join_date?: string | null;
   if (j) return j;
   return a.name.localeCompare(b.name, "ko");
 }
+// 처음엔 꼭 필요한 칸만 — 나머지는 '추가 정보'를 펴서 넣는다(수정할 때 값이 있으면 펴진 채로)
+const MORE_KEYS = ["name_en", "birth", "gender", "phone", "exit_date", "master_start", "phd_start", "researcher_no", "degree", "major", "grad_year", "bank_account", "note"] as const;
 const EMPTY = {
   email: "", name: "", role: "under", position: "", grade: "", name_en: "", birth: "", gender: "",
   join_date: "", exit_date: "", master_start: "", phd_start: "", phone: "", dept: "", student_id: "", researcher_no: "", degree: "", major: "", grad_year: "", bank_account: "", note: "",
@@ -51,6 +54,7 @@ export default function Members() {
   const [editId, setEditId] = useState("");
   const [detail, setDetail] = useState<User | null>(null);
   const [form, setForm] = useState({ ...EMPTY });
+  const [more, setMore] = useState(false);
   const up = (k: string, v: any) => setForm((f) => ({ ...f, [k]: v }));
 
   const tableRef = useColumnResize("members");
@@ -62,7 +66,7 @@ export default function Members() {
   }
   useEffect(() => { load(); }, []);
 
-  function openNew() { setForm({ ...EMPTY, temp_password: randomTempPassword() }); setEditId(""); setAdding(true); }
+  function openNew() { setForm({ ...EMPTY, temp_password: randomTempPassword() }); setEditId(""); setMore(false); setAdding(true); }
   function editUser(u: User) {
     setForm({
       email: u.email, name: u.name, role: u.role, position: u.position || "", grade: u.grade || "",
@@ -71,6 +75,7 @@ export default function Members() {
       degree: u.degree || "", major: u.major || "", grad_year: u.grad_year || "", bank_account: u.bank_account || "", note: u.note || "",
       temp_password: "",
     });
+    setMore(MORE_KEYS.some((k) => !!(u as any)[k]));
     setEditId(u.id); setAdding(true); setDetail(null);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -191,46 +196,52 @@ export default function Members() {
       </div>
       {err && <div className="form-err" data-testid="member-error">{err}</div>}
 
-      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "nowrap", marginBottom: 10 }}>
-        <input data-testid="member-search" aria-label="구성원 검색" placeholder="이름·이메일·학번·학과·전공 검색" value={query} onChange={(e) => setQuery(e.target.value)} style={{ flex: "1 1 auto", minWidth: 0 }} />
+      <div className="tbar">
+        <input className="tsearch" data-testid="member-search" aria-label="구성원 검색" placeholder="이름·이메일·학번·학과·전공 검색…" value={query} onChange={(e) => setQuery(e.target.value)} />
         {canSeeInactive && (
-          <select data-testid="member-status-filter" aria-label="재직 상태 필터" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as any)} style={{ flex: "0 0 auto", width: 120 }}>
+          <select data-testid="member-status-filter" aria-label="재직 상태 필터" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as any)} style={{ width: "auto", margin: 0 }}>
             <option value="all">전체</option>
             <option value="active">활성</option>
             <option value="inactive">비활성</option>
           </select>
         )}
-        <span className="muted small" data-testid="member-count" style={{ flex: "0 0 auto", whiteSpace: "nowrap" }}>{visible.length}명</span>
+        <span className="muted small" data-testid="member-count" style={{ marginLeft: "auto", whiteSpace: "nowrap" }}>{visible.length}명</span>
       </div>
 
       {adding && (
         <form className="card" onSubmit={saveUser} data-testid="member-form" style={{ marginBottom: 12 }}>
           <div className="card-h"><b>{editId ? "구성원 수정" : "구성원 추가"}</b></div>
           <div className="bd grid2">
-            <div className="fsec first">신원</div>
             <div><label htmlFor={`${uid}-1`}>이름 *</label><input id={`${uid}-1`} data-testid="m-name" value={form.name} onChange={(e) => up("name", e.target.value)} /></div>
-            <div><label htmlFor={`${uid}-2`}>영문이름</label><input id={`${uid}-2`} data-testid="m-nameEn" value={form.name_en} onChange={(e) => up("name_en", e.target.value)} /></div>
-            <div><label htmlFor={`${uid}-3`}>생년월일</label><input id={`${uid}-3`} type="date" value={form.birth} onChange={(e) => up("birth", e.target.value)} /></div>
-            <div><label htmlFor={`${uid}-4`}>성별</label><select id={`${uid}-4`} value={form.gender} onChange={(e) => up("gender", e.target.value)}><option value="">(선택)</option><option>남</option><option>여</option></select></div>
-            <div><label htmlFor={`${uid}-5`}>휴대폰</label><input id={`${uid}-5`} value={form.phone} onChange={(e) => up("phone", e.target.value)} /></div>
-            <div className="fsec">계정</div>
-            <div><label htmlFor={`${uid}-6`}>이메일 *{editId && <span className="muted small"> (변경 불가)</span>}</label><input id={`${uid}-6`} data-testid="m-email" value={form.email} disabled={!!editId} onChange={(e) => up("email", e.target.value)} /></div>
-            <div><label htmlFor={`${uid}-7`}>임시 비밀번호{editId && <span className="muted small"> (입력 시 초기화)</span>}</label><input id={`${uid}-7`} data-testid="m-temp" value={form.temp_password} minLength={8} required={!editId} placeholder={editId ? "변경 시에만 입력" : "8자 이상"} onChange={(e) => up("temp_password", e.target.value)} /></div>
-            <div><label htmlFor={`${uid}-8`}>입실(입사)일</label><input id={`${uid}-8`} type="date" value={form.join_date} onChange={(e) => up("join_date", e.target.value)} /></div>
-            <div><label htmlFor={`${uid}-9`}>퇴실(퇴사)일 <span className="muted small">(비활성화 시 자동 기록)</span></label><input id={`${uid}-9`} type="date" value={form.exit_date} onChange={(e) => up("exit_date", e.target.value)} /></div>
-            <div><label htmlFor={`${uid}-10`}>석사과정 입학일 <span className="muted small">(인건비 단가 적용)</span></label><input id={`${uid}-10`} type="date" data-testid="m-master-start" value={form.master_start} onChange={(e) => up("master_start", e.target.value)} /></div>
-            <div><label htmlFor={`${uid}-11`}>박사과정 입학일 <span className="muted small">(인건비 단가 적용)</span></label><input id={`${uid}-11`} type="date" data-testid="m-phd-start" value={form.phd_start} onChange={(e) => up("phd_start", e.target.value)} /></div>
-            <div className="fsec">소속</div>
+            <div><label htmlFor={`${uid}-6`}>이메일 *{editId && <Hint>가입 뒤에는 바꿀 수 없습니다</Hint>}</label><input id={`${uid}-6`} data-testid="m-email" value={form.email} disabled={!!editId} onChange={(e) => up("email", e.target.value)} /></div>
+            <div><label htmlFor={`${uid}-7`}>임시 비밀번호{editId && <Hint>입력하면 이 비밀번호로 초기화됩니다</Hint>}</label><input id={`${uid}-7`} data-testid="m-temp" value={form.temp_password} minLength={8} required={!editId} placeholder={editId ? "변경 시에만 입력" : "8자 이상"} onChange={(e) => up("temp_password", e.target.value)} /></div>
+            <div><label htmlFor={`${uid}-14`}>직급<Hint>직급에 맞는 인건비 등급이 자동으로 적용됩니다</Hint></label><select id={`${uid}-14`} data-testid="m-role" value={form.role} onChange={(e) => up("role", e.target.value)}>{manageableRoles.map((r) => <option key={r} value={r}>{ROLE_KO[r]}</option>)}</select></div>
             <div><label htmlFor={`${uid}-12`}>학과</label><input id={`${uid}-12`} data-testid="m-dept" value={form.dept} onChange={(e) => up("dept", e.target.value)} /></div>
             <div><label htmlFor={`${uid}-13`}>학번</label><input id={`${uid}-13`} data-testid="m-stid" value={form.student_id} onChange={(e) => up("student_id", e.target.value)} /></div>
-            <div><label htmlFor={`${uid}-14`}>직급 <span className="muted small">(인건비 등급 자동 적용)</span></label><select id={`${uid}-14`} data-testid="m-role" value={form.role} onChange={(e) => up("role", e.target.value)}>{manageableRoles.map((r) => <option key={r} value={r}>{ROLE_KO[r]}</option>)}</select></div>
-            <div className="fsec">과제 정보</div>
-            <div><label htmlFor={`${uid}-15`}>과학기술인번호</label><input id={`${uid}-15`} data-testid="m-stno" value={form.researcher_no} onChange={(e) => up("researcher_no", e.target.value)} /></div>
-            <div><label htmlFor={`${uid}-16`}>최종학위</label><input id={`${uid}-16`} data-testid="m-degree" value={form.degree} onChange={(e) => up("degree", e.target.value)} placeholder="예: 석사" /></div>
-            <div><label htmlFor={`${uid}-17`}>전공</label><input id={`${uid}-17`} data-testid="m-major" value={form.major} onChange={(e) => up("major", e.target.value)} /></div>
-            <div><label htmlFor={`${uid}-18`}>학위취득년도</label><input id={`${uid}-18`} value={form.grad_year} onChange={(e) => up("grad_year", e.target.value)} placeholder="예: 2023" /></div>
-            <div><label htmlFor={`${uid}-19`}>인건비 계좌</label><input id={`${uid}-19`} data-testid="m-bank" value={form.bank_account} onChange={(e) => up("bank_account", e.target.value)} maxLength={60} /></div>
-            <div style={{ gridColumn: "1 / -1" }}><label htmlFor={`${uid}-19`}>비고</label><input id={`${uid}-19`} value={form.note} onChange={(e) => up("note", e.target.value)} /></div>
+            <div><label htmlFor={`${uid}-8`}>입실(입사)일</label><input id={`${uid}-8`} type="date" value={form.join_date} onChange={(e) => up("join_date", e.target.value)} /></div>
+            <div style={{ gridColumn: "1 / -1" }}>
+              <button type="button" className="btn ghost sm" data-testid="member-more" aria-expanded={more} onClick={() => setMore(!more)} style={{ marginTop: 10 }}>
+                {more ? "▾ 추가 정보 접기" : `▸ 추가 정보 (${MORE_KEYS.filter((k) => (form as any)[k]).length ? MORE_KEYS.filter((k) => (form as any)[k]).length + "개 입력됨" : "선택"})`}
+              </button>
+            </div>
+            {more && <>
+              <div className="fsec">신원</div>
+              <div><label htmlFor={`${uid}-2`}>영문이름</label><input id={`${uid}-2`} data-testid="m-nameEn" value={form.name_en} onChange={(e) => up("name_en", e.target.value)} /></div>
+              <div><label htmlFor={`${uid}-3`}>생년월일</label><input id={`${uid}-3`} type="date" value={form.birth} onChange={(e) => up("birth", e.target.value)} /></div>
+              <div><label htmlFor={`${uid}-4`}>성별</label><select id={`${uid}-4`} value={form.gender} onChange={(e) => up("gender", e.target.value)}><option value="">(선택)</option><option>남</option><option>여</option></select></div>
+              <div><label htmlFor={`${uid}-5`}>휴대폰</label><input id={`${uid}-5`} value={form.phone} onChange={(e) => up("phone", e.target.value)} /></div>
+              <div className="fsec">재직·학위</div>
+              <div><label htmlFor={`${uid}-9`}>퇴실(퇴사)일<Hint>비활성화하면 자동으로 기록됩니다</Hint></label><input id={`${uid}-9`} type="date" value={form.exit_date} onChange={(e) => up("exit_date", e.target.value)} /></div>
+              <div><label htmlFor={`${uid}-10`}>석사과정 입학일<Hint>인건비 단가를 정할 때 씁니다</Hint></label><input id={`${uid}-10`} type="date" data-testid="m-master-start" value={form.master_start} onChange={(e) => up("master_start", e.target.value)} /></div>
+              <div><label htmlFor={`${uid}-11`}>박사과정 입학일<Hint>인건비 단가를 정할 때 씁니다</Hint></label><input id={`${uid}-11`} type="date" data-testid="m-phd-start" value={form.phd_start} onChange={(e) => up("phd_start", e.target.value)} /></div>
+              <div><label htmlFor={`${uid}-16`}>최종학위</label><input id={`${uid}-16`} data-testid="m-degree" value={form.degree} onChange={(e) => up("degree", e.target.value)} placeholder="예: 석사" /></div>
+              <div><label htmlFor={`${uid}-17`}>전공</label><input id={`${uid}-17`} data-testid="m-major" value={form.major} onChange={(e) => up("major", e.target.value)} /></div>
+              <div><label htmlFor={`${uid}-18`}>학위취득년도</label><input id={`${uid}-18`} value={form.grad_year} onChange={(e) => up("grad_year", e.target.value)} placeholder="예: 2023" /></div>
+              <div className="fsec">과제·인건비</div>
+              <div><label htmlFor={`${uid}-15`}>과학기술인번호</label><input id={`${uid}-15`} data-testid="m-stno" value={form.researcher_no} onChange={(e) => up("researcher_no", e.target.value)} /></div>
+              <div><label htmlFor={`${uid}-19`}>인건비 계좌</label><input id={`${uid}-19`} data-testid="m-bank" value={form.bank_account} onChange={(e) => up("bank_account", e.target.value)} maxLength={60} /></div>
+              <div style={{ gridColumn: "1 / -1" }}><label htmlFor={`${uid}-20`}>비고</label><input id={`${uid}-20`} value={form.note} onChange={(e) => up("note", e.target.value)} /></div>
+            </>}
           </div>
           <div className="bd" style={{ borderTop: "1px solid var(--line2)", display: "flex", gap: 8, alignItems: "center" }}>
             <button className="btn primary" data-testid="member-add-submit">{editId ? "저장" : "추가 (첫 로그인 시 비밀번호 변경 강제)"}</button>

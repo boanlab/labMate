@@ -2,7 +2,7 @@ import { useEffect, useState, useId } from "react";
 import { useDirectory } from "../api/directory";
 import { todayKST } from "../lib/date";
 import { api, apiError } from "../api/client";
-import { Chips, formSnapshot, confirmDiscard } from "../ui/kit";
+import { Chips, formSnapshot, confirmDiscard, Hint } from "../ui/kit";
 import { useColumnResize, useTableSort } from "../ui/tableTools";
 import { useAuth } from "../auth/AuthContext";
 import { useConfig } from "../api/config";
@@ -141,7 +141,7 @@ export default function Booking() {
             <div style={{ gridColumn: "1 / -1" }}><label htmlFor={`${uid}-1`}>자원</label><select id={`${uid}-1`} data-testid="bk-resource" value={form.resource} onChange={(e) => setForm({ ...form, resource: e.target.value })}>{[...RESOURCES, ...(form.resource && !RESOURCES.includes(form.resource) ? [form.resource] : [])].map((r) => <option key={r}>{r}</option>)}</select></div>
             <div><label htmlFor={`${uid}-2`}>시작일</label><input id={`${uid}-2`} data-testid="bk-date" type="date" min={editId ? undefined : today} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} /></div>
             {/* 여러 날 빌리는 자원(장비 등)은 종료일을 준다. 비우면 하루짜리다. */}
-            <div><label htmlFor={`${uid}-6`}>종료일 <span className="muted small">(여러 날 빌릴 때만)</span></label>
+            <div><label htmlFor={`${uid}-6`}>종료일<Hint>여러 날 빌릴 때만 넣습니다</Hint></label>
               <input id={`${uid}-6`} data-testid="bk-end-date" type="date" min={form.date} value={form.end_date}
                 onChange={(e) => setForm({ ...form, end_date: e.target.value })} /></div>
             {multiDay ? (

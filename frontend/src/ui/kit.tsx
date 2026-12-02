@@ -35,6 +35,13 @@ export const won = (n: number) => (n || 0).toLocaleString() + "원";
 // 필수 입력 표시 — 라벨 옆 빨간 별표
 export function Req() { return <span style={{ color: "var(--bad-text)", marginLeft: 1 }} title="필수 입력">*</span>; }
 
+// 라벨 옆 '?' — 보충 설명은 평소엔 숨기고, 마우스를 올리거나 눌렀을 때만 보인다
+// (label 안에 있어도 누를 때 입력칸으로 포커스가 넘어가지 않게 막는다)
+export function Hint({ children }: { children: string }) {
+  return <span className="hint" tabIndex={0} role="note" aria-label={children} data-tip={children} data-testid="hint"
+    onClick={(e) => { e.preventDefault(); e.stopPropagation(); }}>?</span>;
+}
+
 // 작성/수정 이력 표시 — 작성자·작성일 (+ 수정됐으면 수정자·수정일)
 export function AuthorMeta({ by, updatedBy, createdAt, updatedAt, nameOf, className = "muted small" }: {
   by?: string; updatedBy?: string; createdAt?: string | null; updatedAt?: string | null; nameOf: (id: string) => string; className?: string;

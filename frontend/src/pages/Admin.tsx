@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { todayKST } from "../lib/date";
-import { PageHeader, Card } from "../ui/kit";
+import { PageHeader, Card, Hint } from "../ui/kit";
 import { useAuth } from "../auth/AuthContext";
 import { api, apiError } from "../api/client";
 import { confirmDialog } from "../ui/dialog";
@@ -324,7 +324,7 @@ function BrandingPanel() {
           {loginLogo && <button className="btn ghost sm" data-testid="brand-login-logo-remove" onClick={removeLoginLogo}>기본 로고 사용</button>}
         </div>
         <input type="file" accept=".png,.jpg,.jpeg,.gif,.webp" data-testid="brand-login-logo-upload" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadLoginLogo(f); e.target.value = ""; }} />
-        <label style={{ marginTop: 12 }}>로그인 부제 <span className="muted small">(기본값: "연구실 그룹웨어")</span></label>
+        <label style={{ marginTop: 12 }}>로그인 부제<Hint>비워 두면 ‘연구실 그룹웨어’로 보입니다</Hint></label>
         <div style={{ display: "flex", gap: 6 }}>
           <input data-testid="brand-login-sub" value={loginSub} placeholder="예: 소규모 연구실 그룹웨어 · 단독 운영" onChange={(e) => setLoginSub(e.target.value)} />
           <button className="btn primary sm" data-testid="brand-login-sub-save" onClick={saveLoginSub}>저장</button>
@@ -341,12 +341,12 @@ function BrandingPanel() {
         <input type="file" accept=".png,.jpg,.jpeg,.gif,.webp" data-testid="brand-logo-upload" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadLogo(f); e.target.value = ""; }} />
       </Card>
       <Card title="연구실 이름 · 도메인" testid="brand-meta-card">
-        <label>연구실 이름 <span className="muted small">(기본값: "연구실 그룹웨어")</span></label>
+        <label>연구실 이름<Hint>비워 두면 ‘연구실 그룹웨어’로 보입니다</Hint></label>
         <div style={{ display: "flex", gap: 6 }}>
           <input data-testid="brand-name" value={name} placeholder="예: OOO 연구실" onChange={(e) => setName(e.target.value)} />
           <button className="btn primary sm" data-testid="brand-name-save" onClick={saveName}>저장</button>
         </div>
-        <label style={{ marginTop: 12 }}>도메인 주소 <span className="muted small">(기본값: 현재 접속 주소)</span></label>
+        <label style={{ marginTop: 12 }}>도메인 주소<Hint>비워 두면 지금 접속한 주소를 씁니다</Hint></label>
         <div style={{ display: "flex", gap: 6 }}>
           <input data-testid="brand-base" value={base} placeholder="예: https://lab.example.com" onChange={(e) => setBase(e.target.value)} />
           <button className="btn primary sm" data-testid="brand-base-save" onClick={saveBase}>저장</button>
