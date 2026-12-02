@@ -214,6 +214,12 @@ async def list_members(ctx: Ctx, a: dict):
 
 
 NOTIF_SVCS = ("projects", "boards", "attendance", "funds", "resource")
+# 알림 종류 묶음 — 화면(frontend/src/lib/notifTypes.ts)과 같게. 구성원이 끈 종류(prefs 'notif_mute')는 보여 주지 않는다.
+NOTIF_TYPES = {
+    "work": ("task", "project"), "approval": ("approval",), "notice": ("notice",), "meeting": ("meeting",),
+    "note": ("note",), "board": ("comment", "post"), "event": ("event",), "leave": ("leave", "attendance"),
+    "funds": ("expense", "budget", "payroll"), "booking": ("booking",),
+}
 
 
 @tool("get_notifications", "알림", "내 알림(결재 요청·업무 배정·마감 임박·공지 등)을 모아 보여 준다. id 는 mark_notifications_read 에 쓴다.",
@@ -221,9 +227,11 @@ NOTIF_SVCS = ("projects", "boards", "attendance", "funds", "resource")
 async def get_notifications(ctx: Ctx, a: dict):
     unread = a.get("unread_only", True)
     try:
-        dismissed = set((await ctx.get("members", "/prefs")).get("notif_read") or [])
+        prefs = await ctx.get("members", "/prefs")
     except UpstreamError:
-        dismissed = set()
+        prefs = {}
+    dismissed = set(prefs.get("notif_read") or [])
+    muted = {k for t in (prefs.get("notif_mute") or []) for k in NOTIF_TYPES.get(t, ())}
     out = []
     for svc in NOTIF_SVCS:
         try:
@@ -232,6 +240,8 @@ async def get_notifications(ctx: Ctx, a: dict):
             continue
         for n in rows:
             if n.get("derived") and n["id"] in dismissed:
+                continue
+            if n.get("kind") in muted:
                 continue
             if unread and n.get("read_at"):
                 continue

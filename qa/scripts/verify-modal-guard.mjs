@@ -1,5 +1,9 @@
 import { newBrowser, newPage, uiLogin, settle } from "./lib.mjs";
 import { PERSONAS, BASE } from "./personas.mjs";
+import { stamp, auth, api } from "./seed.mjs";
+// 업무를 추가할 수 있는 검증용 프로젝트를 직접 만든다(첫 행 프로젝트에 기대지 않게) — 끝나면 지운다
+const HP = await auth(PERSONAS.find((p) => p.key === "prof").email);
+const pr = (await api(HP).post("/api/projects/projects", { kind: "activity", code: `MG-${stamp}`, name: `모달 가드 검증 ${stamp}` })).body;
 const b = await newBrowser();
 const P = Object.fromEntries(PERSONAS.map((p) => [p.key, p]));
 let pass = 0, fail = 0;
@@ -13,8 +17,7 @@ const dlg = (page) => page.evaluate(() => {
 {
   const { ctx, page } = await newPage(b, { w: 1440, h: 900 });
   await uiLogin(page, P.prof.email);
-  await page.goto(BASE + "/projects"); await settle(page, 800);
-  await page.locator("table tbody tr").first().click(); await settle(page, 800);
+  await page.goto(`${BASE}/projects?open=${pr?.id}`); await settle(page, 1200);
   await page.getByRole("button", { name: "+ 업무 추가", exact: true }).click(); await settle(page, 700);
   // 빈 상태에서 Esc → 확인 없이 닫혀야 함
   await page.keyboard.press("Escape"); await settle(page, 600);
@@ -50,3 +53,4 @@ const dlg = (page) => page.evaluate(() => {
 }
 console.log(`\n결과: ${pass}/${pass + fail} 통과`);
 await b.close();
+if (pr?.id) await api(HP).del(`/api/projects/projects/${pr.id}`);

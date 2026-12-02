@@ -82,8 +82,10 @@ const chk = (ok, l, d) => { ok ? pass++ : fail++; console.log(`${ok ? "✅" : "�
   const { ctx, page } = await newPage(b, { w: 1440, h: 900 });
   await uiLogin(page, P.prof.email);
   await page.goto(BASE + "/members"); await settle(page, 1100);
-  const row = page.locator("table tbody tr", { hasText: "이박사" }).first();
-  const btn = row.getByRole("button", { name: "비활성화", exact: true }).first();
+  // 비활성화는 목록이 아니라 수정 화면 안에 있다(무거운 동작이라 한 번 더 들어가서 누른다)
+  const edit = page.locator(`[data-testid="m-edit-${P.phd.email}"]`);
+  if (await edit.count()) { await edit.click(); await settle(page, 600); }
+  const btn = page.locator(`[data-testid="m-active-${P.phd.email}"]`);
   if (await btn.count()) {
     await btn.click(); await settle(page, 1600);
     const dlg = await page.evaluate(() => document.querySelector('[data-testid="app-dialog"]')?.innerText.replace(/\n/g, " | ") || "");
@@ -92,7 +94,7 @@ const chk = (ok, l, d) => { ok ? pass++ : fail++; console.log(`${ok ? "✅" : "�
     if (await cancel.count()) await cancel.click();
     await settle(page, 600);
     const stillActive = await page.locator("table tbody tr", { hasText: "이박사" }).first().innerText();
-    chk(/비활성화/.test(stillActive), "취소 시 비활성화되지 않음");
+    chk(!/비활성/.test(stillActive) && await page.locator(`[data-testid="m-edit-${P.phd.email}"]`).count() > 0, "취소 시 비활성화되지 않음", stillActive.replace(/\n/g, " ").slice(0, 80));
   } else chk(false, "비활성화 버튼을 찾지 못함");
   await shot(page, "guide2-offboard");
   await ctx.close();

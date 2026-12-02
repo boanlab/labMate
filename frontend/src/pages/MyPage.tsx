@@ -1,8 +1,10 @@
 import { useEffect, useState, useId } from "react";
+import { useLocation } from "react-router-dom";
 import { api, apiError } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { PageHeader, Card } from "../ui/kit";
 import { usePref } from "../api/prefs";
+import { NOTIF_TYPES } from "../lib/notifTypes";
 
 const ROLE_KO: Record<string, string> = { prof: "지도교수", phd: "박사과정", master: "석사과정", under: "학사과정", staff: "행정", admin: "관리자" };
 
@@ -109,6 +111,8 @@ export default function MyPage() {
 
       <ClaudeConnect />
 
+      <NotifTypes />
+
       <Card title="딥워크 시간" testid="mp-deep">
         <p className="muted small" style={{ marginTop: 0 }}>
           매일 같은 시각에 방해받지 않는 시간을 정해 두면 연구가 밀리지 않습니다.
@@ -128,6 +132,38 @@ export default function MyPage() {
           <input id={`${uid}-dt`} type="time" data-testid="mp-deep-to" value={deep.to} disabled={!deep.on}
             onChange={(e) => setDeep({ ...deep, to: e.target.value })} style={{ margin: 0 }} />
         </div>
+      </Card>
+    </div>
+  );
+}
+
+/** 알림 종류별 끄기 — 끈 종류는 종·배지·데스크톱 팝업에 뜨지 않는다(계정에 저장, 기기 공통). */
+function NotifTypes() {
+  const [mute, setMute] = usePref<string[]>("notif_mute", []);
+  const flip = (k: string, on: boolean) => setMute(on ? mute.filter((x) => x !== k) : [...mute, k]);
+  const { hash, key } = useLocation();
+  useEffect(() => {   // 종의 '알림 종류 설정'으로 들어오면 이 카드로 스크롤(이미 내 정보 화면에 있을 때도)
+    if (hash === "#notif-types") document.getElementById("notif-types")?.scrollIntoView({ block: "start" });
+  }, [hash, key]);
+  return (
+    <div id="notif-types">
+      <Card title="알림 종류" testid="mp-notif">
+        <p className="muted small" style={{ marginTop: 0 }}>
+          받고 싶지 않은 알림은 끄세요. 끈 종류는 <b>알림 종과 데스크톱 팝업에 뜨지 않습니다</b>.
+          해당 화면(결재함·업무 등)에는 그대로 보이고, 다시 켜면 받은 알림도 다시 보입니다.
+        </p>
+        <div className="notif-types">
+          {NOTIF_TYPES.map((t) => {
+            const on = !mute.includes(t.key);
+            return (
+              <label key={t.key} className="notif-type" data-testid={`mp-notif-${t.key}`}>
+                <input type="checkbox" checked={on} onChange={(e) => flip(t.key, e.target.checked)} />
+                <span><b>{t.label}</b><span className="muted small"> — {t.hint}</span></span>
+              </label>
+            );
+          })}
+        </div>
+        {mute.includes("approval") && <div className="form-err" style={{ marginTop: 8 }} data-testid="mp-notif-warn">결재 알림을 끄면 결재 요청을 놓칠 수 있습니다. 결재함을 자주 확인하세요.</div>}
       </Card>
     </div>
   );

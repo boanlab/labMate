@@ -1,7 +1,6 @@
 // 표 도구 — 머리글 클릭 정렬과 컬럼 폭 조절
 import { newBrowser, newPage, uiLogin, settle, shot } from "./lib.mjs";
-import { PERSONAS, BASE } from "./personas.mjs";
-const b = await newBrowser();
+import { PERSONAS, BASE, PW, login, j } from "./personas.mjs";
 let pass = 0, fail = 0;
 const chk = (ok, l, d) => { ok ? pass++ : fail++; console.log(`${ok ? "✅" : "❌"} ${l}${d ? "  — " + d : ""}`); };
 const P = Object.fromEntries(PERSONAS.map((p) => [p.key, p]));
@@ -16,7 +15,21 @@ const TABLES = [
   { who: "prof", route: "/members", key: "members", table: "member-table", col: "name", cell: 1 },
   { who: "phd", route: "/tasks", key: "mytasks", table: "mytasks-table", col: "title", cell: 2 },
 ];
+// 정렬하면 첫 행이 반드시 바뀌도록 제목이 양 끝인 행을 직접 만든다
+// (로컬에 같은 제목만 여럿 있으면 오름·내림 첫 행이 같아 실패했다) — 끝나면 지운다
+const HP = { Authorization: `Bearer ${(await login(P.prof.email, PW)).access}` };
+const stamp = Date.now().toString(36);
+const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+const cleanup = [];
+for (const title of [`0000 정렬 검증 ${stamp}`, `힣힣 정렬 검증 ${stamp}`]) {
+  const mk = async (path, body) => { const r = (await j(`${BASE}/api/boards/${path}`, { method: "POST", headers: HP, body: JSON.stringify(body) })).body; if (r?.id) cleanup.push(`/api/boards/${path}/${r.id}`); };
+  await mk("meetings", { date: today, title });
+  await mk("notices", { title, body: "" });
+  await mk("posts", { title, body: "", cat: "정보공유" });
+}
+const b = await newBrowser();
 const sessions = new Map();
+try {
 for (const t of TABLES) {
   if (!sessions.has(t.who)) {
     const s = await newPage(b, { w: 1440, h: 900 });
@@ -78,5 +91,8 @@ for (const s of sessions.values()) {
   }).catch(() => { /* 세션이 이미 닫혔으면 무시 */ });
   await s.ctx.close();
 }
+} finally {
+  await b.close();
+  for (const u of cleanup) await j(BASE + u, { method: "DELETE", headers: HP });
+}
 console.log(`\n결과: ${pass}/${pass + fail} 통과`);
-await b.close();

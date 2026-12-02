@@ -58,6 +58,17 @@ doc_no = r["approval_doc"]
 check("학생 결재함(todo)은 비어 있음", s1.call("list_approvals") == "해당하는 문서가 없습니다.")
 todo = pf.call("list_approvals")
 check("교수 todo 에 휴가 문서", [x["doc_no"] for x in todo] == [doc_no] and todo[0]["drafter"] == "이학생")
+# 알림 종류 끄기 — 화면과 같은 계정 설정(notif_mute)을 MCP 알림 조회도 따른다
+def kinds():
+    out = pf.call("get_notifications")
+    return {n["kind"] for n in out} if isinstance(out, list) else set()
+
+
+check("교수 알림에 결재 요청", "approval" in kinds())
+ms.svc["members"].put("/prefs/notif_mute", json={"value": ["approval"]}, headers=ms.H("pf"))
+check("결재 알림을 끄면 MCP 알림에서도 빠짐", "approval" not in kinds())
+ms.svc["members"].put("/prefs/notif_mute", json={"value": None}, headers=ms.H("pf"))
+check("다시 켜면 보임", "approval" in kinds())
 check("기안자는 승인 못 함", "차례" in s1.fail("decide_approval", approval_id=doc_no, decision="승인"))
 check("결재선에 없는 사람은 문서를 못 찾음", "찾을 수 없습니다" in s2.fail("get_approval", approval_id=doc_no))
 full = pf.call("get_approval", approval_id=doc_no)
