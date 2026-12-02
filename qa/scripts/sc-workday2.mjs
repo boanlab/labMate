@@ -1,9 +1,21 @@
 // 업무일 재현 2 — 석사·학부연구생·권한위임·교수 승인 사이클
 import { newBrowser, newPage, uiLogin, settle, shot, save } from "./lib.mjs";
-import { PERSONAS, BASE } from "./personas.mjs";
+import { PERSONAS, STAFF, BASE } from "./personas.mjs";
 import { clickBtn, recorder } from "./helpers.mjs";
+import { kst, weekday, stamp, auth, api, ids, added, Cleanup, grantWithBudget } from "./seed.mjs";
 
 const P = Object.fromEntries(PERSONAS.map((p) => [p.key, p]));
+// 준비 — 로컬 데이터·오늘 날짜에 기대지 않게 필요한 것을 직접 만들고, 끝나면 이 시나리오가 만든 것을 모두 지운다
+//  · 학부연구생이 볼 필독 공지(교수)
+//  · 권한위임이 집행할 연구과제·재료비 예산(행정)
+const HP = await auth(P.prof.email), HM = await auth(P.master.email), HG = await auth(P.deleg.email), HS = await auth(STAFF.email);
+const clean = new Cleanup();
+const nt = (await api(HP).post("/api/boards/notices", { title: "2026학년도 1학기 연구실 세미나 일정 안내", body: "", required: true, due: kst(13) })).body;
+if (nt?.id) clean.add(() => api(HP).del(`/api/boards/notices/${nt.id}`));
+const gp = await grantWithBudget(HS, { code: `WD2-${stamp}`, name: "업무일 재현 과제" });
+if (gp?.id) clean.add(() => api(HS).del(`/api/projects/projects/${gp.id}`));
+const before = { leaves: await ids(HM, "/api/attendance/leaves/me"), mine: await ids(HM, "/api/boards/approvals/mine"), bookings: await ids(HM, "/api/resource/bookings"), exps: await ids(HG, "/api/funds/expenses") };
+const LV = [weekday(50), weekday(50)];   // 오늘 이후 평일 하루(지난 날짜는 신청 화면이 거절한다)
 const b = await newBrowser();
 const findings = [];
 const note = (sev, area, title, detail) => findings.push({ sev, area, title, detail: String(detail).slice(0, 400) });
@@ -24,8 +36,8 @@ await session("master", "석사과정", async (page, errors, R) => {
   await R.run("휴가 신청", async () => {
     await page.goto(BASE + "/leave"); await settle(page);
     await clickBtn(page, "+ 휴가 신청");
-    await page.locator('[data-testid="l-start_date"]').fill("2026-03-20");
-    await page.locator('[data-testid="l-end_date"]').fill("2026-03-22");
+    await page.locator('[data-testid="l-start_date"]').fill(LV[0]);
+    await page.locator('[data-testid="l-end_date"]').fill(LV[1]);
     await page.locator('[data-testid="l-reason"]').fill("가족 행사 참석");
     const days = await page.locator('[data-testid="l-days"]').inputValue();
     await clickBtn(page, "신청");
@@ -136,7 +148,8 @@ await session("deleg", "권한위임", async (page, errors, R) => {
     await page.goto(BASE + "/expenses"); await settle(page);
     await clickBtn(page, "+ 집행 등록");
     await settle(page, 700);
-    await page.locator('[data-testid="e-date"]').fill("2026-03-12");
+    await page.locator('[data-testid="e-date"]').fill(kst(0));
+    if (gp?.id) await page.locator('[data-testid="e-project"]').selectOption(gp.id);
     const cat = page.locator('[data-testid="e-category"]');
     const opts = await cat.locator("option").allTextContents();
     await cat.selectOption({ label: opts.find((o) => /재료비/.test(o)) || opts[1] });
@@ -186,6 +199,16 @@ await session("prof", "지도교수(승인)", async (page, errors, R) => {
   await shot(page, "wd-18-prof-attadmin");
 });
 
+// 정리 — 실행 전에 없던 것 중 이 시나리오가 만든 것만
+for (const l of await added(HM, "/api/attendance/leaves/me", before.leaves, (x) => (x.reason || "").includes("가족 행사 참석")))
+  clean.add(() => api(HM).post(`/api/attendance/leaves/${l.id}/cancel`));
+for (const a of await added(HM, "/api/boards/approvals/mine", before.mine, (x) => /KCC 2026|휴가/.test(x.title || "")))
+  clean.add(async () => { await api(HM).post(`/api/boards/approvals/${a.id}/recall`); await api(HM).del(`/api/boards/approvals/${a.id}`); });
+for (const x of await added(HM, "/api/resource/bookings", before.bookings, (x) => x.purpose === "논문 세미나 준비"))
+  clean.add(() => api(HM).del(`/api/resource/bookings/${x.id}`));
+for (const x of await added(HG, "/api/funds/expenses", before.exps, (x) => /NVMe SSD/.test(x.title || "")))
+  clean.add(() => api(HG).del(`/api/funds/expenses/${x.id}`));
+await clean.run();
 save("workday2-findings.json", findings);
 console.log("\n\n===== 발견 사항 =====");
 findings.forEach((f) => console.log(`[${f.sev}] ${f.area} — ${f.title}\n     ${f.detail}`));

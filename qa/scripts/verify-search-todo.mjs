@@ -1,10 +1,30 @@
 // 전역 검색 · 내 할 일 통합
 import { newBrowser, newPage, uiLogin, settle, shot } from "./lib.mjs";
-import { PERSONAS, BASE } from "./personas.mjs";
-const b = await newBrowser();
+import { PERSONAS, BASE, PW, login, j } from "./personas.mjs";
 let pass = 0, fail = 0;
 const chk = (ok, l, d) => { ok ? pass++ : fail++; console.log(`${ok ? "✅" : "❌"} ${l}${d ? "\n     " + d : ""}`); };
 const P = Object.fromEntries(PERSONAS.map((p) => [p.key, p]));
+
+// 검증용 데이터를 직접 만든다(로컬 데이터에 기대지 않게) — 끝나면 지운다
+//  · 'eBPF' 가 여러 모듈(프로젝트·세부업무·게시글)에 걸리게
+//  · 박사과정에게 세부업무·필독 공지가 있게
+const HP = { Authorization: `Bearer ${(await login(P.prof.email, PW)).access}` };
+const stamp = Date.now().toString(36);
+const users = (await j(`${BASE}/api/members/users`, { headers: HP })).body || [];
+const phdId = users.find((u) => u.email === P.phd.email)?.id;
+const cleanup = [];
+const pr = (await j(`${BASE}/api/projects/projects`, { method: "POST", headers: HP, body: JSON.stringify({ kind: "activity", code: `GS-${stamp}`, name: `eBPF 관측 검증 ${stamp}` }) })).body;
+if (pr?.id) {
+  cleanup.push(`/api/projects/projects/${pr.id}`);
+  await j(`${BASE}/api/projects/projects/${pr.id}/tasks`, { method: "POST", headers: HP, body: JSON.stringify({ title: `eBPF 프로브 작성 ${stamp}`, assignee_id: phdId, status: "진행 중", due: null, body: "", link: "", files: [] }) });
+}
+const po = (await j(`${BASE}/api/boards/posts`, { method: "POST", headers: HP, body: JSON.stringify({ title: `eBPF 정리 ${stamp}`, body: "검색 검증", cat: "정보공유" }) })).body;
+if (po?.id) cleanup.push(`/api/boards/posts/${po.id}`);
+const nt = (await j(`${BASE}/api/boards/notices`, { method: "POST", headers: HP, body: JSON.stringify({ title: `필독 검증 ${stamp}`, body: "", required: true, target_user_ids: phdId ? [phdId] : [] }) })).body;
+if (nt?.id) cleanup.push(`/api/boards/notices/${nt.id}`);
+
+const b = await newBrowser();
+try {
 
 // 전역 검색
 {
@@ -50,5 +70,8 @@ const P = Object.fromEntries(PERSONAS.map((p) => [p.key, p]));
   await shot(page, "todo-merged");
   await ctx.close();
 }
+} finally {
+  await b.close();
+  for (const u of cleanup) await j(BASE + u, { method: "DELETE", headers: HP });
+}
 console.log(`\n결과: ${pass}/${pass + fail} 통과`);
-await b.close();

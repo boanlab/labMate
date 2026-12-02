@@ -1,13 +1,22 @@
 // 학생인건비 참여율 편성 — 가로 스크롤에도 구성원·합계가 붙어 있는지, %→원 자동계산·초과 경고가 되는지
 import { newBrowser, newPage, uiLogin, settle, shot } from "./lib.mjs";
-import { PERSONAS, BASE } from "./personas.mjs";
+import { PERSONAS, STAFF, BASE, PW, login, j } from "./personas.mjs";
+// 올해 1~12월을 모두 덮는 검증용 과제를 직접 만든다(로컬 과제 기간에 기대지 않게) — 끝나면 지운다
+const HS = { Authorization: `Bearer ${(await login(STAFF.email, PW)).access}` };
+const yr = new Date(Date.now() + 9 * 3600e3).getUTCFullYear();
+const stamp = Date.now().toString(36);
+const gp = (await j(`${BASE}/api/projects/projects`, { method: "POST", headers: HS, body: JSON.stringify({
+  kind: "grant", code: `PAY-${stamp}`, name: "인건비 편성 검증 과제", start: `${yr}-01-01`, end: `${yr}-12-31`,
+  meta: { year_start: `${yr}-01-01`, year_end: `${yr}-12-31` } }) })).body;
 const b = await newBrowser();
 let pass = 0, fail = 0;
+try {
 const chk = (ok, l, d) => { ok ? pass++ : fail++; console.log(`${ok ? "✅" : "❌"} ${l}${d ? "  — " + d : ""}`); };
 const { page } = await newPage(b, { w: 1440, h: 900 });
 await uiLogin(page, PERSONAS.find((p) => p.key === "prof").email);
 await page.goto(BASE + "/payroll"); await settle(page, 1500);
 await page.getByRole("button", { name: "참여율 편성", exact: true }).first().click(); await settle(page, 1400);
+if (gp?.id) { await page.selectOption('[data-testid="pay-project"]', gp.id); await settle(page, 1200); }
 
 const probe = () => page.evaluate(() => {
   const t = document.querySelector('[data-testid="pay-matrix"]'); const w = t.parentElement;
@@ -38,5 +47,8 @@ const over = await page.evaluate(async () => {
 });
 console.log(`     입력 가능한 월 칸 ${over}개`);
 await shot(page, "payroll-sticky");
+} finally {
+  await b.close();
+  if (gp?.id) await j(`${BASE}/api/projects/projects/${gp.id}`, { method: "DELETE", headers: HS });
+}
 console.log(`\n결과: ${pass}/${pass + fail} 통과`);
-await b.close();

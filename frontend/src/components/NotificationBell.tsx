@@ -6,8 +6,9 @@ import { usePref } from "../api/prefs";
 import { useAuth } from "../auth/AuthContext";
 import { Icon } from "../ui/icons";
 import { registerServiceWorker } from "../lib/push";
+import { isMuted } from "../lib/notifTypes";
 
-interface Noti { id: string; title: string; sub: string; link: string; icon: string; svc?: string; read?: boolean; derived?: boolean; at?: string; actor?: string; }
+interface Noti { id: string; kind?: string; title: string; sub: string; link: string; icon: string; svc?: string; read?: boolean; derived?: boolean; at?: string; actor?: string; }
 // 데스크톱 알림 중복 방지용 — 이것만은 기기별이어야 한다(PC 마다 한 번씩 떠야 하므로 계정에 두지 않는다).
 const SEEN_KEY = "labmate.notif.seen";
 // 영구 알림을 조회할 서비스와 kind→아이콘 매핑
@@ -39,9 +40,13 @@ export function NotificationBell() {
   const [read, setRead] = usePref<string[]>("notif_read", []);
   // 딥워크 시간에는 데스크톱 알림을 띄우지 않는다(종 배지는 그대로 — 놓치면 안 되므로).
   const [deep] = usePref<{ on: boolean; from: string; to: string }>("deep_work", { on: false, from: "", to: "" });
+  // 끈 알림 종류(내 정보 › 알림 종류) — 종·배지·데스크톱 팝업 모두에서 뺀다. 받은 기록은 남아 있어 다시 켜면 보인다.
+  const [mute] = usePref<string[]>("notif_mute", []);
+  const muteRef = useRef(mute); muteRef.current = mute;   // 폴링 콜백이 최신 설정을 보도록
+  const shown = items.filter((i) => !isMuted(i.kind, mute));
   // 읽음 판정 — 저장 알림은 서버 read_at, 파생 리마인더는 계정 설정(임시로 닫아 둘 수 있게).
   const isRead = (i: Noti) => (i.derived ? read.includes(i.id) : !!i.read);
-  const unread = items.filter((i) => !isRead(i));
+  const unread = shown.filter((i) => !isRead(i));
   const ref = useRef<HTMLDivElement>(null);
   function markAllRead() {
     const ids = items.map((i) => i.id); setRead(ids);
@@ -73,7 +78,7 @@ export function NotificationBell() {
     const out: Noti[] = [];
     for (const { s, rows } of results) {
       rows.forEach((n) => out.push({
-        id: n.derived ? n.id : "n-" + n.id,
+        id: n.derived ? n.id : "n-" + n.id, kind: n.kind,
         title: n.title, sub: n.body, link: n.link,
         icon: KIND_ICON[n.kind] || "bell", svc: s,
         read: !!n.read_at, derived: !!n.derived,
@@ -87,7 +92,7 @@ export function NotificationBell() {
     // 새 항목 → 데스크톱 알림
     let seen: string[] = [];
     try { seen = JSON.parse(localStorage.getItem(SEEN_KEY) || "[]"); } catch { /* */ }
-    const fresh = out.filter((o) => !seen.includes(o.id) && !(o.svc && o.read));
+    const fresh = out.filter((o) => !seen.includes(o.id) && !(o.svc && o.read) && !isMuted(o.kind, muteRef.current));
     // 창을 열어 둔 PC 에서만 데스크톱 팝업(휴대폰 푸시는 쓰지 않는다)
     if (fresh.length && !inDeepWork() && "Notification" in window && Notification.permission === "granted") {
       const n = fresh[0];
@@ -125,8 +130,8 @@ export function NotificationBell() {
       return !v;
     });
   }
-  const todo = items.filter((i) => i.derived);
-  const got = items.filter((i) => !i.derived);
+  const todo = shown.filter((i) => i.derived);
+  const got = shown.filter((i) => !i.derived);
   const row = (n: Noti) => {
     const isNew = fresh.has(n.id);
     return (
@@ -156,7 +161,10 @@ export function NotificationBell() {
           {todo.map(row)}
           {got.length > 0 && <div className="notif-sec" data-testid="notif-sec-got">받은 알림</div>}
           {got.map(row)}
-          {!items.length && <div className="muted small" style={{ padding: "10px 12px", textAlign: "center" }}>새 알림이 없습니다 🎉</div>}
+          {!shown.length && <div className="muted small" style={{ padding: "10px 12px", textAlign: "center" }}>새 알림이 없습니다 🎉</div>}
+          <button className="notif-foot muted small" data-testid="notif-settings" onClick={() => { setOpen(false); nav("/mypage#notif-types"); }}>
+            {mute.length ? `꺼 둔 알림 종류 ${mute.length}개 · ` : ""}알림 종류 설정
+          </button>
         </div>
       )}
     </div>

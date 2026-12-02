@@ -2,8 +2,23 @@
 import { newBrowser, newPage, uiLogin, settle, shot, save } from "./lib.mjs";
 import { PERSONAS, BASE } from "./personas.mjs";
 import { fillLabel, clickBtn, recorder } from "./helpers.mjs";
+import { kst, stamp, auth, api, ids, added, Cleanup } from "./seed.mjs";
 
 const P = Object.fromEntries(PERSONAS.map((p) => [p.key, p]));
+// 준비: 교수가 박사과정에게 배정한 업무(로컬 데이터에 기대지 않게). 끝나면 이 시나리오가 만든 것을 모두 지운다.
+const HP = await auth(P.prof.email), HD = await auth(P.phd.email);
+const clean = new Cleanup();
+const users = await api(HP).get("/api/members/users");
+const phdId = users.find((u) => u.email === P.phd.email)?.id;
+const pr = (await api(HP).post("/api/projects/projects", { kind: "activity", code: `WD-${stamp}`, name: `업무일 재현 ${stamp}` })).body;
+if (pr?.id) {
+  clean.add(() => api(HP).del(`/api/projects/projects/${pr.id}`));
+  await api(HP).post(`/api/projects/projects/${pr.id}/tasks`, { title: "eBPF 프로브 프로토타입 구현", assignee_id: phdId, status: "진행 중", due: kst(14), body: "", link: "", files: [] });
+}
+const before = {
+  notices: await ids(HP, "/api/boards/notices"), assets: await ids(HP, "/api/resource/assets"),
+  meetings: await ids(HP, "/api/boards/meetings"), posts: await ids(HD, "/api/boards/posts"), notes: await ids(HD, "/api/projects/notes"),
+};
 const b = await newBrowser();
 const findings = [];
 const note = (sev, area, title, detail) => { findings.push({ sev, area, title, detail }); console.log(`  [${sev}] ${area} — ${title}`); };
@@ -21,7 +36,7 @@ await session("prof", async (page, errors, R) => {
     await page.goto(BASE + "/notices"); await settle(page);
     await clickBtn(page, "+ 공지 작성");
     await page.locator('[data-testid="n-title"]').fill("2026학년도 1학기 연구실 세미나 일정 안내");
-    await page.locator('[data-testid="n-due"]').fill("2026-03-15");
+    await page.locator('[data-testid="n-due"]').fill(kst(13));   // 확인 마감은 오늘 이후여야 한다
     await page.locator('[data-testid="n-required"]').check();
     const ed = page.locator(".ck-editor__editable").first();
     await ed.click(); await ed.type("매주 화요일 16시, 소프트웨어ICT관 401호에서 정기 세미나를 진행합니다. 전원 참석 필수입니다.", { delay: 3 });
@@ -138,6 +153,12 @@ await session("phd", async (page, errors, R) => {
   errors.filter((e) => e.kind === "http" || e.kind === "pageerror").forEach((e) => note("ERR", "박사과정", e.kind, e.text));
 });
 
+// 이 시나리오가 만든 것만 지운다(실행 전에 없던 id + 시나리오 제목)
+for (const [path, H, key, re] of [
+  ["/api/boards/notices", HP, "notices", /세미나 일정 안내/], ["/api/resource/assets", HP, "assets", /A100/],
+  ["/api/boards/meetings", HP, "meetings", /정기 연구미팅/], ["/api/boards/posts", HD, "posts", /Falco/], ["/api/projects/notes", HD, "notes", /eBPF 프로브 설계 검토/],
+]) for (const x of await added(H, path, before[key], (x) => re.test(x.title || x.name || ""))) clean.add(() => api(H).del(`${path}/${x.id}`));
+await clean.run();
 save("workday-findings.json", findings);
 console.log("\n\n===== 발견 사항 =====");
 findings.forEach((f) => console.log(`[${f.sev}] ${f.area} — ${f.title}\n     ${String(f.detail).slice(0, 300)}`));

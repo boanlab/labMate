@@ -652,6 +652,11 @@ body.dark .ph-turn.me { background: #26313f; }
 .notif-sec { padding: 8px 12px 4px; font-size: 11.5px; font-weight: 700; color: var(--sub); border-top: 1px solid var(--line2); }
 .notif-sec:first-of-type { border-top: 0; }
 .notif-row .notif-title { font-weight: 500; }
+.notif-foot { display: block; width: 100%; padding: 9px 12px; border: 0; border-top: 1px solid var(--line2); background: none; text-align: center; cursor: pointer; }
+.notif-foot:hover { color: var(--brand); }
+.notif-types { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 6px 18px; }
+.notif-type { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; cursor: pointer; line-height: 1.45; }
+.notif-type input { margin: 3px 0 0; flex: none; width: auto; }
 .notif-row.is-new .notif-title { font-weight: 700; }
 .notif-row.is-new { background: var(--bsoft, var(--soft)); }
 .notif-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--brand); flex: none; margin-top: 6px; }
