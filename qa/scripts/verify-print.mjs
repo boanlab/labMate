@@ -48,7 +48,10 @@ try {
   check("인쇄가 끝나면 다시 한 쪽", r2 === r0, `after=${r2}`);
   check("인쇄: 메뉴·상단바·페이지 넘김 숨김", vis.side === "none" && vis.appbar === "none" && !vis.pager, JSON.stringify(vis));
   check("인쇄: 출력 머리말(연구실·출력자·일시)", vis.head);
-  check("상단 인쇄 버튼", await page.locator("[data-testid=print-page]").count() === 1);
+  // 인쇄는 상단 아이콘이 아니라 내 메뉴 안에 있다
+  await page.click("[data-testid=user-menu-btn]"); await page.waitForTimeout(200);
+  check("내 메뉴의 인쇄 항목", await page.locator("[data-testid=print-page]").count() === 1);
+  await page.click("[data-testid=user-menu-btn]"); await page.waitForTimeout(200);
 
   // 2) 상세 화면 인쇄 버튼
   await page.locator("[data-testid^=post-open-]").first().click(); await page.waitForTimeout(500);

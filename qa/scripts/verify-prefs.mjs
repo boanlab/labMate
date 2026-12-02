@@ -79,7 +79,7 @@ let changed = 0;
   await resetPrefs(page);
   await page.goto(BASE + "/board"); await settle(page, 1500);
   // 다크모드 켜기
-  await page.locator('[data-testid="theme-toggle"]').click(); await settle(page, 700);
+  await page.click('[data-testid="user-menu-btn"]'); await page.locator('[data-testid="theme-toggle"]').click(); await settle(page, 700);
   chk(await page.evaluate(() => document.body.classList.contains("dark")), "다크모드 적용");
   // 사이드바 접기
   await page.locator('[data-testid="hamburger"]').click(); await settle(page, 600);
