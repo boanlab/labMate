@@ -214,7 +214,7 @@ export function SheetImport({ entity, onDone, onResult, testid = "sheet" }: { en
             <div className="modal-b">
               <ol className="muted small" style={{ margin: "0 0 10px", paddingLeft: 18, lineHeight: 1.7 }}>
                 <li>아래 <b>엑셀 양식(XLSX)</b>을 내려받아 데이터를 채웁니다. (헤더 행 유지{(entity.tabs || entity.buildTabs) ? ", 종류별 탭에 입력" : ""})</li>
-                <li>엑셀 파일을 선택하면 즉시 일괄 등록됩니다. {entity.matchKey ? "동일 키는 갱신(upsert)됩니다 — 빈 칸은 기존 값을 그대로 두고, 지우려면 (삭제) 라고 적으세요." : ""}</li>
+                <li>엑셀 파일을 선택하면 즉시 일괄 등록됩니다. {entity.matchKey ? "같은 키는 갱신됩니다. 빈 칸은 그대로, 지우려면 (삭제)." : ""}</li>
               </ol>
               <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                 <button type="button" className="btn ghost sm" data-testid={`${testid}-tpl`} disabled={busy} onClick={downloadTemplate}>⬇ 엑셀 양식(XLSX)</button>

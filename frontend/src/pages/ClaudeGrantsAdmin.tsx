@@ -30,12 +30,12 @@ export function ClaudeGrantsPanel() {
   const when = (v?: string | null) => (v ? new Date(v).toLocaleString("ko-KR", { dateStyle: "short", timeStyle: "short" }) : "—");
 
   async function drop(g: Grant) {
-    if (!(await confirmDialog(`${g.user_name} 님의 '${g.client_name}' 연결을 끊을까요?\nClaude 에서 다시 허용하기 전까지 LabMate 를 쓸 수 없습니다.`, { title: "연결 끊기", danger: true }))) return;
+    if (!(await confirmDialog(`${g.user_name} 님의 '${g.client_name}' 연결을 끊을까요?`, { detail: "다시 허용할 때까지 Claude에서 LabMate를 쓸 수 없습니다.", danger: true, ok: "연결 끊기" }))) return;
     setErr("");
     try { await api.delete(`/members/oauth/admin/grants/${g.id}`); load(); } catch (e) { setErr(apiError(e)); }
   }
   async function dropAll(g: Grant) {
-    if (!(await confirmDialog(`${g.user_name} 님의 Claude 연결 ${perUser.get(g.user_id)}개를 모두 끊을까요?`, { title: "모두 끊기", danger: true }))) return;
+    if (!(await confirmDialog(`${g.user_name} 님의 Claude 연결 ${perUser.get(g.user_id)}개를 모두 끊을까요?`, { danger: true, ok: "모두 끊기" }))) return;
     setErr("");
     try { await api.delete(`/members/oauth/admin/users/${g.user_id}/grants`); load(); } catch (e) { setErr(apiError(e)); }
   }

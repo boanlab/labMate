@@ -112,8 +112,10 @@ export default function Notes() {
       const profs = Object.values(await loadDirectory().catch(() => ({} as Record<string, any>))).filter((u: any) => u.active && u.role === "prof").map((u: any) => u.id);
       share = profs.join(",");
     }
-    const msg = share ? `'${p.title}'을(를) 제출할까요?\n지도교수에게 공유되고 확인 요청이 갑니다. 확인 전까지는 제출을 취소할 수 있습니다.` : `'${p.title}'을(를) 확인(잠금)할까요?\n잠기면 풀기 전까지 내용을 고치거나 지울 수 없습니다.`;
-    if (lock && !await confirmDialog(msg, { title: "연구노트 확인" })) return;
+    const ask = share
+      ? { msg: `'${p.title}'을(를) 제출할까요?`, detail: "지도교수에게 확인 요청이 갑니다. 확인 전까지 취소할 수 있습니다.", ok: "제출" }
+      : { msg: `'${p.title}'을(를) 잠글까요?`, detail: "풀기 전까지 고치거나 지울 수 없습니다.", ok: "잠그기" };
+    if (lock && !await confirmDialog(ask.msg, { detail: ask.detail, ok: ask.ok })) return;
     try { const r = await api.post<Note>(`/projects/notes/${p.id}/lock?lock=${lock}${share ? `&share=${share}` : ""}`); setPages((ps) => ps.map((x) => x.id === p.id ? r.data : x)); }
     catch (e) { setErr(apiError(e)); }
   }
@@ -167,8 +169,8 @@ export default function Notes() {
   const descCount = (pid: string): number => childrenOf(pid).reduce((n, c) => n + 1 + descCount(c.id), 0);
   async function del(p: Note) {
     const kids = descCount(p.id);
-    if (!await confirmDialog(`"${p.title}"${kids ? " 및 하위 노트" : ""}를 삭제할까요?`, { danger: true })) return;
-    if (kids && !await confirmDialog(`하위 노트 ${kids}개도 함께 삭제됩니다. 정말 삭제할까요?`, { danger: true })) return;
+    if (!await confirmDialog(`"${p.title}"${kids ? " 및 하위 노트" : ""}를 삭제할까요?`, { danger: true, ok: "삭제" })) return;
+    if (kids && !await confirmDialog(`하위 노트 ${kids}개도 함께 삭제할까요?`, { danger: true, ok: "모두 삭제" })) return;
     try { await api.delete(`/projects/notes/${p.id}`); if (sel === p.id) setSel(""); load(); } catch (e) { setErr(apiError(e)); }
   }
 

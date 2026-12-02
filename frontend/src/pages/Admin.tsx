@@ -403,7 +403,7 @@ export default function Admin() {
     } catch (e) { setMsg(apiError(e)); } finally { setBusy(false); }
   }
   async function doImport(file: File) {
-    if (!await confirmDialog("⚠ 현재 모든 데이터를 백업본으로 덮어씁니다(되돌릴 수 없음). 계속할까요?")) return;
+    if (!await confirmDialog("백업본으로 복원할까요?", { detail: "지금 데이터를 모두 덮어씁니다. 되돌릴 수 없습니다.", danger: true, ok: "복원" })) return;
     setBusy(true); setMsg("복구 중…");
     try {
       let data: any; let zip: JSZip | null = null;
@@ -474,7 +474,7 @@ export default function Admin() {
           {isAdmin && (
             <div className="g2">
               <Card title="📦 백업 (내보내기)" testid="data-backup">
-                <div className="muted small" style={{ marginBottom: 10 }}>DB 데이터 + 첨부파일 전체를 ZIP 1개로 저장합니다. 정기 백업·이전용으로 안전합니다.</div>
+                <div className="muted small" style={{ marginBottom: 10 }}>DB와 첨부파일을 ZIP 하나로 저장합니다.</div>
                 <button className="btn primary" data-testid="data-export" disabled={busy} onClick={doExport}>⬇ 데이터 내보내기</button>
                 <div className="muted small" style={{ marginTop: 8 }}>파일명: <code>labmate-backup-날짜.zip</code> (<code>data.json</code> + <code>uploads/</code>)</div>
               </Card>
@@ -518,7 +518,7 @@ export default function Admin() {
           {!canOps && <div className="form-err">관리자·교수·행정만 시트로 데이터를 가져올 수 있습니다.</div>}
           {canOps && (
             <Card title="시트 가져오기" testid="sheet-card">
-              <div className="muted small" style={{ marginBottom: 12 }}>엔티티별 <b>엑셀 양식(XLSX)</b>을 내려받아 작성·업로드하면 일괄 등록됩니다. (키가 있는 항목은 동일 키 갱신, 실적은 종류별 탭)</div>
+              <div className="muted small" style={{ marginBottom: 12 }}><b>엑셀 양식</b>을 내려받아 채워 올리면 한 번에 등록됩니다.</div>
               <table className="tbl" data-testid="sheet-table">
                 <tbody>
                   {Object.entries(SHEETS).map(([k, ent]) => (

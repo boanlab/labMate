@@ -100,7 +100,7 @@ export default function BudgetPage() {
     const r = await api.get<Period[]>(`/funds/budgets/periods?project_id=${sel}`); setPeriods(r.data);
   }
   async function closeYear() {
-    if (!await confirmDialog(`${yr}차를 마감할까요?\n마감하면 이 연차의 편성·집행·이월·인건비 확정이 막힙니다(지도교수만 풀 수 있음).\n남은 잔액은 정산 보기에 그대로 표시됩니다.`)) return;
+    if (!await confirmDialog(`${yr}차를 마감할까요?`, { detail: "편성·집행·이월·인건비 확정이 막힙니다. 지도교수만 풀 수 있습니다.", ok: "마감" })) return;
     const why = await promptDialog("마감 메모(선택)", "", { title: `${yr}차 마감` });
     if (why === null) return;
     try { await api.post("/funds/budgets/close", { project_id: sel, year_no: yr, reason: why }); setErr(""); await reloadPeriods(); }
@@ -229,7 +229,7 @@ export default function BudgetPage() {
                 {yrClosed && <span className="badge s-wait" data-testid="bg-year-closed" style={{ marginLeft: 6 }}>마감{curPeriod.closed_reason ? ` · ${curPeriod.closed_reason}` : ""}</span>}</div>}
             </div>
           )}
-          {!periods.length && <div className="bd muted small" style={{ paddingBottom: 0 }}>과제 기간이 없어 연차를 나누지 못했습니다 — 연구과제에 총 과제기간·해당 연도 기간을 넣으면 연차별로 나뉩니다.</div>}
+          {!periods.length && <div className="bd muted small" style={{ paddingBottom: 0 }}>과제 기간이 없어 연차를 나누지 못했습니다. 연구과제에 기간을 넣어 주세요.</div>}
           <table ref={detRef} className="tbl" data-testid="bg-detail-table">
             <thead><tr>
               <th {...detSort.th("cat")}>비목{detSort.mark("cat")}</th>

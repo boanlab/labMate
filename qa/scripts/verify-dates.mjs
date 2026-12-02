@@ -108,7 +108,7 @@ const nativeInvalid = (pg, sel) => pg.evaluate((s) => { const e = document.query
   await page.locator('[data-testid="leave-add-submit"]').click(); await settle(page, 1100);
   const msg = await appErr(page);
   const asked = msg.some((m) => /지난 날짜/.test(m));
-  const ok = page.getByRole("button", { name: /^확인$/ }).last();
+  const ok = page.locator('[data-testid="dialog-ok"]').last();
   if (await ok.count()) { await ok.click(); await settle(page, 1400); }
   // 내 신청 내역은 시작일 내림차순 10건씩 페이징이라 과거 날짜 건은 뒷페이지로 밀린다.
   // 화면 텍스트 대신 서버 기록으로 확인한다.

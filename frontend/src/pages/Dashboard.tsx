@@ -104,7 +104,7 @@ export default function Dashboard() {
     try { await api.patch(`/projects/dailylogs/${l.id}`, body); } catch { setLogLocal(l.id, l); }
   }
   async function delLog(l: DayLog) {
-    if (!await confirmDialog(`"${l.title}"을(를) 지울까요?`, { danger: true })) return;
+    if (!await confirmDialog(`"${l.title}"을(를) 지울까요?`, { danger: true, ok: "지우기" })) return;
     try { await api.delete(`/projects/dailylogs/${l.id}`); setDayLogs((ls) => ls.filter((x) => x.id !== l.id)); } catch { /* 무시 */ }
   }
 
@@ -303,7 +303,7 @@ export default function Dashboard() {
   // 공통 대시보드 (교수 기준, 역할별 일부 분기)
   return (
     <div data-testid="page-dashboard">
-      <h1 style={{ marginBottom: 10 }}>{me?.name}{me?.role === "prof" ? " 교수님" : ""} {isMgr ? "연구실 현황" : "현황"} <span className="muted" style={{ fontSize: 13, fontWeight: 400 }}>· 한눈에 보기</span></h1>
+      <h1 style={{ marginBottom: 10 }}>{me?.name}{me?.role === "prof" ? " 교수님" : ""} {isMgr ? "연구실 현황" : "현황"}</h1>
       <StartChecklist />
 
       {!isProf && missingOut.length > 0 && (
@@ -318,7 +318,8 @@ export default function Dashboard() {
       )}
 
       <div className="dash-top">
-        <div className="kpi dash-att" data-testid="dash-attendance" style={{ gridColumn: "span 2", display: "flex", alignItems: "center", gap: 12 }}>
+        {/* 지도교수는 근태 대상이 아니다 — '해당 없음' 카드와 눌리지 않는 버튼을 늘어놓지 않는다 */}
+        {!isProf && <div className="kpi dash-att" data-testid="dash-attendance" style={{ gridColumn: "span 2", display: "flex", alignItems: "center", gap: 12 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div className="l">내 근태</div>
             <div className="n" style={{ fontSize: 18, color: isProf ? "var(--sub)" : (STCOL[myToday?.status || "미체크"] || "var(--ink)") }}>● {isProf ? "해당 없음" : (myToday?.status || "미체크")}</div>
@@ -338,7 +339,7 @@ export default function Dashboard() {
             <button className={"btn sm " + (myInWork && !myAway ? "primary" : "ghost")} data-testid="dash-checkout" disabled={isProf || !myInWork}
               title={isProf ? "지도교수는 근태 대상이 아닙니다" : undefined} onClick={checkOut}>퇴근</button>
           </div>
-        </div>
+        </div>}
         <div className={"kpi " + (unackNotices ? "k-amber" : "k-green")} style={{ gridColumn: "span 2", cursor: "pointer" }} data-testid="kpi-notices" onClick={() => nav("/notices")} title="공지사항으로 이동">
           <div className="l">미확인 공지</div>
           <div className="n">{unackNotices}</div>
@@ -356,7 +357,7 @@ export default function Dashboard() {
             <div className="sub">{myTurn.length ? "내 결재 차례 (휴가 포함)" : "없음"}</div>
           </div>
         ) : (
-          <div className={"kpi " + (todoCount ? "k-amber" : "k-green")} style={{ gridColumn: "span 2" }} data-testid="kpi-todo">
+          <div className={"kpi hide-sm " + (todoCount ? "k-amber" : "k-green")} style={{ gridColumn: "span 2" }} data-testid="kpi-todo">
             <div className="l">할 일</div>
             <div className="n">{todoCount}</div>
             <div className="sub">{todoCount ? "처리 필요" : "없음"}</div>
@@ -392,7 +393,7 @@ export default function Dashboard() {
         )}
 
         {isMgr ? (
-          <div className="dash-rs" style={{ gridColumn: "span 6" }}>
+          <div className="dash-rs" style={{ gridColumn: isProf ? "span 8" : "span 6" }}>
             <Card title="연구원 현황" extra={<a style={{ cursor: "pointer", fontSize: 12 }} onClick={() => nav("/members")}>구성원 →</a>} testid="dash-members">
               <div style={{ display: "flex", flexWrap: "wrap", gap: "5px 18px", marginBottom: 8 }} data-testid="dash-attdist">
                 {attSegs.map((s) => (
@@ -401,14 +402,14 @@ export default function Dashboard() {
                 {uncheckCount > 0 && <span className="small"><b style={{ color: "var(--sub)" }}>●</b> 미체크 <b>{uncheckCount}명</b></span>}
                 {!attSegs.length && uncheckCount === 0 && <span className="muted small">근태 데이터 없음</span>}
               </div>
-              <div className="memgrid" data-testid="dash-member-cards">
+              <div className="mem-chips" data-testid="dash-member-cards">
+                {/* 한 사람당 카드 한 장이면 13명만 돼도 화면을 다 채운다 — 이름·상태 한 줄 칩으로 */}
                 {members.filter((u) => u.id !== me?.id).map((u) => {
                   const a = attBy(u.id); const st = a?.status || "미체크";
                   return (
-                    <div key={u.id} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "9px 11px", background: "var(--soft)" }}>
-                      <div style={{ fontWeight: 600, fontSize: 13.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{u.name} <span className="muted small">{ROLE_KO[u.role] || u.role}</span></div>
-                      <div className="small" style={{ color: STCOL[st] || "var(--sub)", fontWeight: 600, marginTop: 2 }}>● {st}{a?.check_in ? <span className="muted" style={{ fontWeight: 400 }}> {a.check_in}{a.check_out ? `~${a.check_out}` : ""}</span> : ""}</div>
-                    </div>
+                    <span key={u.id} className="mem-chip" title={`${u.name} · ${ROLE_KO[u.role] || u.role} · ${st}${a?.check_in ? ` ${a.check_in}${a.check_out ? `~${a.check_out}` : ""}` : ""}`}>
+                      <b style={{ color: STCOL[st] || "var(--sub)" }}>●</b> {u.name}{a?.check_in ? <span className="muted"> {a.check_in}</span> : ""}
+                    </span>
                   );
                 })}
                 {!members.length && <div className="muted">구성원 없음</div>}
@@ -416,7 +417,7 @@ export default function Dashboard() {
             </Card>
           </div>
         ) : (
-          <div style={{ gridColumn: "span 6" }}>
+          <div className="dash-todo" style={{ gridColumn: "span 6" }}>
             <Card title="내 할 일" testid="dash-todo-card">
               {myActions.map((a: any, i: number) => (
                 <div key={"act" + i} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", borderBottom: "1px solid var(--line2)" }}>

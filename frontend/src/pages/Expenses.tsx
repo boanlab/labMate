@@ -162,13 +162,13 @@ const EMPTY = { project_id: projects[0]?.id || "", category: "인건비", subcat
     } catch (e) { setErr(apiError(e)); }
   }
   async function del(x: Exp): Promise<boolean> {
-    if (!await confirmDialog(`집행 내역 "${x.title}"을(를) 삭제할까요? (예산 집행액도 원복됩니다)`, { danger: true })) return false;
+    if (!await confirmDialog(`"${x.title}" 집행을 삭제할까요?`, { detail: "예산 집행액도 되돌아갑니다.", danger: true, ok: "삭제" })) return false;
     try { await api.delete(`/funds/expenses/${x.id}`); load(); return true; } catch (e) { setErr(apiError(e)); return false; }
   }
 
   // 승인된 청구를 실제로 돈을 보낸 뒤 '지급'으로 — 지급된 건은 결재 승인취소로 되돌아가지 않는다
   async function payExpense(x: Exp) {
-    if (!await confirmDialog(`'${x.title}' ${x.amount.toLocaleString()}원을 지급 처리할까요?\n(청구자에게 알림이 갑니다)`)) return;
+    if (!await confirmDialog(`${x.amount.toLocaleString()}원을 지급 처리할까요?`, { detail: `${x.title} · 청구자에게 알림이 갑니다.`, ok: "지급 처리" })) return;
     try { await api.post(`/funds/expenses/${x.id}/pay`); load(); } catch (e) { setErr(apiError(e)); }
   }
   // 과제 해당 연도 기간(미입력 시 총 기간)이 선택 연도를 포함하면 그 연도 과제로 노출

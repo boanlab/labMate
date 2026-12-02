@@ -56,7 +56,7 @@ T(leaked === 0, "남의 일지는 보이지 않는다", leaked ? `${leaked}건 �
 const del = mineRow.locator("button", { hasText: "✕" }).first();
 if (await del.count()) {
   await del.click(); await settle(page, 500);
-  const ok = page.getByRole("button", { name: /확인|삭제/ }).last();
+  const ok = page.locator('[data-testid="dialog-ok"]');
   if (await ok.count()) { await ok.click(); await settle(page, 1200); }
 }
 T(await page.locator(`input[value="${MINE}"]`).count() === 0, "지우면 목록에서 빠진다");

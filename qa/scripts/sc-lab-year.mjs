@@ -33,7 +33,7 @@ async function as(key) {
 const answer = async (page, text) => {
   const m = page.locator(".modal").last();
   if (text !== undefined && await m.locator("input, textarea").count()) await m.locator("input, textarea").first().fill(text);
-  await m.getByRole("button", { name: /^확인$/ }).click(); await settle(page, 500);
+  await m.locator('[data-testid="dialog-ok"]').click(); await settle(page, 500);
 };
 const bellHas = async (page, re) => {
   await page.goto(BASE + "/"); await settle(page, 1200);

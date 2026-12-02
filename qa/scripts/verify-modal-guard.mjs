@@ -28,15 +28,15 @@ const dlg = (page) => page.evaluate(() => {
   await page.locator('[data-testid="tf-title"]').fill("작성 중인 업무");
   await page.keyboard.press("Escape"); await settle(page, 700);
   const d1 = await dlg(page);
-  chk(!!d1 && /사라집니다/.test(d1), "입력 후 Esc → 이탈 확인 모달", d1 || "안 뜸");
-  // 취소 → 내용 유지
-  await page.getByRole("button", { name: "취소", exact: true }).last().click(); await settle(page, 600);
+  chk(!!d1 && /버리고 닫/.test(d1), "입력 후 Esc → 이탈 확인 모달", d1 || "안 뜸");
+  // 계속 작성 → 내용 유지
+  await page.locator('[data-testid="dialog-cancel"]').click(); await settle(page, 600);
   const kept = await page.locator('[data-testid="tf-title"]').inputValue().catch(() => "(없음)");
   chk(kept === "작성 중인 업무", "확인 취소 시 입력 유지", `값="${kept}"`);
   // 배경 클릭 → 확인 모달
   await page.mouse.click(6, 400); await settle(page, 700);
   const d2 = await dlg(page);
-  chk(!!d2 && /사라집니다/.test(d2), "입력 후 배경 클릭 → 이탈 확인 모달", d2 || "안 뜸");
+  chk(!!d2 && /버리고 닫/.test(d2), "입력 후 배경 클릭 → 이탈 확인 모달", d2 || "안 뜸");
   await ctx.close();
 }
 // 근태 정정 요청 모달
@@ -48,7 +48,7 @@ const dlg = (page) => page.evaluate(() => {
   await page.locator('[data-testid="rq-reason"]').fill("출근 체크 누락");
   await page.keyboard.press("Escape"); await settle(page, 700);
   const d = await dlg(page);
-  chk(!!d && /사라집니다/.test(d), "근태 정정 모달 이탈 확인", d || "안 뜸");
+  chk(!!d && /버리고 닫/.test(d), "근태 정정 모달 이탈 확인", d || "안 뜸");
   await ctx.close();
 }
 console.log(`\n결과: ${pass}/${pass + fail} 통과`);

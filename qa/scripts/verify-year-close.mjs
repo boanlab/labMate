@@ -23,7 +23,7 @@ const api = (path, method = "GET", body) => page.evaluate(async ([p, m, bd]) => 
 async function answer(text) {
   const m = page.locator(".modal").last();
   if (text !== undefined && await m.locator("input, textarea").count()) await m.locator("input, textarea").first().fill(text);
-  await m.getByRole("button", { name: /^확인$/ }).click(); await settle(page, 500);
+  await m.locator('[data-testid="dialog-ok"]').click(); await settle(page, 500);
 }
 const me = (await api("/members/me")).j;
 const g = (await api("/projects/projects", "POST", { code: TAG, name: `${TAG} 마감 검증`, kind: "grant", category: "과제", agency: "NRF",

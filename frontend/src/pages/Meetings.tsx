@@ -4,7 +4,7 @@ import { useDirectory } from "../api/directory";
 import { richHtml } from "../ui/richHtml";
 import { htmlToPlain, plainToHtml } from "../ui/html";
 import { useAutoPageSize, Pager } from "../ui/pageTable";
-import { todayKST } from "../lib/date";
+import { shortDay, todayKST } from "../lib/date";
 import { api, apiError } from "../api/client";
 import { useDetailParam } from "../lib/useDetailParam";
 import { confirmDialog } from "../ui/dialog";
@@ -68,6 +68,8 @@ export default function Meetings() {
   const pageSize = useAutoPageSize(listRef, shown.length);
   const pages = Math.max(1, Math.ceil(shown.length / pageSize));
   const cur = Math.min(page, pages - 1);
+  // 관리코드(과제·프로젝트 연결)가 하나도 없으면 빈 컬럼을 그리지 않는다
+  const hasCode = items.some((m) => projCode(m.project_id));
   const view = shown.slice(cur * pageSize, cur * pageSize + pageSize);
   // 관련 프로젝트 후보 — 본인 참여+진행 중(기존 선택은 유지)
   const mineProj = (p: any) => !!me && (p.lead_id === me.id || p.pm_id === me.id || (p.members || []).includes(me.id));
@@ -135,7 +137,7 @@ export default function Meetings() {
   }
   /** 개선안을 결정사항에 넣는다. 덮어쓰는 일이라 한 번 묻고, 편집기 되돌리기(Ctrl+Z)로도 복구된다. */
   async function applyRevision(text: string) {
-    if (!await confirmDialog("결정사항을 개선안으로 바꿉니다. 지금 내용은 사라집니다. 계속할까요?", { title: "개선안 반영" })) return;
+    if (!await confirmDialog("결정사항을 개선안으로 바꿀까요?", { detail: "지금 내용은 사라집니다.", ok: "바꾸기" })) return;
     setDec(plainToHtml(text));
   }
   function addAction() { setForm((f) => ({ ...f, actions: [...f.actions, { title: "", assignee_id: "", due: "", done: false }] })); }
@@ -165,7 +167,7 @@ export default function Meetings() {
       if (editing?.id) await api.put(`/boards/meetings/${editing.id}`, { ...payload, base_updated_at: baseAt });
       else await api.post("/boards/meetings", payload);
       setEditing(null); load();
-      if (notLinked.length) setErr(`회의록은 저장했지만 세부업무로 넘기지 못한 액션이 있습니다(회의록에서 직접 완료 체크): ${notLinked.join(" · ")}`);
+      if (notLinked.length) setErr(`저장했습니다. 세부업무로 넘기지 못한 액션: ${notLinked.join(" · ")}`);
     } catch (e) {
       // 회의록이 저장되지 않았으면(동시 수정 409 등) 방금 만든 업무를 지운다 — 다시 저장할 때 업무가 중복으로 생기지 않게
       await Promise.all(created.map((id) => api.delete(`/projects/tasks/${id}`).catch(() => { /* */ })));
@@ -173,7 +175,7 @@ export default function Meetings() {
     }
   }
   async function del(m: Meeting) {
-    if (!await confirmDialog("회의록을 삭제할까요?")) return;
+    if (!await confirmDialog("회의록을 삭제할까요?", { danger: true, ok: "삭제" })) return;
     try { await api.delete(`/boards/meetings/${m.id}`); detail.hide(); setOpen(null); load(); } catch (e) { setErr(apiError(e)); }
   }
   async function toggleAction(m: Meeting, a: Action) {
@@ -324,8 +326,8 @@ export default function Meetings() {
       <div className="card" ref={listRef}>
         <table ref={tableRef} className="tbl fit" data-testid="meeting-table">
           <thead><tr>
-            <th {...sort.th("date")} style={{ width: 104 }}>일자{sort.mark("date")}</th>
-            <th {...sort.th("code", "hide-sm")} style={{ width: 130 }}>관리코드{sort.mark("code")}</th>
+            <th {...sort.th("date", "col-day")} style={{ width: 104 }}>일자{sort.mark("date")}</th>
+            {hasCode && <th {...sort.th("code", "hide-sm")} style={{ width: 130 }}>관리코드{sort.mark("code")}</th>}
             <th {...sort.th("title")}>제목{sort.mark("title")}</th>
             <th {...sort.th("author", "hide-sm")} style={{ width: 100 }}>작성자{sort.mark("author")}</th>
             <th {...sort.th("att", "hide-sm")} style={{ width: 64 }}>참석{sort.mark("att")}</th>
@@ -336,8 +338,8 @@ export default function Meetings() {
               const done = (m.actions || []).filter((a) => isDone(a)).length;
               return (
                 <tr key={m.id} style={{ cursor: "pointer" }} onClick={() => detail.show(m)}>
-                  <td>{m.date}</td>
-                  <td className="small muted hide-sm">{projCode(m.project_id) || "-"}</td>
+                  <td><span className="hide-sm">{m.date}</span><span className="show-sm">{shortDay(m.date)}</span></td>
+                  {hasCode && <td className="small muted hide-sm">{projCode(m.project_id) || "-"}</td>}
                   <td><a style={{ cursor: "pointer", fontWeight: 600 }} data-testid={`mt-open-${m.id}`} onClick={(e) => { e.stopPropagation(); detail.show(m); }}>{m.title}</a></td>
                   <td className="small muted hide-sm">{uname(m.by_id)}</td>
                   <td className="hide-sm">{(m.attendees || []).length}명</td>

@@ -28,6 +28,12 @@ export function dateKST(iso?: string | null): string {
   return d.toLocaleDateString("en-CA", { timeZone: "Asia/Seoul" });   // yyyy-mm-dd
 }
 
+// 좁은 표용 날짜 — 올해면 "mm-dd", 아니면 그대로. 휴대폰 목록에서 날짜 칸이 제목을 밀어내지 않게.
+export function shortDay(d?: string | null): string {
+  if (!d) return "";
+  return d.slice(0, 4) === todayKST().slice(0, 4) ? d.slice(5, 10) : d.slice(0, 10);
+}
+
 // UTC(ISO) → KST "yyyy-mm-dd HH:mm".
 export function dtKST(iso?: string | null): string {
   if (!iso) return "";

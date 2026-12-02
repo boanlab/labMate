@@ -115,7 +115,7 @@ chk(await setApproval(true) === 200, "관리자가 집행 결재를 켤 수 있�
   if (await appr.count()) {
     await appr.locator('[data-testid^="a-open-"]').click(); await settle(s2.page, 600);
     await s2.page.click('[data-testid="v-approve"]'); await settle(s2.page, 900);
-    await s2.page.getByRole("button", { name: /^확인$/ }).last().click(); await settle(s2.page, 2200);
+    await s2.page.locator('[data-testid="dialog-ok"]').last().click(); await settle(s2.page, 2200);
   }
   const st2 = await waitStatus(TAG, "승인");                 // 결재 승인 → 이벤트 → 집행 승인(비동기)
   chk(st2 === "승인", "결재 켬: 승인 시 집행도 승인", st2);

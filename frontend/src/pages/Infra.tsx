@@ -58,7 +58,7 @@ export default function Infra() {
     } catch (e) { setErr(apiError(e)); }
   }
   async function delDevice(d: Dev): Promise<boolean> {
-    if (!await confirmDialog(`장비 "${d.name}"을(를) 삭제할까요?`, { danger: true })) return false;
+    if (!await confirmDialog(`장비 "${d.name}"을(를) 삭제할까요?`, { danger: true, ok: "삭제" })) return false;
     try { await api.delete(`/resource/devices/${d.id}`); load(); return true; } catch (e) { setErr(apiError(e)); return false; }
   }
   async function move(devId: string, rackName: string, u: number) {
@@ -82,7 +82,7 @@ export default function Infra() {
     } catch (e) { setErr(apiError(e)); }
   }
   async function delRack(r: Rack) {
-    if (!await confirmDialog(`랙 "${r.name}"을(를) 삭제할까요?`, { danger: true })) return;
+    if (!await confirmDialog(`랙 "${r.name}"을(를) 삭제할까요?`, { danger: true, ok: "삭제" })) return;
     try { await api.delete(`/resource/racks/${r.id}`); load(); } catch (e) { setErr(apiError(e)); }
   }
 

@@ -121,7 +121,7 @@ export default function Booking() {
   }
   async function del(b: Bk): Promise<boolean> {
     const when = b.end_date && b.end_date > b.date ? `${b.date} ~ ${b.end_date}` : `${b.date} ${b.start}~${b.end}`;
-    if (!await confirmDialog(`${b.resource} 예약(${when})을 삭제할까요?`, { danger: true })) return false;
+    if (!await confirmDialog(`${b.resource} 예약(${when})을 삭제할까요?`, { danger: true, ok: "삭제" })) return false;
     try { await api.delete(`/resource/bookings/${b.id}`); load(); return true; }
     catch (e) { setErr(apiError(e)); return false; }
   }
@@ -183,7 +183,7 @@ export default function Booking() {
       <div className="card">
         <table ref={tableRef} className="tbl fit" data-testid="booking-table">
           <thead><tr>
-            <th {...sort.th("resource")} style={{ width: 140 }}>자원{sort.mark("resource")}</th>
+            <th {...sort.th("resource")} style={{ width: 180 }}>자원{sort.mark("resource")}</th>
             <th {...sort.th("date")} style={{ width: 128 }}>일자{sort.mark("date")}</th>
             <th {...sort.th("time")} style={{ width: 116 }}>시간{sort.mark("time")}</th>
             <th {...sort.th("by", "hide-sm")} style={{ width: 92 }}>예약자{sort.mark("by")}</th>
@@ -196,7 +196,7 @@ export default function Booking() {
               <tr key={b.id} data-testid={`bk-row-${b.id}`} className={canEdit(b) ? "bk-row-edit" : undefined}
                 onClick={() => { if (canEdit(b) && window.matchMedia("(max-width: 560px)").matches) startEdit(b); }}
                 style={b.date === today ? { background: "var(--bsoft)" } : undefined}>
-                <td>{b.resource}{canEdit(b) && <span className="show-sm muted small"> · 수정 ›</span>}{b.purpose && <div className="show-sm muted small">{b.purpose}</div>}</td>
+                <td className="wrap-sm">{b.resource}{canEdit(b) && <span className="show-sm muted small"> · 수정 ›</span>}{b.purpose && <div className="show-sm muted small">{b.purpose}</div>}</td>
                 <td>{b.end_date && b.end_date > b.date ? `${b.date} ~ ${b.end_date}` : b.date}{b.date === today && <span className="badge s-ok" style={{ marginLeft: 6 }}>오늘</span>}</td>
                 <td>{b.end_date && b.end_date > b.date ? <span className="muted">종일</span> : `${b.start}~${b.end}`}</td><td className="hide-sm">{uname(b.by_id)}</td><td className="hide-sm">{b.purpose}</td>
                 <td className="hide-sm" style={{ whiteSpace: "nowrap" }}>
