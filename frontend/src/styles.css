@@ -112,16 +112,16 @@ body.dark .form-err { background: #3a1f1d; border-color: #5a2e2a; color: #f0a99e
 .appbody { display: flex; flex: 1; min-height: 0; }
 .side { width: 224px; background: var(--sidebar); color: #cdd3dd; display: flex; flex-direction: column; flex-shrink: 0; border-right: 1px solid var(--appbar-line); }
 .side-nav { flex: 1; padding: 12px 10px; overflow: auto; }
-.nav-group { margin-bottom: 12px; }
+.nav-group { margin-bottom: 6px; }
 /* 그룹 제목 = 접기 버튼. 눌러 접으면 제목만 남는다(메뉴가 길어져 아래가 안 보이는 것을 막는다) */
 .nav-title { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%;
-  font-size: 10.5px; color: #8b95a6; padding: 4px 11px; margin-top: 2px; text-transform: uppercase; letter-spacing: .6px; font-weight: 700;
+  font-size: 10.5px; color: #8b95a6; padding: 3px 11px; margin-top: 0; text-transform: uppercase; letter-spacing: .6px; font-weight: 700;
   background: none; border: none; cursor: pointer; text-align: left; font-family: inherit;
   min-height: 26px; }   /* 누르는 자리라 WCAG 2.5.8(24px) 는 넘긴다 */
 .nav-title:hover { color: #c4cbd6; }
 .nav-title:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; border-radius: 6px; }
 .nav-caret { font-size: 9px; opacity: .7; }
-.nav-link { display: flex; align-items: center; gap: 11px; padding: 7px 11px; border-radius: 9px; color: #c4cbd6; text-decoration: none; font-size: 13.5px; font-weight: 500; transition: background .12s, color .12s; }
+.nav-link { display: flex; align-items: center; gap: 11px; padding: 6px 11px; border-radius: 9px; color: #c4cbd6; text-decoration: none; font-size: 13.5px; font-weight: 500; transition: background .12s, color .12s; }
 .nav-ico { display: inline-flex; opacity: .68; }
 .nav-link:hover .nav-ico, .nav-link.active .nav-ico { opacity: 1; }
 .nav-link:hover { background: #2a303d; }

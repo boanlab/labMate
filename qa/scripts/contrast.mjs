@@ -40,7 +40,7 @@ const prof = PERSONAS.find((p) => p.key === "prof");
 for (const mode of ["light", "dark"]) {
   const { ctx, page } = await newPage(b, { w: 1440, h: 900 });
   await uiLogin(page, prof.email);
-  if (mode === "dark") { await page.locator('[data-testid="theme-toggle"]').click(); await settle(page, 500); }
+  if (mode === "dark") { await page.click('[data-testid="user-menu-btn"]'); await page.locator('[data-testid="theme-toggle"]').click(); await settle(page, 500); }
   const agg = new Map();
   for (const r of ROUTES) {
     await page.goto(BASE + r.p, { waitUntil: "domcontentloaded" }); await settle(page, 500);
@@ -54,6 +54,8 @@ for (const mode of ["light", "dark"]) {
   list.slice(0, 18).forEach((x) => console.log(`  ${String(x.ratio).padStart(5)}:1 (필요 ${x.need}) ${x.fs}px  "${x.txt}"  .${x.cls}  ${x.color}  [${[...x.routes].length}개 화면]`));
   console.log(`  총 고유 위반 유형: ${list.length}`);
   save(`contrast-${mode}.json`, list.map((x) => ({ ...x, routes: [...x.routes] })));
+  // 테마는 계정에 저장되므로 다크 검사 뒤에는 원래대로 돌려 둔다(다음 검증·실사용 화면이 어둡게 남았다)
+  if (mode === "dark") await page.evaluate(() => fetch("/api/members/prefs/theme_dark", { method: "PUT", headers: { "Content-Type": "application/json", "X-LM-Client": "web" }, body: JSON.stringify({ value: false }) }));
   await ctx.close();
 }
 await b.close();

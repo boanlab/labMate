@@ -408,7 +408,7 @@ export default function Dashboard() {
                   const a = attBy(u.id); const st = a?.status || "미체크";
                   return (
                     <span key={u.id} className="mem-chip" title={`${u.name} · ${ROLE_KO[u.role] || u.role} · ${st}${a?.check_in ? ` ${a.check_in}${a.check_out ? `~${a.check_out}` : ""}` : ""}`}>
-                      <b style={{ color: STCOL[st] || "var(--sub)" }}>●</b> {u.name}{a?.check_in ? <span className="muted"> {a.check_in}</span> : ""}
+                      <b style={{ color: st === "미체크" ? "var(--sub)" : (STCOL[st] || "var(--sub)") }}>●</b> {u.name}{a?.check_in ? <span className="muted"> {a.check_in}</span> : ""}
                     </span>
                   );
                 })}
@@ -456,10 +456,12 @@ export default function Dashboard() {
       <Card title="과제 포트폴리오" extra={
         <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
           <a style={{ cursor: "pointer", fontSize: 12 }} onClick={() => nav("/grants")}>과제관리 →</a>
-          <button className="btn ghost sm" data-testid="dash-pf-toggle" aria-expanded={!pfShut}
-            onClick={() => setPfShut(!pfShut)}>{pfShut ? "펼치기" : "접기"}</button>
+          {ps.length > 0 && <button className="btn ghost sm" data-testid="dash-pf-toggle" aria-expanded={!pfShut}
+            onClick={() => setPfShut(!pfShut)}>{pfShut ? "펼치기" : "접기"}</button>}
         </span>}>
-        {pfShut ? <div className="muted small">수행 중 과제 {ps.length}건 — 펼치기를 눌러 보세요</div> : (
+        {/* 과제가 없으면 빈 표 머리글을 그리지 않고 한 줄로 */}
+        {!ps.length ? <div className="muted small" data-testid="dash-portfolio-empty">수행 중인 과제가 없습니다.</div>
+        : pfShut ? <div className="muted small">수행 중 과제 {ps.length}건 — 펼치기를 눌러 보세요</div> : (
         <div className="card scroll" style={{ margin: 0, border: "none" }}>
           <table ref={pfRef} className="tbl fit" data-testid="dash-portfolio" style={{ width: "100%" }}>
             <thead><tr>
@@ -508,6 +510,7 @@ export default function Dashboard() {
       {isMgr && (
         <div className="grid g2">
           <Card title="세부 업무 현황" extra={<span className="muted small">내 업무 {myTasks.length}건</span>} testid="dash-tasks">
+            {!myTasks.length ? <div className="muted small" data-testid="dash-tasks-empty">맡은 세부 업무가 없습니다.</div> : <>
             <div style={{ display: "flex", flexWrap: "wrap", gap: "5px 16px", marginBottom: 8 }}>
               <span className="small"><b style={{ color: "var(--sub)" }}>●</b> 예정 <b>{taskCount["예정"] || 0}</b></span>
               <span className="small"><b style={{ color: "var(--brand)" }}>●</b> 진행 중 <b>{taskCount["진행 중"] || 0}</b></span>
@@ -530,6 +533,7 @@ export default function Dashboard() {
                 {!openTasks.length && <tr><td colSpan={3} className="muted" style={{ textAlign: "center", padding: 12 }}>진행할 업무 없음</td></tr>}
               </tbody>
             </table>
+            </>}
           </Card>
 
           {/* 오늘 일지를 화면을 옮기지 않고 바로 적는다. 과제 연결·메모 같은 나머지는 업무일지 화면에서. */}

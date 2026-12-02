@@ -82,6 +82,11 @@ const GROUPS: { title: string; items: MenuItem[] }[] = [
   ] },
 ];
 
+// 역할별로 처음에 접어 두는 묶음
+const DEFAULT_SHUT: Record<string, string[]> = {
+  prof: ["연구비", "자원", "관리"], phd: ["연구비", "지도"], master: ["연구비", "지도"], under: ["연구비", "지도"], staff: ["지도"],
+};
+
 export default function Layout({ children }: { children: ReactNode }) {
   const { me, logout } = useAuth();
   const nav = useNavigate();
@@ -103,7 +108,9 @@ export default function Layout({ children }: { children: ReactNode }) {
   }
 
   // 접어 둔 메뉴 그룹 — 계정에 남긴다(PC 를 바꿔도 같은 화면).
-  const [shutGroups, setShutGroups] = usePref<string[]>("nav_groups_shut", []);
+  // 처음에는 역할별로 덜 쓰는 묶음을 접어 둔다 — 25개 메뉴가 한 번에 펼쳐져 있으면 찾는 데 오래 걸린다.
+  // 한 번이라도 접거나 펴면 그 뒤로는 사람이 정한 대로 남는다.
+  const [shutGroups, setShutGroups] = usePref<string[]>("nav_groups_shut", DEFAULT_SHUT[me?.role || ""] || []);
   const toggleGroup = (title: string) =>
     setShutGroups(shutGroups.includes(title) ? shutGroups.filter((t) => t !== title) : [...shutGroups, title]);
 
@@ -227,8 +234,7 @@ export default function Layout({ children }: { children: ReactNode }) {
           <GlobalSearch />
           <InstallButton />
           <NotificationBell />
-          <button className="appbar-icon" data-testid="print-page" title="이 화면 인쇄·PDF 저장 (Ctrl+P)" aria-label="인쇄" onClick={printPage}>🖨</button>
-          <button className="appbar-icon" data-testid="theme-toggle" title="다크모드" onClick={toggle}>{dark ? "☀" : "🌙"}</button>
+          {/* 인쇄·다크모드는 매일 누르는 것이 아니라 내 메뉴 안에 둔다 — 상단 아이콘은 검색·알림·안내만 */}
           <div className="usermenu" ref={menuRef}>
             <button className="user-chip" data-testid="user-menu-btn" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)}>
               <span className="prof-av sm">{me.name.slice(0, 1)}</span>
@@ -242,6 +248,8 @@ export default function Layout({ children }: { children: ReactNode }) {
               <div className="menu-pop" role="menu" data-testid="user-menu">
                 <div className="menu-head"><b>{me.name}</b><div className="muted small">{me.email}</div></div>
                 <button role="menuitem" data-testid="um-mypage" onClick={() => { setMenu(false); nav("/mypage"); }}>👤 마이페이지</button>
+                <button role="menuitem" data-testid="print-page" title="Ctrl+P" onClick={() => { setMenu(false); setTimeout(printPage, 50); }}>🖨 이 화면 인쇄·PDF</button>
+                <button role="menuitem" data-testid="theme-toggle" onClick={() => { toggle(); setMenu(false); }}>{dark ? "☀ 밝은 화면" : "🌙 어두운 화면"}</button>
                 {audience && <button role="menuitem" data-testid="um-tour" onClick={() => { setMenu(false); nav("/"); updateOnboarding({ tour: "pending" }); }}>🧭 처음 사용 안내</button>}
                 {audience && <button role="menuitem" data-testid="um-checklist" onClick={() => { setMenu(false); updateOnboarding({ checklist: "on" }); nav("/"); }}>✅ 시작하기 목록</button>}
                 <div className="menu-sep" />
@@ -257,23 +265,28 @@ export default function Layout({ children }: { children: ReactNode }) {
 
       <aside className="side">
         <nav className="side-nav">
-          {GROUPS.map((g) => {
+          {GROUPS.map((g, gi) => {
             const items = g.items.filter(visible);
             if (!items.length) return null;
             // 지금 보고 있는 화면이 든 그룹이라도 누르면 접힌다 — 눌러도 안 접히면 고장으로 읽힌다.
             // 현재 위치는 화면 상단의 빵부스러기가 알려 준다.
             const shut = shutGroups.includes(g.title);
+            // 접힌 묶음이라도 지금 보고 있는 화면은 남긴다 — 어디에 있는지 사이드바에서 사라지지 않게
+            const shown = shut ? items.filter((it) => it.to === loc.pathname) : items;
+            const link = (it: MenuItem) => (
+              <NavLink key={it.to} to={it.to} end className={({ isActive }) => "nav-link" + (isActive ? " active" : "")} data-testid={`nav-${it.to}`}>
+                <span className="nav-ico"><Icon name={it.icon} /></span>{it.label}
+              </NavLink>
+            );
+            // 첫 묶음(대시보드·캘린더)은 머리글 없이 — 늘 펼쳐 둔다
+            if (gi === 0) return <div key={g.title} className="nav-group">{items.map(link)}</div>;
             return (
               <div key={g.title} className="nav-group">
                 <button type="button" className="nav-title" data-testid={`nav-group-${g.title}`}
                   aria-expanded={!shut} onClick={() => toggleGroup(g.title)}>
                   <span>{g.title}</span><span className="nav-caret">{shut ? "▸" : "▾"}</span>
                 </button>
-                {!shut && items.map((it) => (
-                  <NavLink key={it.to} to={it.to} end className={({ isActive }) => "nav-link" + (isActive ? " active" : "")} data-testid={`nav-${it.to}`}>
-                    <span className="nav-ico"><Icon name={it.icon} /></span>{it.label}
-                  </NavLink>
-                ))}
+                {shown.map(link)}
               </div>
             );
           })}
