@@ -75,14 +75,14 @@ const TAG = "CC" + Date.now().toString().slice(-5);
     // A 승인(문서를 열어서)
     await btnA.click(); await settle(A.page, 500);
     await A.page.click('[data-testid="v-approve"]'); await settle(A.page, 700);
-    await A.page.getByRole("button", { name: /^확인$/ }).last().click(); await settle(A.page, 1500);
+    await A.page.locator('[data-testid="dialog-ok"]').last().click(); await settle(A.page, 1500);
     // B 도 같은 문서 승인 시도(이미 처리됨)
     const existsB = await btnB.count();
     let bResult = "버튼 없음(목록 갱신됨)";
     if (existsB) {
       await btnB.click(); await settle(B.page, 500);
       if (await B.page.locator('[data-testid="v-approve"]').count()) { await B.page.click('[data-testid="v-approve"]'); await settle(B.page, 700); }
-      const ok = B.page.getByRole("button", { name: /^확인$/ }).last();
+      const ok = B.page.locator('[data-testid="dialog-ok"]').last();
       if (await ok.count()) { await ok.click(); await settle(B.page, 1500); }
       const msg = await B.page.evaluate(() => [...document.querySelectorAll(".form-err,[role=alert],[data-testid='app-dialog']")].filter(e=>e.getClientRects().length).map(e=>e.innerText.trim().slice(0,140)));
       const http = B.errors.filter(e=>e.kind==="http");

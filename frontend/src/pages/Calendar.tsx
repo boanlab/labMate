@@ -201,7 +201,7 @@ export default function Calendar() {
     } catch (e) { setErr(apiError(e)); }
   }
   async function delEvent(id: string) {
-    if (!await confirmDialog("일정을 삭제할까요?")) return;
+    if (!await confirmDialog("일정을 삭제할까요?", { danger: true, ok: "삭제" })) return;
     try { await api.delete(`/boards/events/${id}`); setDayModal(null); load(); } catch (e) { setErr(apiError(e)); }
   }
   function openNew(date?: string) { setForm({ ...empty, date: date || empty.date }); setDayModal(null); setAdding(true); setDetail(""); }

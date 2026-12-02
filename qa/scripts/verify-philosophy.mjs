@@ -15,7 +15,7 @@ await page.locator('[data-testid="ph-cat-research"]').click(); await settle(page
 // 대화 초기화 후 처음부터
 const reset = await page.locator('button:has-text("대화 지우기")').count();
 if (reset) { await page.locator('button:has-text("대화 지우기")').click(); await settle(page, 600);
-  const ok = page.getByRole("button", { name: /확인/ }).first();
+  const ok = page.locator('[data-testid="dialog-ok"]');
   if (await ok.count()) { await ok.click(); await settle(page, 1200); } }
 
 await page.locator('[data-testid="ph-start"]').click(); await settle(page, 2000);

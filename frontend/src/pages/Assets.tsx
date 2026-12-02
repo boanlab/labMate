@@ -65,7 +65,7 @@ export default function Assets() {
     } catch (e) { setErr(apiError(e)); }
   }
   async function del(a: Asset): Promise<boolean> {
-    if (!await confirmDialog(`자산 "${a.name}"을(를) 삭제할까요?`, { danger: true })) return false;
+    if (!await confirmDialog(`자산 "${a.name}"을(를) 삭제할까요?`, { danger: true, ok: "삭제" })) return false;
     try { await api.delete(`/resource/assets/${a.id}`); load(); return true; } catch (e) { setErr(apiError(e)); return false; }
   }
 
@@ -124,7 +124,7 @@ export default function Assets() {
                 <input type="checkbox" data-testid="as-bookable" checked={!!form.bookable} onChange={(e) => up("bookable", e.target.checked)} style={{ width: "auto", margin: 0, flexShrink: 0 }} />
                 자원예약 대상
               </label>
-              <div className="muted small">체크하면 [자원예약]의 자원 목록에 이 자산이 나타납니다 — 따로 등록할 필요가 없습니다.</div>
+              <div className="muted small">체크하면 자원예약 목록에 나타납니다.</div>
             </div>
           </div>
           <div className="bd" style={{ display: "flex", gap: 8, alignItems: "center" }}>

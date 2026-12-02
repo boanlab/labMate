@@ -48,7 +48,12 @@ for (const t of TABLES) {
   await page.goto(BASE + t.route, { waitUntil: "domcontentloaded" }); await settle(page, 1300);
   const th = page.locator(`th[data-sort-key="${t.col}"]`);
   if (!await th.count()) { chk(false, `${t.route} 정렬 머리글(${t.col}) 없음`); continue; }
-  const first = () => page.evaluate((n) => document.querySelector(`table tbody tr td:nth-child(${n})`)?.textContent.trim().slice(0, 24) || "", t.cell);
+  // 칸 위치는 머리글로 찾는다 — 빈 컬럼은 숨겨지므로 고정 번호면 다른 칸을 읽는다
+  const first = () => page.evaluate((c) => {
+    const th = document.querySelector(`th[data-sort-key="${c}"]`); if (!th) return "";
+    const n = [...th.parentElement.children].indexOf(th) + 1;
+    return th.closest("table").querySelector(`tbody tr td:nth-child(${n})`)?.textContent.trim().slice(0, 24) || "";
+  }, t.col);
   await th.click(); await settle(page, 500);
   const asc = await first();
   const markA = await page.evaluate((c) => document.querySelector(`th[data-sort-key="${c}"]`)?.textContent.trim().slice(-1), t.col);

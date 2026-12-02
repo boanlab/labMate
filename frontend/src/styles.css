@@ -179,6 +179,8 @@ h2 { font-size: 18px; margin: 0 0 2px; letter-spacing: -.4px; }
 .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0 14px; }
 .memgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
 .memgrid > * { min-width: 0; }
+.mem-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.mem-chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font-size: 12.5px; background: var(--soft); white-space: nowrap; }
 .pdgrid { display: grid; grid-template-columns: 2fr 1fr; gap: 14px; align-items: start; }
 
 /* KPI 타일 */
@@ -207,6 +209,8 @@ body.dark .kpi.k-red { background: #2c1816; border-color: #4f2e2a; } body.dark .
 .tbl.fit th, .tbl.fit td { overflow: hidden; text-overflow: ellipsis; }
 /* 남는 폭 흡수 후 초과분 자동 말줄임(브라우저 폭 반응) */
 .tbl td.ell { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* 빈 목록 안내처럼 여러 칸을 합친 줄은 잘리지 않고 접힌다 */
+.tbl td[colspan] { white-space: normal; overflow: visible; text-overflow: clip; }
 /* 학생별 과제 지급 팝업 — 14열(관리코드+12개월+합계)을 한 팝업에 담기 위한 콤팩트 표 */
 .pay-detail-tbl { min-width: 0; }
 
@@ -366,6 +370,8 @@ blockquote { border-left: 3px solid var(--line); padding-left: 12px; margin: 8px
 .modal .tbl { min-width: 0; }
 .modal .tbl td, .metatbl td { white-space: normal; overflow-wrap: anywhere; }
 .modal-b { overflow-wrap: anywhere; }
+.dlg-msg { white-space: pre-wrap; line-height: 1.6; font-weight: 600; }
+.dlg-detail { white-space: pre-wrap; line-height: 1.55; margin-top: 6px; color: var(--sub); font-size: 13px; }
 .modal-b img { max-width: 100%; height: auto; }
 .modal-b table { max-width: 100%; }
 /* 다열 폼: 자식 min-width:auto 보정으로 넘침 방지 */
@@ -375,7 +381,7 @@ blockquote { border-left: 3px solid var(--line); padding-left: 12px; margin: 8px
 .backdrop { display: none; }
 .hamburger { display: inline-block; background: transparent; border: none; color: #fff; font-size: 21px; line-height: 1; padding: 4px 8px; cursor: pointer; }
 /* 폰(≤560px): 반응형 표에서 우선순위 낮은 컬럼 숨김 — 핵심 컬럼(제목·상태 등)이 뭉개지지 않도록 */
-@media (max-width: 560px) { .hide-sm { display: none !important; } }
+@media (max-width: 560px) { .hide-sm { display: none !important; } .tbl th.col-day { width: 64px !important; } .tbl td.wrap-sm { white-space: normal; overflow-wrap: anywhere; } }
 .show-sm { display: none; }
 @media (max-width: 560px) {
   .show-sm { display: inline; } div.show-sm { display: block; }
@@ -431,6 +437,7 @@ blockquote { border-left: 3px solid var(--line); padding-left: 12px; margin: 8px
   .content { padding: 13px; }
   .g2, .g3, .g4, .g5 { grid-template-columns: 1fr; }
   .dash-top { grid-template-columns: 1fr; }
+  .dash-top > .dash-att { order: -2; } .dash-top > .dash-todo { order: -1; }   /* 휴대폰: 출퇴근 다음 바로 내 할 일 */
   .dash-top > * { grid-column: 1 / -1 !important; } .grid2, .grid3 { grid-template-columns: 1fr; } .memgrid { grid-template-columns: repeat(2, 1fr); } .pdgrid { grid-template-columns: 1fr; }
   h1, h2 { font-size: 19px; } .page-head { flex-wrap: wrap; gap: 8px; }
   .login-card { width: 100%; max-width: 380px; }

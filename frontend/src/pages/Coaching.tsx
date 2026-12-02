@@ -113,7 +113,7 @@ export default function Coaching() {
           </table>
         </div>
         <div className="muted small" style={{ marginTop: 8 }}>
-          기한 준수율은 마감이 있는 완료 업무 3건 이상일 때만 계산합니다 · 정체 = 2주 넘게 진행 중
+          준수율: 마감 있는 완료 업무 3건부터 · 정체: 2주 넘게 진행 중
         </div>
       </Card>
     </div>

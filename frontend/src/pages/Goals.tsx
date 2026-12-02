@@ -72,7 +72,7 @@ export default function Goals() {
     catch (e) { setErr(apiError(e)); load(); }                                  // 실패하면 서버 값으로 되돌린다
   }
   async function delObjective(o: Objective) {
-    if (!await confirmDialog(`"${o.title}" 목표와 결과지표를 모두 삭제할까요?`, { danger: true })) return;
+    if (!await confirmDialog(`"${o.title}" 목표를 삭제할까요?`, { detail: "결과지표도 함께 지워집니다.", danger: true, ok: "삭제" })) return;
     try { await api.delete(`/projects/objectives/${o.id}`); load(); } catch (e) { setErr(apiError(e)); }
   }
   async function addKR(o: Objective) {

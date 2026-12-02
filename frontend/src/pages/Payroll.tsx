@@ -152,7 +152,7 @@ export default function Payroll() {
   }
   // 미확정 월 일괄 확정
   async function unconfirm(mm: string) {
-    if (!await confirmDialog(`${year}년 ${Number(mm)}월 지급확정을 취소할까요?\n명세가 '예정'으로 돌아가고 학생인건비 집행액이 복원됩니다.`, { danger: true })) return;
+    if (!await confirmDialog(`${year}년 ${Number(mm)}월 지급확정을 취소할까요?`, { detail: "명세가 '예정'으로 돌아가고 집행액이 복원됩니다.", danger: true, ok: "확정 취소", cancel: "닫기" })) return;
     try { const r = await api.post<{ detail: string }>(`/funds/payroll/unconfirm?month=${year}-${mm}`); setMsg(r.data.detail); loadSlips(); loadBase(); }
     catch (e) { setErr(apiError(e)); }
   }
@@ -161,8 +161,8 @@ export default function Payroll() {
     const months = MONTHS.filter((mm) => monthPend(mm) > 0);
     if (!months.length) return;
     const future = months.filter((mm) => `${year}-${mm}` > todayKST().slice(0, 7));
-    if (!await confirmDialog(`${year}년 ${months.length}개월(${months.map((m) => Number(m) + "월").join(", ")})을 지급확정할까요?`
-      + (future.length ? `\n아직 오지 않은 달 ${future.length}개월이 포함되어 있습니다.` : ""), { title: "전체 지급확정" })) return;
+    if (!await confirmDialog(`${year}년 ${months.length}개월을 지급확정할까요?`,
+      { detail: months.map((m) => Number(m) + "월").join(", ") + (future.length ? ` · 아직 오지 않은 달 ${future.length}개월 포함` : ""), ok: "지급확정" })) return;
     try {
       for (const mm of months) await api.post(`/funds/payroll/confirm?month=${year}-${mm}`);
       setMsg(`${year}년 ${months.length}개월 지급확정 완료`); loadSlips(); loadBase();
@@ -289,7 +289,7 @@ export default function Payroll() {
                 }).map((u) => (
                   <tr key={u.id}>
                     <td className="col-stick-l" style={{ whiteSpace: "nowrap" }}>{u.name} <span className="pill">{grade(u)}</span>
-                      {!inProj(u) && MONTHS.some((mm) => (matrix[u.id]?.[mm] || 0) > 0) && <span className="badge s-wait" title="연구과제 참여연구원에 없는 학생에게 참여율이 잡혀 있습니다 — 과제 참여연구원을 먼저 고치세요" data-testid={`pay-nonmember-${u.id}`} style={{ marginLeft: 4 }}>비참여</span>}</td>
+                      {!inProj(u) && MONTHS.some((mm) => (matrix[u.id]?.[mm] || 0) > 0) && <span className="badge s-wait" title="과제 참여연구원이 아닌데 참여율이 잡혀 있습니다" data-testid={`pay-nonmember-${u.id}`} style={{ marginLeft: 4 }}>비참여</span>}</td>
                     {MONTHS.map((mm) => {
                       const outProj = !monthInProj(curProj, mm);
                       const lock = !active(u, mm) || outProj;
@@ -455,7 +455,7 @@ export default function Payroll() {
               ); })}
             </tbody>
           </table>
-          <div className="muted small" style={{ marginTop: 10 }}>지급확정 시 해당 과제 학생인건비 집행액이 자동 반영되며, [예산] 화면에서도 동일하게 표시됩니다.</div>
+          <div className="muted small" style={{ marginTop: 10 }}>지급확정하면 예산의 인건비 집행액에 바로 반영됩니다.</div>
         </Card>
       )}
 

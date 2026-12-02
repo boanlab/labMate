@@ -12,7 +12,7 @@ import { useColumnResize, useTableSort } from "../ui/tableTools";
 import { htmlToPlain, plainToHtml, stripHtml } from "../ui/html";
 import HtmlEditor from "../ui/HtmlEditorLazy";
 import { richHtml } from "../ui/richHtml";
-import { dateKST } from "../lib/date";
+import { dateKST, shortDay } from "../lib/date";
 import { useConfig } from "../api/config";
 import { safeFileUrl, safeLink } from "../lib/safeUrl";
 
@@ -74,7 +74,7 @@ export default function Board() {
   }
   /** 개선안을 본문에 넣는다. 덮어쓰는 일이라 한 번 묻는다(편집기 Ctrl+Z 로도 되돌아간다). */
   async function applyRevision(text: string) {
-    if (!await confirmDialog("본문을 개선안으로 바꿉니다. 지금 내용은 사라집니다. 계속할까요?", { title: "개선안 반영" })) return;
+    if (!await confirmDialog("본문을 개선안으로 바꿀까요?", { detail: "지금 내용은 사라집니다.", ok: "바꾸기" })) return;
     setBody(plainToHtml(text));
   }
   function closeForm() { setAdding(false); setEditId(""); setForm({ cat: "정보공유", title: "", link: "", min_role: "", files: [] }); setBody(""); setSnap(""); }
@@ -101,7 +101,7 @@ export default function Board() {
   }
   const canDel = (p: Post) => !!me && (p.by_id === me.id || canModerate);
   async function delPost(p: Post) {
-    if (!await confirmDialog("게시물을 삭제할까요?")) return;
+    if (!await confirmDialog("게시물을 삭제할까요?", { danger: true, ok: "삭제" })) return;
     try { await api.delete(`/boards/posts/${p.id}`); detail.hide(); setOpen(null); load(); } catch (e) { setErr(apiError(e)); }
   }
   async function addComment(parent = "") {
@@ -116,7 +116,7 @@ export default function Board() {
     catch (e) { setErr(apiError(e)); }
   }
   async function delComment(cid: string) {
-    if (!open || !await confirmDialog("댓글을 삭제할까요?")) return;
+    if (!open || !await confirmDialog("댓글을 삭제할까요?", { danger: true, ok: "삭제" })) return;
     try { const r = await api.delete<Post>(`/boards/posts/${open.id}/comments/${cid}`); setOpen(r.data); load(); }
     catch (e) { setErr(apiError(e)); }
   }
@@ -280,20 +280,20 @@ export default function Board() {
         <div ref={listRef}>
         <table ref={tableRef} className="tbl fit" data-testid="board-table">
           <thead><tr>
-            <th {...sort.th("cat")} style={{ width: 78 }}>분류{sort.mark("cat")}</th>
+            <th {...sort.th("cat", "hide-sm")} style={{ width: 104 }}>분류{sort.mark("cat")}</th>
             <th {...sort.th("title")}>제목{sort.mark("title")}</th>
             <th {...sort.th("author", "hide-sm")} style={{ width: 88 }}>작성자{sort.mark("author")}</th>
-            <th {...sort.th("created")} style={{ width: 96 }}>작성일{sort.mark("created")}</th>
+            <th {...sort.th("created", "col-day")} style={{ width: 96 }}>작성일{sort.mark("created")}</th>
             <th {...sort.th("comments", "hide-sm")} style={{ width: 52 }}>댓글{sort.mark("comments")}</th>
             <th {...sort.th("views", "hide-sm")} style={{ width: 52 }}>조회{sort.mark("views")}</th>
           </tr></thead>
           <tbody>
             {view.map((p) => (
               <tr key={p.id}>
-                <td><span className={"badge " + (CBADGE[p.cat] || "s-mute")}>{p.cat}</span></td>
+                <td className="hide-sm"><span className={"badge " + (CBADGE[p.cat] || "s-mute")}>{p.cat}</span></td>
                 <td><a style={{ cursor: "pointer", fontWeight: 600 }} title={p.title} data-testid={`post-open-${p.id}`} onClick={() => detail.show(p)}>{p.title}</a>{p.min_role ? <span className="badge s-wait" style={{ marginLeft: 6 }} title={minRoleLabel(p.min_role)}>🔒 {minRoleLabel(p.min_role)}</span> : null}<div className="muted small" title={stripHtml(p.body)}>{stripHtml(p.body)}</div></td>
                 <td className="small muted hide-sm">{uname(p.by_id)}</td>
-                <td className="small muted">{p.created_at ? dateKST(p.created_at) : "—"}</td>
+                <td className="small muted">{p.created_at ? <><span className="hide-sm">{dateKST(p.created_at)}</span><span className="show-sm">{shortDay(dateKST(p.created_at))}</span></> : "—"}</td>
                 <td className="hide-sm">{p.comments?.length || 0}</td><td className="hide-sm">{p.views}</td>
               </tr>
             ))}

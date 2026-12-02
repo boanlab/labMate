@@ -25,7 +25,7 @@ const chk = (ok, l, d) => { ok ? pass++ : fail++; console.log(`${ok ? "✅" : "�
   await page.locator('[data-testid="l-reason"]').fill("초과 검증");
   await page.locator('[data-testid="leave-add-submit"]').click(); await settle(page, 900);
   const err = await page.evaluate(() => document.querySelector('[data-testid="leave-error"], .form-err')?.innerText.trim() || "");
-  chk(/초과합니다/.test(err), "초과 상태로 제출 시 서버 가기 전에 차단", err.slice(0, 90));
+  chk(/많습니다/.test(err), "초과 상태로 제출 시 서버 가기 전에 차단", err.slice(0, 90));
   // 비차감 종류
   const sel = page.locator('[data-testid="l-type"]');
   const opts = await sel.locator("option").allTextContents();

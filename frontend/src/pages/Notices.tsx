@@ -59,7 +59,7 @@ export default function Notices() {
   }
   /** 개선안을 본문에 넣는다. 덮어쓰는 일이라 한 번 묻는다(편집기 Ctrl+Z 로도 되돌아간다). */
   async function applyRevision(text: string) {
-    if (!await confirmDialog("내용을 개선안으로 바꿉니다. 지금 내용은 사라집니다. 계속할까요?", { title: "개선안 반영" })) return;
+    if (!await confirmDialog("내용을 개선안으로 바꿀까요?", { detail: "지금 내용은 사라집니다.", ok: "바꾸기" })) return;
     setBody(plainToHtml(text));
   }
   function closeForm() { setAdding(false); setEditId(""); setForm(emptyForm); setBody(""); setSnap(""); }
@@ -104,7 +104,7 @@ export default function Notices() {
     } catch (e) { setErr(apiError(e)); }
   }
   async function delNotice(n: Notice) {
-    if (!await confirmDialog("이 공지를 삭제할까요?")) return;
+    if (!await confirmDialog("이 공지를 삭제할까요?", { danger: true, ok: "삭제" })) return;
     try { await api.delete(`/boards/notices/${n.id}`); detail.hide(); setOpen(null); load(); } catch (e) { setErr(apiError(e)); }
   }
   async function ack(n: Notice) {
@@ -130,6 +130,8 @@ export default function Notices() {
   const pageSize = useAutoPageSize(listRef, shown.length);
   const pages = Math.max(1, Math.ceil(shown.length / pageSize));
   const cur = Math.min(page, pages - 1);
+  // 확인 마감을 정한 공지가 없으면 빈 '마감' 컬럼을 그리지 않는다
+  const hasDue = items.some((n) => n.due);
   const view = shown.slice(cur * pageSize, cur * pageSize + pageSize);
 
   // ===== 공지 보기 페이지 =====
@@ -260,7 +262,7 @@ export default function Notices() {
             <th {...sort.th("author", "hide-sm")} style={{ width: 90 }}>작성자{sort.mark("author")}</th>
             <th {...sort.th("created", "hide-sm")} style={{ width: 96 }}>작성일{sort.mark("created")}</th>
             <th {...sort.th("target", "hide-sm")} style={{ width: 90 }}>대상{sort.mark("target")}</th>
-            <th style={{ width: 96 }} {...sort.th("due")}>마감{sort.mark("due")}</th>
+            {hasDue && <th style={{ width: 96 }} {...sort.th("due")}>마감{sort.mark("due")}</th>}
             <th style={{ width: 92 }} {...sort.th("ack")}>내 확인{sort.mark("ack")}</th>
             {isMgr && <th className="hide-sm" style={{ width: 84 }}>현황</th>}
           </tr></thead>
@@ -275,13 +277,13 @@ export default function Notices() {
                   <td className="small muted hide-sm">{uname(n.by_id)}</td>
                   <td className="small muted hide-sm">{dateKST(n.created_at) || "—"}</td>
                   <td className="small muted hide-sm">{(n.target_user_ids && n.target_user_ids.length) ? `선택 ${n.target_user_ids.length}명` : "전체"}</td>
-                  <td>{n.due ? <span className={overdue ? "badge s-bad" : "muted small"}>{n.due}{overdue ? " 초과" : ""}</span> : <span className="muted small">—</span>}</td>
+                  {hasDue && <td>{n.due ? <span className={overdue ? "badge s-bad" : "muted small"}>{n.due}{overdue ? " 초과" : ""}</span> : <span className="muted small">—</span>}</td>}
                   <td>{mustAck(n) ? (acked ? <span className="badge s-ok">✓ 확인</span> : <span className="badge s-wait">미확인</span>) : <span className="muted small">대상 아님</span>}</td>
                   {isMgr && <td className="hide-sm"><span className={info.acked >= info.total ? "badge s-ok" : "badge s-wait"}>{info.acked}/{info.total}</span></td>}
                 </tr>
               );
             })}
-            {!shown.length && <tr><td colSpan={isMgr ? 7 : 6} className="muted">{!loaded ? "불러오는 중…" : items.length ? "검색 결과 없음" : "아직 등록된 공지가 없습니다"}</td></tr>}
+            {!shown.length && <tr><td colSpan={7} className="muted">{!loaded ? "불러오는 중…" : items.length ? "검색 결과 없음" : "아직 등록된 공지가 없습니다"}</td></tr>}
           </tbody>
         </table>
       </div>

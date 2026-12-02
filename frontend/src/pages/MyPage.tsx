@@ -115,8 +115,7 @@ export default function MyPage() {
 
       <Card title="딥워크 시간" testid="mp-deep">
         <p className="muted small" style={{ marginTop: 0 }}>
-          매일 같은 시각에 방해받지 않는 시간을 정해 두면 연구가 밀리지 않습니다.
-          이 시간에는 <b>알림을 띄우지 않고</b> 캘린더에 블록으로 표시합니다.
+          이 시간에는 <b>알림을 띄우지 않고</b> 캘린더에 표시합니다.
         </p>
         <label style={{ display: "inline-flex", gap: 6, alignItems: "center", marginBottom: 8 }}>
           <input type="checkbox" data-testid="mp-deep-on" checked={deep.on} onChange={(e) => setDeep({ ...deep, on: e.target.checked })} />
@@ -149,8 +148,7 @@ function NotifTypes() {
     <div id="notif-types">
       <Card title="알림 종류" testid="mp-notif">
         <p className="muted small" style={{ marginTop: 0 }}>
-          받고 싶지 않은 알림은 끄세요. 끈 종류는 <b>알림 종과 데스크톱 팝업에 뜨지 않습니다</b>.
-          해당 화면(결재함·업무 등)에는 그대로 보이고, 다시 켜면 받은 알림도 다시 보입니다.
+          끈 종류는 <b>알림 종·팝업에 뜨지 않습니다</b>. 해당 화면에는 그대로 보입니다.
         </p>
         <div className="notif-types">
           {NOTIF_TYPES.map((t) => {
@@ -186,11 +184,10 @@ function ClaudeConnect() {
   return (
     <Card title="Claude 연결" testid="mp-claude">
       <p className="muted small" style={{ marginTop: 0 }}>
-        Claude(웹·데스크톱·모바일·Claude Code)에서 <b>내 계정으로</b> LabMate 업무를 볼 수 있습니다 —
-        오늘 할 일 정리, 업무일지·연구노트 작성, 결재 확인·처리, 휴가 신청, 예약 등. 권한은 화면과 같습니다.
+        Claude에서 <b>내 계정으로</b> LabMate 업무를 봅니다. 권한은 화면과 같습니다.
       </p>
       <div className="small" style={{ lineHeight: 1.8 }}>
-        <div><b>Claude 앱·웹</b> — 설정 → 커넥터 → 커스텀 커넥터 추가 → 아래 주소 입력 → 연결하면 이 사이트의 허용 화면이 열립니다.</div>
+        <div><b>Claude 앱·웹</b> — 설정 › 커넥터 › 커스텀 커넥터 추가에 아래 주소 입력</div>
         <div style={{ display: "flex", gap: 6, alignItems: "center", margin: "4px 0 8px" }}>
           <code data-testid="mp-mcp-url" style={{ padding: "4px 8px", background: "var(--bg-2, #f3f4f6)", borderRadius: 6, overflowX: "auto" }}>{url}</code>
           <button className="btn ghost sm" onClick={() => copy(url)}>{copied === url ? "복사됨 ✓" : "복사"}</button>
@@ -200,7 +197,7 @@ function ClaudeConnect() {
           <code style={{ padding: "4px 8px", background: "var(--bg-2, #f3f4f6)", borderRadius: 6, overflowX: "auto" }}>{cli}</code>
           <button className="btn ghost sm" onClick={() => copy(cli)}>{copied === cli ? "복사됨 ✓" : "복사"}</button>
         </div>
-        <div className="muted">Claude 앱·웹 연결은 이 주소가 인터넷에서 https 로 열려 있어야 합니다(학내망 전용이면 Claude Code 만 됩니다).</div>
+        <div className="muted">앱·웹 연결은 이 주소가 인터넷(https)에 열려 있어야 합니다.</div>
       </div>
       {err && <div className="form-err">{err}</div>}
       <div style={{ marginTop: 10 }}>

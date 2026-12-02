@@ -37,7 +37,7 @@ for (const c of CASES) {
   // 2) '취소'로 되돌리면 입력이 살아있는가
   let kept = null;
   if (dlgText) {
-    const cancel = page.getByRole("button", { name: /취소|아니|닫지/ }).last();
+    const cancel = page.locator('[data-testid="dialog-cancel"]');
     if (await cancel.count()) { await cancel.click(); await settle(page, 600); }
     kept = await page.locator(c.sel).count() ? await page.locator(c.sel).inputValue() : "(필드없음)";
   }

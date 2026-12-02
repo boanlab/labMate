@@ -100,7 +100,7 @@ export default function Daily() {
     catch (e) { setErr(apiError(e)); load(); }
   }
   async function del(l: Log) {
-    if (!await confirmDialog(`"${l.title}"을(를) 지울까요?`, { danger: true })) return;
+    if (!await confirmDialog(`"${l.title}"을(를) 지울까요?`, { danger: true, ok: "지우기" })) return;
     try { await api.delete(`/projects/dailylogs/${l.id}`); setLogs((ls) => ls.filter((x) => x.id !== l.id)); }
     catch (e) { setErr(apiError(e)); }
   }

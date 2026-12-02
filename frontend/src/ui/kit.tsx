@@ -85,7 +85,7 @@ export const formSnapshot = (v: unknown) => JSON.stringify(v);
 /** 닫아도 되는지 확인. 변경된 내용이 없으면 곧바로 true. */
 export async function confirmDiscard(dirty: boolean): Promise<boolean> {
   if (!dirty) return true;
-  return confirmDialog("작성 중인 내용이 있습니다. 닫으면 입력한 내용이 사라집니다.\n닫을까요?", { title: "작성 취소", danger: true });
+  return confirmDialog("작성 중인 내용을 버리고 닫을까요?", { danger: true, ok: "버리고 닫기", cancel: "계속 작성" });
 }
 
 /** 금액 한글 표기 — 1500000000 → "15억 원"(자릿수 오입력 방지용 보조 표시). */

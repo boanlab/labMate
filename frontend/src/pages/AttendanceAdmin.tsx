@@ -106,7 +106,7 @@ export default function AttendanceAdmin() {
     const g = await promptDialog(`${target}년 연차 초기화\n부여 연차(일) — 비우면 구성원별로 조정해 둔 부여 일수를 그대로 둡니다.\n사용 일수는 ${target}년에 걸친 승인 휴가만 남깁니다.`, def, { title: "연차 연도 초기화" });
     if (g === null) return;
     const keep = !g.trim();
-    if (!await confirmDialog(`${target}년 기준으로 모든 구성원의 연차를 초기화할까요?\n· 부여: ${keep ? "개인별 값 유지" : `${Number(g)}일`}\n· 사용: ${target}년 승인 휴가만`, { danger: true })) return;
+    if (!await confirmDialog(`모든 구성원의 ${target}년 연차를 초기화할까요?`, { detail: `부여 ${keep ? "개인별 값 유지" : `${Number(g)}일`} · 사용은 ${target}년 승인 휴가만 셉니다.`, danger: true, ok: "초기화" })) return;
     try {
       const q = keep ? `keep_granted=true` : `granted=${Number(g)}`;
       const r = await api.post<{ detail: string }>(`/attendance/leaves/balances/reset-year?year=${target}&${q}`); setErr(""); alertDialog(r.data.detail); loadBase();

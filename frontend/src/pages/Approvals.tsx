@@ -173,7 +173,7 @@ export default function Approvals() {
 
   /** 개선안을 본문에 넣는다. 덮어쓰는 일이라 한 번 묻는다(편집기 Ctrl+Z 로도 되돌아간다). */
   async function applyRevision(text: string) {
-    if (!await confirmDialog("결재 문서 본문을 개선안으로 바꿉니다. 지금 내용은 사라집니다. 계속할까요?", { title: "개선안 반영" })) return;
+    if (!await confirmDialog("본문을 개선안으로 바꿀까요?", { detail: "지금 내용은 사라집니다.", ok: "바꾸기" })) return;
     setBody(plainToHtml(text));
   }
   async function save(draft = false) {
@@ -203,7 +203,7 @@ export default function Approvals() {
   // 목록에서 바로 승인하던 버튼은 없앴다 — 휴대폰에서는 제목이 잘려 무엇을 승인하는지 모른 채 누를 수 있었다.
   // 결재는 항상 문서를 열어(본문·첨부·금액을 본 뒤) 한다.
   async function approveWithConfirm(a: Appr) {
-    if (!(await confirmDialog(`"${a.title}" 문서를 승인할까요?`, { title: "결재 승인" }))) return;
+    if (!(await confirmDialog(`"${a.title}" 문서를 승인할까요?`, { ok: "승인" }))) return;
     decide(a, "승인");
   }
   async function decide(a: Appr, decision: string, comment = "") {
@@ -226,7 +226,7 @@ export default function Approvals() {
     try { await api.post(`/boards/approvals/${a.id}/recall`, {}); load(); } catch (e) { setErr(apiError(e)); }
   }
   async function del(a: Appr): Promise<boolean> {
-    if (!await confirmDialog(`문서 "${a.title}"을(를) 삭제할까요?`)) return false;
+    if (!await confirmDialog(`"${a.title}" 문서를 삭제할까요?`, { danger: true, ok: "삭제" })) return false;
     try { await api.delete(`/boards/approvals/${a.id}`); load(); return true; }
     catch (e) { setErr(apiError(e)); return false; }
   }
@@ -289,7 +289,7 @@ export default function Approvals() {
                   <div><label htmlFor={`${uid}-ps`}>출장 시작</label><input id={`${uid}-ps`} type="date" data-testid="a-period-start" value={form.period_start} onChange={(e) => setForm({ ...form, period_start: e.target.value })} /></div>
                   <div><label htmlFor={`${uid}-pe`}>출장 종료</label><input id={`${uid}-pe`} type="date" data-testid="a-period-end" value={form.period_end} min={form.period_start || undefined} onChange={(e) => setForm({ ...form, period_end: e.target.value })} /></div>
                 </>}
-                <div className="muted small" style={{ gridColumn: "1 / -1" }}>승인되면 연구비 집행 화면에 '작성중' 초안이 생기고 행정이 증빙을 붙여 처리합니다{form.type === "출장 품의" ? " · 출장 기간은 근태에 '출장'으로 들어갑니다" : ""}.</div>
+                <div className="muted small" style={{ gridColumn: "1 / -1" }}>승인되면 연구비 집행에 초안이 생깁니다{form.type === "출장 품의" ? " · 출장 기간은 근태에 '출장'으로 들어갑니다" : ""}.</div>
               </div>
             )}
             <label style={{ marginTop: 10 }}>참조 <span className="muted small" style={{ fontWeight: 400 }}>(결재는 하지 않고 문서를 보고 결과 알림을 받음)</span></label>
@@ -408,7 +408,7 @@ export default function Approvals() {
           <div className="modal" data-testid="appr-away" style={{ width: 460, maxWidth: "94%" }}>
             <div className="modal-h"><b>결재 부재 설정</b></div>
             <div className="modal-b">
-              <div className="muted small" style={{ marginBottom: 8 }}>이 기간에 내 차례가 오는 결재(지금 기다리는 문서 포함)는 대결자에게 자동으로 넘어갑니다.</div>
+              <div className="muted small" style={{ marginBottom: 8 }}>이 기간에 내 차례인 결재는 대결자에게 넘어갑니다.</div>
               <div className="grid2">
                 <div><label>시작</label><input type="date" data-testid="away-start" value={awayEdit.start} onChange={(e) => setAwayEdit({ ...awayEdit, start: e.target.value })} /></div>
                 <div><label>종료</label><input type="date" data-testid="away-end" value={awayEdit.end} min={awayEdit.start} onChange={(e) => setAwayEdit({ ...awayEdit, end: e.target.value })} /></div>
@@ -442,8 +442,8 @@ export default function Approvals() {
           <div className="card-h"><b>결재 수신함</b></div>
           <table ref={inboxRef} className="tbl fit" data-testid="appr-inbox">
             <thead><tr>
-              <th {...inboxSort.th("doc_no", "hide-sm")} style={{ width: 118 }}>문서번호{inboxSort.mark("doc_no")}</th>
-              <th {...inboxSort.th("type", "hide-sm")} style={{ width: 80 }}>유형{inboxSort.mark("type")}</th>
+              <th {...inboxSort.th("doc_no", "hide-sm")} style={{ width: 132 }}>문서번호{inboxSort.mark("doc_no")}</th>
+              <th {...inboxSort.th("type", "hide-sm")} style={{ width: 92 }}>유형{inboxSort.mark("type")}</th>
               <th {...inboxSort.th("title")}>제목{inboxSort.mark("title")}</th>
               <th {...inboxSort.th("by", "hide-sm")} style={{ width: 90 }}>기안자{inboxSort.mark("by")}</th>
               <th {...inboxSort.th("created", "hide-sm")} style={{ width: 96 }}>상신일{inboxSort.mark("created")}</th>
@@ -483,8 +483,8 @@ export default function Approvals() {
         <div className="card-h"><b>내 상신함</b></div>
         <table ref={mineRef} className="tbl fit" data-testid="appr-mine">
           <thead><tr>
-            <th {...mineSort.th("doc_no", "hide-sm")} style={{ width: 118 }}>문서번호{mineSort.mark("doc_no")}</th>
-            <th {...mineSort.th("type")} style={{ width: 80 }}>유형{mineSort.mark("type")}</th>
+            <th {...mineSort.th("doc_no", "hide-sm")} style={{ width: 132 }}>문서번호{mineSort.mark("doc_no")}</th>
+            <th {...mineSort.th("type")} style={{ width: 92 }}>유형{mineSort.mark("type")}</th>
             <th {...mineSort.th("title")}>제목{mineSort.mark("title")}</th>
             <th {...mineSort.th("created", "hide-sm")} style={{ width: 96 }}>상신일{mineSort.mark("created")}</th>
             <th className="hide-sm" style={{ width: 140 }}>결재선</th>

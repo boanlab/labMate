@@ -84,9 +84,9 @@ export default function Leave() {
     if (!form.start_date) return setErr("시작일을 입력하세요");
     if (!form.end_date) return setErr("종료일을 입력하세요");
     if (!form.reason.trim()) return setErr("사유를 입력하세요");
-    if (deducts && after !== null && after < 0) return setErr(`잔여 연차 ${remain}일을 ${Math.abs(after)}일 초과합니다 — 기간을 줄이거나 다른 휴가 종류를 선택하세요`);
+    if (deducts && after !== null && after < 0) return setErr(`잔여 연차(${remain}일)보다 ${Math.abs(after)}일 많습니다`);
     // 사후 신청은 정상적인 경우가 있으므로 막지 않되, 오타로 몇 해 전 날짜가 들어가는 것은 걸러낸다.
-    if (form.start_date < today && !(await confirmDialog(`시작일이 오늘(${today})보다 이전입니다.\n${form.start_date} 로 신청할까요?`, { title: "지난 날짜 신청" }))) return;
+    if (form.start_date < today && !(await confirmDialog(`지난 날짜(${form.start_date})로 신청할까요?`, { ok: "신청" }))) return;
     // 결재자를 먼저 정한다 — 휴가만 만들어지고 결재 문서가 없으면 아무도 처리할 수 없는 '대기'로 남는다
     const approver = pickApprover(users, me?.id);
     if (!approver) return setErr("결재할 사람을 찾지 못했습니다 — 지도교수·행정 계정이 필요합니다");
@@ -110,7 +110,7 @@ export default function Leave() {
   }
   /** 본인 휴가 취소 — 승인분은 잔여가 복원된다. 진행 중인 결재 문서는 함께 회수한다(아무도 결재하지 않았을 때). */
   async function cancelLeave(l: Lv) {
-    if (!await confirmDialog(`${l.type} ${l.start_date}~${l.end_date} 휴가를 취소할까요?${l.status === "승인" ? "\n승인된 휴가라 연차 잔여가 복원됩니다." : ""}`, { title: "휴가 취소" })) return;
+    if (!await confirmDialog(`${l.type} ${l.start_date}~${l.end_date} 휴가를 취소할까요?`, { detail: l.status === "승인" ? "연차 잔여가 복원됩니다." : undefined, ok: "휴가 취소", cancel: "닫기" })) return;
     try {
       await api.post(`/attendance/leaves/${l.id}/cancel`);
       // 결재 문서도 거둔다 — 연결 정보(approval_id)가 아직 안 왔을 수도 있으니 내 상신함에서 찾는다
@@ -119,7 +119,7 @@ export default function Leave() {
         const doc = mine.find((d) => d.source_ref === `leave:${l.id}` && (d.status === "진행" || d.status === "임시저장"));
         if (doc) {
           const started = (doc.steps || []).some((s: any) => s.decision);
-          if (started) setErr("휴가는 취소했지만 결재가 이미 진행 중이라 결재 문서는 회수하지 못했습니다 — 결재자에게 반려를 요청하세요");
+          if (started) setErr("휴가는 취소했습니다. 결재가 이미 진행 중이니 결재자에게 반려를 요청하세요");
           else await api.post(`/boards/approvals/${doc.id}/recall`, {}).catch(() => {});
         }
       }

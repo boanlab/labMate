@@ -69,7 +69,7 @@ export default function StartChecklist() {
         <button className="btn ghost sm" data-testid="onb-hide" onClick={() => updateOnboarding({ checklist: "off" })}>{all ? "닫기" : "숨기기"}</button>
       </div>
       <div className="bd">
-        {!all && <div className="muted small" style={{ marginBottom: 6 }}>처음 한 주에 해 보면 좋은 일이에요. 해 보면 저절로 체크돼요. 화면마다 위쪽의 <b>?</b> 를 누르면 그 화면 안내가 나와요.</div>}
+        {!all && <div className="muted small" style={{ marginBottom: 6 }}>해 보면 저절로 체크돼요. 화면 위쪽 <b>?</b> 는 그 화면 안내예요.</div>}
         <ul className="onb-list">
           {items.map((it) => (
             <li key={it.id} data-testid={`onb-item-${it.id}`} data-done={done[it.id] ? "1" : "0"}>

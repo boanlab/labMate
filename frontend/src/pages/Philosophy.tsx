@@ -60,7 +60,7 @@ export default function Philosophy() {
   }
 
   async function resetChat() {
-    if (!await confirmDialog(`${CAT_LABEL[cat]} 대화를 모두 지우고 처음부터 다시 시작할까요?`, { danger: true })) return;
+    if (!await confirmDialog(`${CAT_LABEL[cat]} 대화를 지우고 다시 시작할까요?`, { danger: true, ok: "다시 시작" })) return;
     try { await api.delete(`/mentor/philosophy/interview?category=${cat}`); setTurns([]); }
     catch (e) { setErr(apiError(e)); }
   }
@@ -70,7 +70,7 @@ export default function Philosophy() {
     catch (e) { setErr(apiError(e)); }
   }
   async function remove(p: Principle) {
-    if (!await confirmDialog(`"${p.text}" 지침을 삭제할까요?`, { danger: true })) return;
+    if (!await confirmDialog(`"${p.text}" 지침을 삭제할까요?`, { danger: true, ok: "삭제" })) return;
     try { await api.delete(`/mentor/philosophy/principles/${p.id}`); loadList(); }
     catch (e) { setErr(apiError(e)); }
   }

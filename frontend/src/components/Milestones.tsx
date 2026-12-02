@@ -55,7 +55,7 @@ export function Milestones({ projectId, start, end, canEdit }: { projectId: stri
     patch(m, { name: v.trim() });
   }
   async function del(m: Milestone) {
-    if (!await confirmDialog(`마일스톤 '${m.name}'을(를) 삭제할까요?`, { danger: true })) return;
+    if (!await confirmDialog(`마일스톤 '${m.name}'을(를) 삭제할까요?`, { danger: true, ok: "삭제" })) return;
     try { await api.delete(`/projects/milestones/${m.id}`); load(); } catch (e) { setErr(apiError(e)); }
   }
 
@@ -70,7 +70,7 @@ export function Milestones({ projectId, start, end, canEdit }: { projectId: stri
       </span>
     }>
       {err && <div className="form-err" data-testid="ms-error">{err}</div>}
-      {!items.length && <div className="muted small" data-testid="ms-empty">{!loaded ? "불러오는 중…" : "마일스톤이 없습니다 — 중간보고·시제품·논문 제출처럼 과제의 큰 마디를 적어 두면 마감 전에 알려 줍니다."}</div>}
+      {!items.length && <div className="muted small" data-testid="ms-empty">{!loaded ? "불러오는 중…" : "중간보고·논문 제출 같은 큰 마디를 적어 두면 마감 전에 알려 줍니다."}</div>}
       {!!items.length && (
         <ul className="ms-list" style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 6 }}>
           {items.map((m) => (

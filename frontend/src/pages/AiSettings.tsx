@@ -76,7 +76,7 @@ export function AiSettingsPanel() {
   }
 
   async function removeKey() {
-    if (!await confirmDialog("저장된 OpenRouter 키를 삭제하면 AI 멘토 기능이 모두 중단됩니다. 계속할까요?", { title: "키 삭제", danger: true })) return;
+    if (!await confirmDialog("OpenRouter 키를 삭제할까요?", { detail: "AI 멘토 기능이 모두 멈춥니다.", danger: true, ok: "삭제" })) return;
     setBusy(true);
     try { await api.delete("/mentor/key"); setMsg("키가 삭제되었습니다."); load(); }
     catch (e) { setErr(apiError(e)); } finally { setBusy(false); }

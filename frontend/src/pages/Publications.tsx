@@ -191,7 +191,7 @@ export default function Publications() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
   async function delPub(u: Pub): Promise<boolean> {
-    if (!await confirmDialog(`실적 "${u.title}"을(를) 삭제할까요? 되돌릴 수 없습니다.`, { danger: true })) return false;
+    if (!await confirmDialog(`실적 "${u.title}"을(를) 삭제할까요?`, { detail: "되돌릴 수 없습니다.", danger: true, ok: "삭제" })) return false;
     try { await api.delete(`/projects/publications/${u.id}`); setDetail(null); load(); return true; } catch (e) { setErr(apiError(e)); return false; }
   }
 
@@ -345,6 +345,8 @@ export default function Publications() {
 
 
       <Card title="최근 5년 실적 현황" testid="pub-yeartable">
+        {/* 5년 동안 한 건도 없으면 '-' 로 가득 찬 표 대신 한 줄로 */}
+        {!KINDS.some((k) => recentYears.some((y) => countOf(k, y))) ? <div className="muted small" data-testid="pub-yeartable-empty">최근 5년 실적이 없습니다.</div> :
         <table ref={yearRef} className="tbl" data-testid="pub-yeartable-t" style={{ minWidth: 0 }}>
           <thead><tr>
             <th {...yearSort.th("kind")}>성과지표{yearSort.mark("kind")}</th>
@@ -367,7 +369,7 @@ export default function Publications() {
               );
             })}
           </tbody>
-        </table>
+        </table>}
       </Card>
 
 

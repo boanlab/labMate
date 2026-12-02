@@ -287,13 +287,13 @@ export default function Projects({ kind = "grant" }: { kind?: "grant" | "activit
       if (pend) warn += `\n\n⚠ 결재 중(작성중·상신) 집행 ${pend}건 — 종료 뒤에는 승인돼도 집행에 반영되지 않습니다`;
       if (months.length) warn += `\n⚠ 지급확정하지 않은 학생인건비: ${months.join(", ")}`;
     } catch { /* 연구비 권한이 없으면 건너뛴다 */ }
-    if (!await confirmDialog(`'${open.name}' 과제를 종료할까요?\n\n· 과제 정보·세부업무·마일스톤이 읽기 전용이 됩니다\n· 모든 연차 예산이 마감되어 집행·편성·이월이 막힙니다\n· 지도교수만 다시 열 수 있습니다${warn}`)) return;
+    if (!await confirmDialog(`'${open.name}' 과제를 종료할까요?`, { detail: `읽기 전용이 되고 모든 연차 예산이 마감됩니다. 지도교수만 다시 열 수 있습니다.${warn}`, danger: true, ok: "과제 종료" })) return;
     try { const r = await api.post<Project>(`/projects/projects/${open.id}/close`); setOpen(r.data); load(); setErr(""); }
     catch (e) { setErr(apiError(e)); }
   }
   async function reopenGrant() {
     if (!open) return;
-    if (!await confirmDialog(`'${open.name}' 과제를 다시 열까요?\n(마감된 연차 예산은 그대로입니다 — 필요한 연차만 예산 화면에서 마감을 푸세요)`)) return;
+    if (!await confirmDialog(`'${open.name}' 과제를 다시 열까요?`, { detail: "마감된 연차 예산은 예산 화면에서 따로 풉니다.", ok: "다시 열기" })) return;
     try { const r = await api.post<Project>(`/projects/projects/${open.id}/reopen`); setOpen(r.data); load(); setErr(""); }
     catch (e) { setErr(apiError(e)); }
   }
@@ -308,10 +308,10 @@ export default function Projects({ kind = "grant" }: { kind?: "grant" | "activit
   async function delDetail() {
     if (!open) return;
     if (open.code && open.code.trim()) {                 // 관리코드 있으면 코드 입력 확인(실수 방지)
-      const typed = await promptDialog(`이 ${LABEL}을(를) 삭제하려면 관리코드 "${open.code}" 를 입력하세요. (실수 방지)`);
+      const typed = await promptDialog(`삭제하려면 관리코드 "${open.code}"를 입력하세요.`);
       if (typed === null) return;
       if (typed.trim() !== open.code) { await alertDialog("관리코드가 일치하지 않아 삭제가 취소되었습니다."); return; }
-    } else if (!await confirmDialog(`이 ${LABEL}을(를) 삭제할까요?`, { danger: true })) {   // 코드 없으면 일반 확인
+    } else if (!await confirmDialog(`이 ${LABEL}을(를) 삭제할까요?`, { danger: true, ok: "삭제" })) {   // 코드 없으면 일반 확인
       return;
     }
     try { await api.delete(`/projects/projects/${open.id}`); setSp({}); setOpen(null); load(); } catch (e) { setErr(apiError(e)); }
@@ -355,7 +355,7 @@ export default function Projects({ kind = "grant" }: { kind?: "grant" | "activit
     } catch (e) { setErr(apiError(e)); }
   }
   async function delTask(t: Task) {
-    if (!await confirmDialog("이 업무를 삭제할까요?")) return;
+    if (!await confirmDialog("이 업무를 삭제할까요?", { danger: true, ok: "삭제" })) return;
     try { await api.delete(`/projects/tasks/${t.id}`); setTaskOpen(null); reloadTasks(); } catch (e) { setErr(apiError(e)); }
   }
   async function moveTask(t: Task, status: string) {
@@ -438,7 +438,7 @@ export default function Projects({ kind = "grant" }: { kind?: "grant" | "activit
           </span>
         } />
         {err && <div className="form-err">{err}</div>}
-        {closedG && <div className="io" data-testid="proj-closed-banner" style={{ marginBottom: 12 }}>종료한 연구과제입니다 — 읽기 전용이며 모든 연차 예산이 마감되었습니다.{me?.role === "prof" ? " 고치려면 '다시 열기'를 누르세요." : ""}</div>}
+        {closedG && <div className="io" data-testid="proj-closed-banner" style={{ marginBottom: 12 }}>종료한 과제입니다(읽기 전용).{me?.role === "prof" ? " 고치려면 '다시 열기'를 누르세요." : ""}</div>}
 
         <div className={isGrant ? "pdgrid" : ""} style={{ marginBottom: 14 }}>
           <Card title={`${LABEL} 정보`} extra={<a style={{ cursor: "pointer", fontSize: 12 }} data-testid="proj-allinfo" onClick={() => setAllInfo(true)}>모두 보기 →</a>}>

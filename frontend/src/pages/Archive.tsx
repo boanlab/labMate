@@ -36,7 +36,7 @@ export default function Archive() {
   const [revs, setRevs] = useState<{ id: string; title: string; content: string; by_id: string; at: string }[] | null>(null);
   async function openRevs(id: string) { try { setRevs((await api.get<any[]>(`/projects/archive/${id}/revisions`)).data); } catch (e) { setErr(apiError(e)); } }
   async function restoreRev(pid: string, rid: string) {
-    if (!await confirmDialog("이 판으로 되돌릴까요? 지금 내용도 이전 판으로 남습니다.")) return;
+    if (!await confirmDialog("이 판으로 되돌릴까요?", { detail: "지금 내용도 이전 판으로 남습니다.", ok: "되돌리기" })) return;
     try { await api.post(`/projects/archive/${pid}/restore/${rid}`); setRevs(null); load(); } catch (e) { setErr(apiError(e)); }
   }
 
@@ -74,8 +74,8 @@ export default function Archive() {
   const descCount = (pid: string): number => childrenOf(pid).reduce((n, c) => n + 1 + descCount(c.id), 0);
   async function del(p: Doc) {
     const kids = descCount(p.id);
-    if (!await confirmDialog(`"${p.title}"${kids ? " 및 하위 자료" : ""}를 삭제할까요?`, { danger: true })) return;
-    if (kids && !await confirmDialog(`하위 자료 ${kids}개도 함께 삭제됩니다. 정말 삭제할까요?`, { danger: true })) return;
+    if (!await confirmDialog(`"${p.title}"${kids ? " 및 하위 자료" : ""}를 삭제할까요?`, { danger: true, ok: "삭제" })) return;
+    if (kids && !await confirmDialog(`하위 자료 ${kids}개도 함께 삭제할까요?`, { danger: true, ok: "모두 삭제" })) return;
     try { await api.delete(`/projects/archive/${p.id}`); if (sel === p.id) setSel(""); load(); } catch (e) { setErr(apiError(e)); }
   }
 

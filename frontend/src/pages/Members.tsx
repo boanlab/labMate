@@ -138,9 +138,9 @@ export default function Members() {
         lines.length ? "인계가 필요한 항목:" : "인계할 항목이 없습니다.",
         ...lines,
         "",
-        "비활성화하면 로그인이 차단되고 퇴실일이 오늘로 기록됩니다. 계속할까요?",
+        "비활성화하면 로그인이 막히고 퇴실일이 오늘로 기록됩니다.",
       ].join("\n");
-      if (!await confirmDialog(msg, { title: "구성원 오프보딩", danger: true })) return;
+      if (!await confirmDialog(msg, { title: "구성원 오프보딩", danger: true, ok: "비활성화" })) return;
       // 이 사람 차례에서 멈춘 결재를 한 번에 넘긴다(결재 목록에 없는 문서라 결재 화면에서는 열 수 없었다)
       if (waitingRef.current > 0) {
         const cands = users.filter((x) => x.active && x.id !== u.id && ["prof", "staff"].includes(x.role)).concat(users.filter((x) => x.active && x.id !== u.id && x.delegated_admin && !["prof", "staff"].includes(x.role)));
@@ -157,12 +157,14 @@ export default function Members() {
     try { await api.patch(`/members/users/${u.id}`, { active: !u.active }); load(); } catch (e) { setErr(apiError(e)); }
   }
   async function delUser(u: User): Promise<boolean> {
-    if (!await confirmDialog(`${u.name}(${u.email}) 구성원을 완전히 삭제할까요? 되돌릴 수 없습니다.`, { danger: true })) return false;
+    if (!await confirmDialog(`${u.name} 님을 완전히 삭제할까요?`, { detail: `${u.email} · 되돌릴 수 없습니다.`, danger: true, ok: "삭제" })) return false;
     try { await api.delete(`/members/users/${u.id}`); load(); return true; } catch (e) { setErr(apiError(e)); return false; }
   }
 
   // 검색·상태 필터(클라이언트) — admin 계정은 목록에서 숨김
   const q = query.trim().toLowerCase();
+  // 아무도 채우지 않은 컬럼은 빈 줄(—)만 늘어서 표만 넓힌다 — 한 명이라도 채우면 보인다
+  const has = { rno: users.some((u) => u.researcher_no), degree: users.some((u) => u.degree), major: users.some((u) => u.major) };
   const visible = users
     .filter((u) => u.role !== "admin" || me?.role === "admin")   // 관리자 계정은 관리자에게만(다른 관리자 초기화·비활성화)
     .filter((u) => (statusFilter === "all" ? true : statusFilter === "active" ? u.active : !u.active))
@@ -257,22 +259,22 @@ export default function Members() {
             <th {...sort.th("name")}>이름{sort.mark("name")}</th>
             <th {...sort.th("position")}>직급{sort.mark("position")}</th>
             <th {...sort.th("email")}>이메일{sort.mark("email")}</th>
-            <th {...sort.th("rno")}>과학기술인번호{sort.mark("rno")}</th>
-            <th {...sort.th("degree")}>최종학위{sort.mark("degree")}</th>
-            <th {...sort.th("major")}>전공{sort.mark("major")}</th>
+            {has.rno && <th {...sort.th("rno")}>과학기술인번호{sort.mark("rno")}</th>}
+            {has.degree && <th {...sort.th("degree")}>최종학위{sort.mark("degree")}</th>}
+            {has.major && <th {...sort.th("major")}>전공{sort.mark("major")}</th>}
             <th {...sort.th("status")}>상태{sort.mark("status")}</th>
             {canManageUsers && <th>관리</th>}
           </tr></thead>
           <tbody>
-            {visible.length === 0 && <tr><td colSpan={canManageUsers ? 8 : 7} className="muted" style={{ textAlign: "center", padding: 16 }}>{!loaded ? "불러오는 중…" : "표시할 구성원이 없습니다."}</td></tr>}
+            {visible.length === 0 && <tr><td colSpan={8} className="muted" style={{ textAlign: "center", padding: 16 }}>{!loaded ? "불러오는 중…" : "표시할 구성원이 없습니다."}</td></tr>}
             {view.map((u) => (
               <tr key={u.id}>
                 <td><a className="lnk" style={{ fontWeight: 700 }} data-testid={`member-open-${u.email}`} onClick={() => setDetail(u)}>{u.name}</a>{u.delegated_admin ? <span className="badge s-pur" style={{ marginLeft: 6 }}>행정위임</span> : ""}{u.infra_manager ? <span className="badge s-info" style={{ marginLeft: 6 }}>인프라담당</span> : ""}</td>
                 <td>{ROLE_KO[u.role] || u.role}</td>
                 <td className="muted">{u.email}</td>
-                <td className="muted">{u.researcher_no || "—"}</td>
-                <td className="muted">{u.degree || "—"}</td>
-                <td className="muted">{u.major || "—"}</td>
+                {has.rno && <td className="muted">{u.researcher_no || "—"}</td>}
+                {has.degree && <td className="muted">{u.degree || "—"}</td>}
+                {has.major && <td className="muted">{u.major || "—"}</td>}
                 <td><span className={"badge " + (!u.active ? "s-mute" : u.must_change_password ? "s-wait" : "s-ok")}>{!u.active ? "비활성" : u.must_change_password ? "비번변경 필요" : "정상"}</span></td>
                 {canManageUsers && (
                   <td>
