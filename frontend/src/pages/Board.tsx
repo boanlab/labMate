@@ -269,13 +269,14 @@ export default function Board() {
         </form>
       )}
 
-      <div className="fchips" style={{ marginBottom: 12 }} data-testid="board-tabs">
-        {["전체", ...CATS].map((c) => (
-          <button key={c} className={"chip" + (tab === c ? " on" : "")} data-testid={`board-tab-${c}`} onClick={() => setTab(c)}>{c}{c !== "전체" ? ` ${items.filter((p) => p.cat === c).length}` : ""}</button>
-        ))}
+      <div className="tbar"><input className="tsearch" data-testid="board-search" aria-label="게시글 검색" placeholder="제목·내용·작성자 검색…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <div className="fchips" data-testid="board-tabs">
+          {["전체", ...CATS].map((c) => (
+            <button key={c} className={"chip" + (tab === c ? " on" : "")} data-testid={`board-tab-${c}`} onClick={() => setTab(c)}>{c}{c !== "전체" ? ` ${items.filter((p) => p.cat === c).length}` : ""}</button>
+          ))}
+        </div>
+        <span className="muted small" style={{ marginLeft: "auto" }}>{filtered.length}건</span>
       </div>
-
-      <div className="tbar" style={{ marginBottom: 8 }}><input className="tsearch" data-testid="board-search" aria-label="게시글 검색" placeholder="제목·내용·작성자 검색…" value={q} onChange={(e) => setQ(e.target.value)} /><span className="muted small" style={{ marginLeft: "auto" }}>{filtered.length}건</span></div>
       <Card pad={false}>
         <div ref={listRef}>
         <table ref={tableRef} className="tbl fit" data-testid="board-table">

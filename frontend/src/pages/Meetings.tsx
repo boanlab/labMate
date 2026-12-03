@@ -9,7 +9,7 @@ import { api, apiError } from "../api/client";
 import { useDetailParam } from "../lib/useDetailParam";
 import { confirmDialog } from "../ui/dialog";
 import { useAuth } from "../auth/AuthContext";
-import { PageHeader, Card, AuthorMeta, Req } from "../ui/kit";
+import { PageHeader, Card, AuthorMeta, Req, Hint } from "../ui/kit";
 import { useColumnResize, useTableSort } from "../ui/tableTools";
 import HtmlEditor from "../ui/HtmlEditorLazy";
 import { MentorButton, useMentorEnabled } from "../ui/Mentor";
@@ -212,7 +212,7 @@ export default function Meetings() {
           <div><label htmlFor={`${uid}-1`}>제목<Req/></label><input id={`${uid}-1`} data-testid="mt-title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></div>
           <div className="grid2" style={{ marginBottom: 10 }}>
             <div><label htmlFor={`${uid}-2`}>일자</label><input id={`${uid}-2`} data-testid="mt-date" type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} /></div>
-            <div><label htmlFor={`${uid}-3`}>관련 프로젝트 <span className="muted small">(선택 시 액션아이템이 세부 업무로 등록)</span></label>
+            <div><label htmlFor={`${uid}-3`}>관련 프로젝트<Hint>고르면 액션아이템이 그 프로젝트의 세부 업무로 등록됩니다</Hint></label>
               <select id={`${uid}-3`} data-testid="mt-project" value={form.project_id} onChange={(e) => setForm({ ...form, project_id: e.target.value })} style={{ margin: 0 }}>
                 <option value="">(없음 — 회의록에서 직접 체크)</option>
                 {ongoingGrants.length > 0 && <optgroup label="연구과제">{ongoingGrants.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}</optgroup>}

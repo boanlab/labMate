@@ -8,7 +8,7 @@ import { useSearchParams } from "react-router-dom";
 import { api, apiError } from "../api/client";
 import { confirmDialog, alertDialog, promptDialog } from "../ui/dialog";
 import { useAuth } from "../auth/AuthContext";
-import { PageHeader, Card, Chips, statusClass, Req, formSnapshot, confirmDiscard, wonKo, ATTACH_ACCEPT } from "../ui/kit";
+import { PageHeader, Card, Chips, statusClass, Req, formSnapshot, confirmDiscard, wonKo, ATTACH_ACCEPT, Hint } from "../ui/kit";
 import { Gauge, HBars } from "../ui/Charts";
 import { useConfig, names } from "../api/config";
 import { FIXED_KINDS, seriesOf } from "../lib/pubClass";
@@ -600,7 +600,7 @@ export default function Projects({ kind = "grant" }: { kind?: "grant" | "activit
                   <div><label htmlFor={`${uid}-3`}>담당자</label><select id={`${uid}-3`} value={taskForm.assignee_id} onChange={(e) => setTaskForm({ ...taskForm, assignee_id: e.target.value })}><option value="">미지정</option>{users.filter((u) => u.role !== "admin" && u.active !== false && !!open && (!isGrant || [open.lead_id, open.pm_id, ...(open.members || [])].includes(u.id))).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></div>
                   <div><label htmlFor={`${uid}-4`}>시작일<Req/></label><input id={`${uid}-4`} type="date" min={open.start || undefined} max={taskForm.due || open.end || undefined} value={taskForm.start} onChange={(e) => setTaskForm({ ...taskForm, start: e.target.value })} /></div>
                   <div><label htmlFor={`${uid}-5`}>마감일<Req/></label><input id={`${uid}-5`} type="date" min={taskForm.start || open.start || undefined} max={open.end || undefined} value={taskForm.due} onChange={(e) => setTaskForm({ ...taskForm, due: e.target.value })} /></div>
-                  <div><label htmlFor={`${uid}-6`}>실제 마감일 <span className="muted small">(완료 시 자동)</span></label><input id={`${uid}-6`} type="date" data-testid="tf-donedate" value={taskForm.done_date} onChange={(e) => setTaskForm({ ...taskForm, done_date: e.target.value })} /></div>
+                  <div><label htmlFor={`${uid}-6`}>실제 마감일<Hint>완료로 바꾸면 자동으로 채워집니다</Hint></label><input id={`${uid}-6`} type="date" data-testid="tf-donedate" value={taskForm.done_date} onChange={(e) => setTaskForm({ ...taskForm, done_date: e.target.value })} /></div>
                 </div>
                 {(open.start || open.end) && <div className="muted small" style={{ marginTop: 2 }}>과제 기간: {open.start || "—"} ~ {open.end || "—"} 내로 지정</div>}
                 <label htmlFor={`${uid}-7`}>링크 (선택)</label>
@@ -740,10 +740,10 @@ export default function Projects({ kind = "grant" }: { kind?: "grant" | "activit
           </div>
         </form>
       )}
-      <div style={{ marginBottom: 10, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+      <div className="tbar">
+        <input className="tsearch" data-testid="proj-search" aria-label="연구과제·프로젝트 검색" placeholder="코드·명칭·기관·담당자 검색…" value={q} onChange={(e) => setQ(e.target.value)} />
         <Chips testid="proj-filter" value={filter} onChange={setFilter}
           items={(isGrant ? ["진행 중", "예정", "완료", "종료", "전체"] : ["진행 중", "예정", "완료", "전체"]).map((f) => ({ key: f, count: f === "전체" ? items.length : items.filter((p) => liveStatus(p) === f).length }))} />
-        <input className="tsearch" data-testid="proj-search" aria-label="연구과제·프로젝트 검색" placeholder={`${LABEL} 검색 (코드·명칭·기관·담당자)`} value={q} onChange={(e) => setQ(e.target.value)} style={{ marginLeft: "auto", maxWidth: 280 }} />
       </div>
       <div className="card scroll" ref={listRef}>
         <table ref={tableRef} className="tbl fit" data-testid="project-table">

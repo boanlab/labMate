@@ -5,7 +5,7 @@ import { useAutoPageSize, Pager } from "../ui/pageTable";
 import { alertDialog } from "../ui/dialog";
 import { api, apiError } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
-import { PageHeader, Chips, Req, formSnapshot, confirmDiscard, statusClass, ATTACH_ACCEPT } from "../ui/kit";
+import { PageHeader, Chips, Req, formSnapshot, confirmDiscard, statusClass, ATTACH_ACCEPT, Hint } from "../ui/kit";
 import { useColumnResize, useTableSort } from "../ui/tableTools";
 import HtmlEditor from "../ui/HtmlEditorLazy";
 import { MentorButton } from "../ui/Mentor";
@@ -92,10 +92,10 @@ export default function MyTasks() {
     <div>
       <PageHeader crumb="업무 › 세부업무" title="세부업무" />
       {err && <div className="form-err">{err}</div>}
-      <div style={{ marginBottom: 10, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+      <div className="tbar">
+        <input className="tsearch" data-testid="task-search" aria-label="업무 검색" placeholder="업무·과제 검색…" value={q} onChange={(e) => setQ(e.target.value)} />
         <Chips testid="task-filter" value={filter} onChange={setFilter}
           items={["진행 중", "예정", "완료", "전체"].map((f) => ({ key: f, count: count(f) }))} />
-        <input className="tsearch" data-testid="task-search" aria-label="업무 검색" placeholder="업무·과제 검색" value={q} onChange={(e) => setQ(e.target.value)} style={{ marginLeft: "auto", maxWidth: 260 }} />
       </div>
       <div className="card scroll" ref={listRef}>
         <table ref={tableRef} className="tbl fit" data-testid="mytasks-table">
@@ -147,7 +147,7 @@ export default function MyTasks() {
               <input id={`${uid}-1`} data-testid="mtf-title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
               <div className="grid2">
                 <div><label htmlFor={`${uid}-2`}>상태</label><select id={`${uid}-2`} data-testid="mtf-status" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>{["예정", "진행 중", "완료"].map((s) => <option key={s}>{s}</option>)}</select></div>
-                <div><label htmlFor={`${uid}-3`}>실제 마감일 <span className="muted small">(완료 시 자동)</span></label><input id={`${uid}-3`} type="date" value={form.done_date} onChange={(e) => setForm({ ...form, done_date: e.target.value })} /></div>
+                <div><label htmlFor={`${uid}-3`}>실제 마감일<Hint>완료로 바꾸면 자동으로 채워집니다</Hint></label><input id={`${uid}-3`} type="date" value={form.done_date} onChange={(e) => setForm({ ...form, done_date: e.target.value })} /></div>
                 <div><label htmlFor={`${uid}-4`}>시작일<Req/></label><input id={`${uid}-4`} type="date" value={form.start} onChange={(e) => setForm({ ...form, start: e.target.value })} /></div>
                 <div><label htmlFor={`${uid}-5`}>마감일<Req/></label><input id={`${uid}-5`} type="date" value={form.due} onChange={(e) => setForm({ ...form, due: e.target.value })} /></div>
               </div>

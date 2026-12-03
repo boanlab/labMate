@@ -33,6 +33,9 @@ body.dark {
 }
 * { box-sizing: border-box; }
 body { margin: 0; font-family: -apple-system, "Segoe UI", "Malgun Gothic", sans-serif; background: var(--bg); color: var(--ink); transition: background .2s, color .2s; }
+.hint { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; margin-left: 4px; border-radius: 50%; border: 1px solid var(--line); color: var(--sub); font-size: 10.5px; font-weight: 700; line-height: 1; cursor: help; vertical-align: 1px; user-select: none; }
+.hint:hover, .hint:focus { border-color: var(--sub); outline: none; }
+.hint:hover::after, .hint:focus::after { content: attr(data-tip); position: absolute; left: -6px; top: calc(100% + 6px); z-index: 60; width: max-content; max-width: 240px; padding: 6px 9px; border-radius: 7px; background: var(--ink); color: var(--panel); font-size: 12px; font-weight: 400; line-height: 1.45; white-space: normal; box-shadow: 0 4px 14px rgba(0,0,0,.18); pointer-events: none; }
 .muted { color: var(--sub); } .small { font-size: 12px; }
 .center { display: flex; align-items: center; justify-content: center; height: 100vh; }
 a { color: var(--brand); }

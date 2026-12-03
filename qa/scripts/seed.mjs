@@ -18,6 +18,7 @@ export const api = (H) => ({
   get: async (p) => (await j(BASE + p, { headers: H })).body,
   post: async (p, body = {}) => (await j(BASE + p, { method: "POST", headers: H, body: JSON.stringify(body) })),
   del: async (p) => (await j(BASE + p, { method: "DELETE", headers: H })),
+  patch: async (p, body = {}) => (await j(BASE + p, { method: "PATCH", headers: H, body: JSON.stringify(body) })),
 });
 export async function ids(H, path) { const r = await api(H).get(path); return new Set((Array.isArray(r) ? r : []).map((x) => x.id)); }
 /** before 이후 새로 생긴 항목 중 match 에 맞는 것 */

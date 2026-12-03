@@ -7,7 +7,7 @@ import { richHtml } from "../ui/richHtml";
 import { api, apiError } from "../api/client";
 import { confirmDialog } from "../ui/dialog";
 import { htmlToPlain, plainToHtml } from "../ui/html";
-import { ATTACH_ACCEPT, confirmDiscard } from "../ui/kit";
+import { ATTACH_ACCEPT, confirmDiscard, Hint } from "../ui/kit";
 import { useAuth } from "../auth/AuthContext";
 import { useConfig, names } from "../api/config";
 import HtmlEditor from "../ui/HtmlEditorLazy";
@@ -64,6 +64,7 @@ export default function Approvals() {
   const [mine, setMine] = useState<Appr[]>([]);
   const [inbox, setInbox] = useState<Appr[]>([]);
   const [users, setUsers] = useState<any[]>([]);
+  const [ccQuery, setCcQuery] = useState("");   // 참조자 이름 찾기
   const [projects, setProjects] = useState<Project[]>([]);
   const [err, setErr] = useState("");
   const [editing, setEditing] = useState<null | { id?: string; resubmit?: boolean; status?: string }>(null);
@@ -292,14 +293,24 @@ export default function Approvals() {
                 <div className="muted small" style={{ gridColumn: "1 / -1" }}>승인되면 연구비 집행에 초안이 생깁니다{form.type === "출장 품의" ? " · 출장 기간은 근태에 '출장'으로 들어갑니다" : ""}.</div>
               </div>
             )}
-            <label style={{ marginTop: 10 }}>참조 <span className="muted small" style={{ fontWeight: 400 }}>(결재는 하지 않고 문서를 보고 결과 알림을 받음)</span></label>
-            <div className="fchips" data-testid="a-cc">
-              {users.filter((u) => u.active !== false && u.id !== me?.id && u.role !== "admin" && !form.approver_ids.includes(u.id)).map((u) => (
-                <button type="button" key={u.id} className={"chip" + (form.cc_uids.includes(u.id) ? " on" : "")}
-                  onClick={() => setForm({ ...form, cc_uids: form.cc_uids.includes(u.id) ? form.cc_uids.filter((x) => x !== u.id) : [...form.cc_uids, u.id] })}>{u.name}</button>))}
-            </div>
+            <label style={{ marginTop: 10 }}>참조<Hint>결재는 하지 않고 문서를 보며 결과 알림을 받습니다</Hint></label>
+            {(() => {
+              // 사람이 많으면 이름으로 좁혀 고른다 — 이미 고른 사람은 검색과 상관없이 늘 보인다
+              const pool = users.filter((u) => u.active !== false && u.id !== me?.id && u.role !== "admin" && !form.approver_ids.includes(u.id));
+              const q = ccQuery.trim();
+              const shown = pool.filter((u) => form.cc_uids.includes(u.id) || !q || u.name.includes(q));
+              return <>
+                {pool.length > 8 && <input data-testid="a-cc-search" aria-label="참조할 사람 찾기" placeholder="이름으로 찾기" value={ccQuery} onChange={(e) => setCcQuery(e.target.value)} style={{ maxWidth: 220, marginBottom: 6 }} />}
+                <div className="fchips" data-testid="a-cc">
+                  {shown.map((u) => (
+                    <button type="button" key={u.id} className={"chip" + (form.cc_uids.includes(u.id) ? " on" : "")}
+                      onClick={() => setForm({ ...form, cc_uids: form.cc_uids.includes(u.id) ? form.cc_uids.filter((x) => x !== u.id) : [...form.cc_uids, u.id] })}>{u.name}</button>))}
+                  {q && shown.length === form.cc_uids.length && <span className="muted small">‘{q}’ 이름이 없습니다</span>}
+                </div>
+              </>;
+            })()}
 
-            <label>결재선 <span className="muted small" style={{ fontWeight: 400 }}>(위에서 아래 순서로 순차 결재)</span></label>
+            <label>결재선<Hint>위에서 아래 순서로 한 사람씩 결재합니다</Hint></label>
             <div className="card" style={{ marginBottom: 12 }}>
               <div className="bd" style={{ padding: 10 }}>
                 {!form.approver_ids.length && <div className="muted small">결재자가 없습니다 — 아래에서 고르면 위에서 아래 순서로 결재됩니다.</div>}
@@ -326,7 +337,7 @@ export default function Approvals() {
               <button type="button" className="btn ghost sm" data-testid="a-template" onClick={loadTemplate} style={{ fontWeight: 400, marginLeft: "auto" }}>문서유형 양식 불러오기</button>
             </label>
             <HtmlEditor value={body} onChange={setBody} testid="a-doc" minHeight={300} />
-            <label htmlFor={`${uid}-files`} style={{ marginTop: 10 }}>첨부 <span className="muted small">(견적서·증빙 등)</span></label>
+            <label htmlFor={`${uid}-files`} style={{ marginTop: 10 }}>첨부<Hint>견적서·증빙 등을 붙입니다</Hint></label>
             <input id={`${uid}-files`} type="file" multiple accept={ATTACH_ACCEPT} data-testid="a-files" onChange={uploadFiles} />
             {!!form.files.length && (
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>

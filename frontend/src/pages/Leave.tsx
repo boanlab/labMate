@@ -7,7 +7,7 @@ import { api, apiError } from "../api/client";
 import { confirmDialog } from "../ui/dialog";
 import { useAuth } from "../auth/AuthContext";
 import { useConfig, names } from "../api/config";
-import { Req } from "../ui/kit";
+import { Req, Hint } from "../ui/kit";
 import { useColumnResize, useTableSort } from "../ui/tableTools";
 import { pickApprover } from "../lib/approver";
 
@@ -141,7 +141,7 @@ export default function Leave() {
           <div className="bd grid2">
             <div><label htmlFor={`${uid}-1`}>종류</label><select id={`${uid}-1`} data-testid="l-type" value={form.type} onChange={(e) => { const type = e.target.value; setForm({ ...form, type, days: calcDays(form.start_date, form.end_date, type, ruleOf(type).fraction, ruleOf(type).deduct !== false) }); }}>{TYPES.map((t) => <option key={t}>{t}</option>)}</select></div>
             <div>
-              <label htmlFor={`${uid}-2`}>일수 <span className="muted small">(자동 계산)</span></label>
+              <label htmlFor={`${uid}-2`}>일수<Hint>주말·공휴일을 빼고 자동으로 계산합니다</Hint></label>
               <input id={`${uid}-2`} data-testid="l-days" type="number" step="0.5" value={form.days} readOnly tabIndex={-1} style={{ background: "var(--soft)" }} />
               <div className="small" data-testid="l-balance-hint">
                 {!deducts
