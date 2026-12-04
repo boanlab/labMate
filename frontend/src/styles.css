@@ -421,7 +421,7 @@ blockquote { border-left: 3px solid var(--line); padding-left: 12px; margin: 8px
   /* 입력칸 글자가 16px 보다 작으면 아이폰(사파리)이 누를 때 화면을 확대한다 */
   input, select, textarea { font-size: 16px; }
   /* 글자 링크·밑줄 버튼(승인취소·삭제 등)이 높이 17~19px 이라 누르기 어려웠다 — 누르는 영역을 40px 로 */
-  .lnk.small, button[style*="text-decoration: underline"] { display: inline-flex; align-items: center; min-height: 40px; padding-left: 6px !important; padding-right: 6px !important; }
+  .lnk.small, button[style*="text-decoration: underline"], .del-link { display: inline-flex; align-items: center; min-height: 40px; padding-left: 6px !important; padding-right: 6px !important; }
   a.lnk:not(.small) { display: inline-block; padding: 9px 0; }
 }
 /* 데스크탑: 사이드바 접기 */
@@ -497,8 +497,13 @@ blockquote { border-left: 3px solid var(--line); padding-left: 12px; margin: 8px
 .notes-editor-head { flex-shrink: 0; padding: 14px 18px 10px; min-width: 0; }               /* 제목·과제·공유(고정) */
 .notes-editor-doc { flex: 1; min-height: 0; min-width: 0; display: flex; padding: 0 18px 12px; }  /* 남은 높이를 에디터가 채움 */
 .notes-editor-foot { border-top: 1px solid var(--line2); padding: 8px 16px; text-align: right; flex-shrink: 0; }
-.note-del { background: none; border: none; color: var(--bad-text); cursor: pointer; font-size: 13px; padding: 2px 4px; }
-.note-del:hover { text-decoration: underline; }
+/* 삭제는 어디서나 같은 모양 — 빨간 밑줄 글자, 하는 일 버튼들과 떨어진 오른쪽 끝
+   · 폼 아래 버튼 줄: [저장] [취소] ……… 삭제   (.push)
+   · 상세 화면: 내용 아래 오른쪽에 'OO 삭제'      (.del-row) */
+.del-link { background: none; border: none; padding: 2px 4px; color: var(--bad-text); font-size: 12px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; opacity: .85; white-space: nowrap; }
+.del-link:hover:not(:disabled) { opacity: 1; } .del-link:disabled { opacity: .4; cursor: default; }
+.del-link.push { margin-left: auto; }
+.del-row { display: flex; justify-content: flex-end; margin-top: 4px; }
 /* CKEditor 5 공용 — 폼은 최소높이, 노트(fill)는 부모 높이 채우고 내부 스크롤 */
 .ck-host { min-width: 0; }
 .ck-host .ck.ck-editor { min-width: 0; max-width: 100%; }

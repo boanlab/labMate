@@ -130,7 +130,7 @@ export default function Assets() {
           <div className="bd" style={{ display: "flex", gap: 8, alignItems: "center" }}>
             <button className="btn primary" data-testid="asset-add-submit">{editId ? "저장" : "등록"}</button>
             <button type="button" className="btn ghost" onClick={toggleForm}>취소</button>
-            {editId && <button type="button" data-testid="asset-del" onClick={async () => { const a = items.find((x) => x.id === editId); if (a && await del(a)) closeForm(); }} style={{ marginLeft: "auto", background: "none", border: "none", color: "var(--bad-text)", fontSize: 11.5, textDecoration: "underline", cursor: "pointer", opacity: 0.85 }}>삭제</button>}
+            {editId && <button type="button" data-testid="asset-del" onClick={async () => { const a = items.find((x) => x.id === editId); if (a && await del(a)) closeForm(); }} className="del-link push">삭제</button>}
           </div>
         </form>
       )}

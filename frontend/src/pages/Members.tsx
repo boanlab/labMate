@@ -259,7 +259,7 @@ export default function Members() {
                   onClick={async () => { await toggleActive(u); closeForm(); }}>비활성화</button>}
               </>;
             })()}
-            {editId && ["prof", "admin"].includes(me?.role || "") && !users.find((x) => x.id === editId)?.last_login_at && <button type="button" data-testid="member-del" title="로그인한 적 없는 계정만 지울 수 있습니다(사용한 계정은 비활성화)" onClick={async () => { const u = users.find((x) => x.id === editId); if (u && await delUser(u)) closeForm(); }} style={{ marginLeft: "auto", background: "none", border: "none", color: "var(--bad-text)", fontSize: 11.5, textDecoration: "underline", cursor: "pointer", opacity: 0.85 }}>삭제</button>}
+            {editId && ["prof", "admin"].includes(me?.role || "") && !users.find((x) => x.id === editId)?.last_login_at && <button type="button" data-testid="member-del" title="로그인한 적 없는 계정만 지울 수 있습니다(사용한 계정은 비활성화)" onClick={async () => { const u = users.find((x) => x.id === editId); if (u && await delUser(u)) closeForm(); }} className="del-link push">삭제</button>}
           </div>
         </form>
       )}

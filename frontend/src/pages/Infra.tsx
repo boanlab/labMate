@@ -113,7 +113,7 @@ export default function Infra() {
             <button className="btn primary" data-testid="rack-add-submit">{rackForm.id ? "저장" : "랙 추가"}</button>
             <button type="button" className="btn ghost" onClick={() => setRackForm(null)}>취소</button>
             {rackForm.id && <button type="button" data-testid="rack-del" onClick={async () => { const r = racks.find((x) => x.id === rackForm.id); if (r) { await delRack(r); setRackForm(null); } }}
-              style={{ marginLeft: "auto", background: "none", border: "none", color: "var(--bad-text)", fontSize: 11.5, textDecoration: "underline", cursor: "pointer", opacity: 0.85 }}>삭제</button>}
+              className="del-link push">삭제</button>}
           </div>
         </form>
       )}
@@ -132,7 +132,7 @@ export default function Infra() {
           <div className="bd" style={{ display: "flex", gap: 8, alignItems: "center" }}>
             <button className="btn primary" data-testid="dev-add-submit">{editId ? "저장" : "등록"}</button>
             <button type="button" className="btn ghost" data-testid="dev-add-cancel" onClick={closeDevice}>취소</button>
-            {editId && <button type="button" data-testid="dev-edit-del" onClick={async () => { const d = items.find((x) => x.id === editId); if (d && await delDevice(d)) closeDevice(); }} style={{ marginLeft: "auto", background: "none", border: "none", color: "var(--bad-text)", fontSize: 11.5, textDecoration: "underline", cursor: "pointer", opacity: 0.85 }}>삭제</button>}
+            {editId && <button type="button" data-testid="dev-edit-del" onClick={async () => { const d = items.find((x) => x.id === editId); if (d && await delDevice(d)) closeDevice(); }} className="del-link push">삭제</button>}
           </div>
         </form>
       )}

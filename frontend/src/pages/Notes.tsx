@@ -342,7 +342,7 @@ export default function Notes() {
                 <div className="notes-editor-doc">
                   <HtmlEditor key={cur.id} value={cur.content || ""} editable={editable} fill onChange={(html) => saveContent(cur.id, html)} />
                 </div>
-                {editable && <div className="notes-editor-foot"><button className="note-del" data-testid="note-delete" onClick={() => del(cur)}>삭제</button></div>}
+                {editable && <div className="notes-editor-foot"><button className="del-link" data-testid="note-delete" onClick={() => del(cur)}>삭제</button></div>}
               </>
             );
           })()}

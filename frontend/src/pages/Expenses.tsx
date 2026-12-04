@@ -284,7 +284,7 @@ const EMPTY = { project_id: projects[0]?.id || "", category: "인건비", subcat
           <div className="bd" style={{ display: "flex", gap: 8, alignItems: "center" }}>
             <button type="submit" className="btn primary" data-testid="exp-save">{editId ? "저장" : "등록"}</button>
             <button type="button" className="btn ghost" onClick={toggleForm}>취소</button>
-            {editId && <button type="button" data-testid="exp-del" onClick={async () => { const x = items.find((i) => i.id === editId); if (x && await del(x)) closeForm(); }} style={{ marginLeft: "auto", background: "none", border: "none", color: "var(--bad-text)", fontSize: 11.5, textDecoration: "underline", cursor: "pointer", opacity: 0.85 }}>삭제</button>}
+            {editId && <button type="button" data-testid="exp-del" onClick={async () => { const x = items.find((i) => i.id === editId); if (x && await del(x)) closeForm(); }} className="del-link push">삭제</button>}
           </div>
         </form>
       )}

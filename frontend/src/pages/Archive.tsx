@@ -192,7 +192,7 @@ export default function Archive() {
                   {!(cur.files?.length) && <span className="muted small">첨부 없음</span>}
                 </div>
               </div>
-              {edit && canDelete(cur) && <div className="notes-editor-foot"><button className="note-del" data-testid="arch-delete" onClick={() => del(cur)}>삭제</button></div>}
+              {edit && canDelete(cur) && <div className="notes-editor-foot"><button className="del-link" data-testid="arch-delete" onClick={() => del(cur)}>삭제</button></div>}
             </>
           )}
         </div>

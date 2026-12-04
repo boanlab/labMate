@@ -368,7 +368,7 @@ export default function Approvals() {
             {/* 결재가 시작된 문서는 애초에 이 화면으로 들어오지 못한다 — 목록 대신 여기서만 지운다 */}
             {editing.id && !editing.resubmit && (
               <button type="button" data-testid="appr-del" onClick={async () => { const a = mine.find((x) => x.id === editing.id); if (a && await del(a)) setEditing(null); }}
-                style={{ background: "none", border: "none", color: "var(--bad-text)", fontSize: 11.5, textDecoration: "underline", cursor: "pointer", opacity: 0.85 }}>삭제</button>
+                className="del-link push">삭제</button>
             )}
           </div>
         </div>

@@ -215,8 +215,8 @@ export default function Board() {
           </div>
         </Card>
         {canDel(open) && (
-          <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 4 }}>
-            <button data-testid="post-del" onClick={() => delPost(open)} style={{ background: "none", border: "none", color: "var(--bad-text)", fontSize: 11.5, padding: "2px 4px", textDecoration: "underline", opacity: 0.8 }}>게시물 삭제</button>
+          <div className="del-row">
+            <button data-testid="post-del" onClick={() => delPost(open)} className="del-link">게시물 삭제</button>
           </div>
         )}
       </div>

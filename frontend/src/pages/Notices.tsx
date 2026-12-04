@@ -183,8 +183,8 @@ export default function Notices() {
           )}
         </Card>
         {canEdit(open) && (
-          <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 4 }}>
-            <button data-testid="notice-del" onClick={() => delNotice(open)} style={{ background: "none", border: "none", color: "var(--bad-text)", fontSize: 11.5, padding: "2px 4px", textDecoration: "underline", opacity: 0.8 }}>공지사항 삭제</button>
+          <div className="del-row">
+            <button data-testid="notice-del" onClick={() => delNotice(open)} className="del-link">공지사항 삭제</button>
           </div>
         )}
       </div>

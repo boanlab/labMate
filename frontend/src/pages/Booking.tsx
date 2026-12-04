@@ -168,7 +168,7 @@ export default function Booking() {
             <button className="btn primary" data-testid="booking-add-submit">{editId ? "저장" : "예약"}</button>
             <button type="button" className="btn ghost" onClick={toggleForm}>취소</button>
             {editId && <button type="button" data-testid="bk-del" onClick={async () => { const b = items.find((x) => x.id === editId); if (b && await del(b)) closeForm(); }}
-              style={{ marginLeft: "auto", background: "none", border: "none", color: "var(--bad-text)", fontSize: 11.5, textDecoration: "underline", cursor: "pointer", opacity: 0.85 }}>삭제</button>}
+              className="del-link push">삭제</button>}
           </div>
         </form>
       )}

@@ -337,7 +337,7 @@ export default function Publications() {
             <div style={{ display: "flex", gap: 8, marginTop: 10, alignItems: "center" }}>
               <button className="btn primary" data-testid="pub-add-submit">{editId ? "저장" : "등록"}</button>
               <button type="button" className="btn ghost" data-testid="pub-add-cancel" onClick={() => { setAdding(false); setEditId(""); setFiles([]); }}>취소</button>
-              {editId && <button type="button" data-testid="pub-del" onClick={async () => { const u = items.find((x) => x.id === editId); if (u && await delPub(u)) { setAdding(false); setEditId(""); setFiles([]); } }} style={{ marginLeft: "auto", background: "none", border: "none", color: "var(--bad-text)", fontSize: 11.5, textDecoration: "underline", cursor: "pointer", opacity: 0.85 }}>삭제</button>}
+              {editId && <button type="button" data-testid="pub-del" onClick={async () => { const u = items.find((x) => x.id === editId); if (u && await delPub(u)) { setAdding(false); setEditId(""); setFiles([]); } }} className="del-link push">삭제</button>}
             </div>
           </div>
         </form>
