@@ -115,6 +115,22 @@ let changed = 0;
   chk(!(await page.evaluate(() => document.body.classList.contains("dark"))), "다른 계정으로 바꾸면 앞사람 테마가 남지 않음");
   await ctx.close();
 }
+// 바꾸자마자 탭을 닫아도 저장됨 — 0.4초 모아 보내는 사이에 닫히면 잃던 변경
+{
+  const { ctx, page } = await newPage(b, { w: 1440, h: 900 });
+  await uiLogin(page, P.under.email);
+  await resetPrefs(page);
+  await page.goto(BASE + "/board"); await settle(page, 1500);
+  const bx = await page.locator('th[data-sort-key="title"]').boundingBox();
+  await page.mouse.move(bx.x + bx.width - 3, bx.y + bx.height / 2);
+  await page.mouse.down(); await page.mouse.move(bx.x + bx.width - 3 - 80, bx.y + bx.height / 2, { steps: 6 }); await page.mouse.up();
+  const other = await ctx.newPage();
+  await page.close();                 // 곧바로 닫는다(저장 대기 0.4초가 지나기 전)
+  await other.goto(BASE + "/"); await settle(other, 1500);
+  const p = await prefs(other);
+  chk(!!p["colw.board"], "바꾸자마자 탭을 닫아도 계정에 저장됨", JSON.stringify(p["colw.board"] || null).slice(0, 60));
+  await ctx.close();
+}
 // 뒷정리 — 이 검증이 계정에 남긴 설정을 지운다(다음 검증이 기본 화면에서 시작하도록)
 for (const who of ["under", "phd", "master"]) {
   const { ctx, page } = await newPage(b, { w: 1024, h: 768 });

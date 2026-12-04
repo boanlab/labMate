@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { api, silent } from "./client";
+import { api, silent, WEB_HEADERS } from "./client";
 
 /**
  * 사용자별 화면 설정(표 컬럼 폭·정렬·테마·사이드바).
@@ -40,14 +40,37 @@ export function onPrefsReady(fn: () => void): () => void {
 
 /** 저장 — 잦은 변경(드래그)을 감안해 잠시 모았다 보낸다. 빈 값이면 서버에서 지운다. */
 const timers: Record<string, number> = {};
+const queued: Record<string, unknown> = {};   // 아직 보내지 않은 값 — 탭을 닫을 때 마저 보낸다
+const send = (key: string, value: unknown) =>
+  api.put(`/members/prefs/${encodeURIComponent(key)}`, { value }, silent).catch(() => { /* 저장 실패는 화면을 막지 않는다 */ });
 export function setPref(key: string, value: unknown) {
   if (!cache) cache = {};
   const empty = value == null || (typeof value === "object" && !Object.keys(value as object).length);
   if (empty) delete cache[key]; else cache[key] = value;
+  queued[key] = empty ? null : value;
   window.clearTimeout(timers[key]);
   timers[key] = window.setTimeout(() => {
-    api.put(`/members/prefs/${encodeURIComponent(key)}`, { value: empty ? null : value }, silent).catch(() => { /* 저장 실패는 화면을 막지 않는다 */ });
+    const v = queued[key]; delete queued[key]; delete timers[key];
+    send(key, v);
   }, 400);
+}
+
+// 모아 두는 0.4초 안에 탭을 닫거나 다른 앱으로 넘어가면 그 변경이 사라졌다 — keepalive 로 마저 보낸다
+function flushPrefs() {
+  for (const key of Object.keys(queued)) {
+    window.clearTimeout(timers[key]); delete timers[key];
+    const value = queued[key]; delete queued[key];
+    try {
+      fetch(`/api/members/prefs/${encodeURIComponent(key)}`, {
+        method: "PUT", keepalive: true, credentials: "same-origin",
+        headers: { ...WEB_HEADERS, "Content-Type": "application/json" }, body: JSON.stringify({ value }),
+      }).catch(() => { /* 무시 */ });
+    } catch { /* 무시 */ }
+  }
+}
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", flushPrefs);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushPrefs(); });
 }
 
 /** 로그아웃 시 다른 사람 설정이 남지 않도록 비운다. */

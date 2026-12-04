@@ -74,9 +74,15 @@ for (const t of TABLES) {
   await page.mouse.up(); await settle(page, 500);
   const after = Math.round((await th.boundingBox()).width);
   chk(Math.abs(after - (Math.round(bx.width) - delta)) <= 4, `${t.route} 끈 만큼 폭 반영`, `${Math.round(bx.width)} → ${after} (−${delta})`);
+  // 화면은 0.4초 모았다 저장한다 — 서버가 바쁘면 응답이 늦으니 몇 초까지 기다려 본다
   const saved = await page.evaluate(async (k) => {
-    const r = await fetch("/api/members/prefs", { headers: { "X-LM-Client": "web" } });
-    return (await r.json())[`colw.${k}`];
+    for (let i = 0; i < 15; i++) {
+      const r = await fetch("/api/members/prefs", { headers: { "X-LM-Client": "web" } });
+      const v = (await r.json())[`colw.${k}`];
+      if (v) return v;
+      await new Promise((res) => setTimeout(res, 200));
+    }
+    return null;
   }, t.key);
   chk(!!saved, `${t.route} 폭 저장(계정)`, JSON.stringify(saved || null).slice(0, 50));
   await page.reload({ waitUntil: "domcontentloaded" }); await settle(page, 1500);
