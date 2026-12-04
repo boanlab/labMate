@@ -172,7 +172,7 @@ export default function Philosophy() {
                   {p.rationale && <div className="muted small">근거: {p.rationale}</div>}
                   <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
                     <button className="btn primary sm" data-testid="ph-approve" onClick={() => patch(p, { approved: true })}>반영</button>
-                    <button className="btn ghost sm" onClick={() => remove(p)} style={{ color: "var(--bad-text)" }}>버리기</button>
+                    <button className="del-link" onClick={() => remove(p)}>버리기</button>
                   </div>
                 </div>
               ))}
@@ -187,7 +187,7 @@ export default function Philosophy() {
                     {p.rationale && <div className="muted small">{p.rationale}</div>}
                     <div style={{ display: "flex", gap: 6, marginTop: 3 }}>
                       <button className="btn ghost sm" onClick={() => patch(p, { approved: false })}>보류로</button>
-                      <button className="btn ghost sm" onClick={() => remove(p)} style={{ color: "var(--bad-text)" }}>삭제</button>
+                      <button className="del-link" onClick={() => remove(p)}>삭제</button>
                     </div>
                   </li>
                 ))}</ol>

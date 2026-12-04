@@ -398,7 +398,7 @@ export default function Calendar() {
                       </div>
                       {e.src === "event" && canDeleteEvent(e) && <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
                         {canEditEvent(e) && <button className="btn ghost sm" data-testid={`ev-edit-${e.id}`} onClick={() => editEvent(e)}>수정</button>}
-                        <button className="btn ghost sm" data-testid={`ev-del-${e.id}`} onClick={() => delEvent(e.id)}>삭제</button>
+                        <button className="del-link" data-testid={`ev-del-${e.id}`} onClick={() => delEvent(e.id)}>삭제</button>
                       </div>}
                     </div>
                     {e.detail && <div className="small" style={{ marginTop: 10, lineHeight: 1.6, color: "var(--ink)" }} dangerouslySetInnerHTML={{ __html: richHtml(e.detail) }} />}

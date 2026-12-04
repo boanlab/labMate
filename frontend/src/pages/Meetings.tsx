@@ -305,8 +305,8 @@ export default function Meetings() {
           ) : <div className="muted small" style={{ marginTop: 8 }}>액션아이템 없음</div>}
         </Card>
         {canDelete(open) && (
-          <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 4 }}>
-            <button data-testid="meeting-del" onClick={() => del(open)} style={{ background: "none", border: "none", color: "var(--bad-text)", fontSize: 11.5, padding: "2px 4px", textDecoration: "underline", opacity: 0.8 }}>회의록 삭제</button>
+          <div className="del-row">
+            <button data-testid="meeting-del" onClick={() => del(open)} className="del-link">회의록 삭제</button>
           </div>
         )}
       </div>

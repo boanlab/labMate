@@ -127,7 +127,7 @@ export function AiSettingsPanel() {
               <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
                 <button className="btn primary sm" data-testid="ai-key-save" disabled={busy || key.trim().length < 20} onClick={saveKey}>저장</button>
                 <button className="btn ghost sm" data-testid="ai-key-test" disabled={busy || !st?.configured} onClick={testKey}>연결 테스트</button>
-                {st?.configured && <button className="btn ghost sm" data-testid="ai-key-del" disabled={busy} onClick={removeKey} style={{ color: "var(--bad-text)" }}>삭제</button>}
+                {st?.configured && <button className="del-link" data-testid="ai-key-del" disabled={busy} onClick={removeKey}>삭제</button>}
               </div>
             </td>
           </tr>

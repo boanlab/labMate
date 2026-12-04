@@ -532,9 +532,9 @@ export default function Projects({ kind = "grant" }: { kind?: "grant" | "activit
 
         {/* 연구과제 삭제는 만들 수 있는 사람(교수·위임)만 — 서버와 같은 기준 */}
         {canEdit && (!isGrant || canManageProject) && (
-          <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 4 }}>
+          <div className="del-row">
             <button data-testid="proj-detail-del" onClick={delDetail}
-              style={{ background: "none", border: "none", color: "var(--bad-text)", fontSize: 11.5, padding: "2px 4px", textDecoration: "underline", opacity: 0.8 }}>{LABEL} 삭제</button>
+              className="del-link">{LABEL} 삭제</button>
           </div>
         )}
 
@@ -546,7 +546,6 @@ export default function Projects({ kind = "grant" }: { kind?: "grant" | "activit
                 <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
                   {canEditTask(taskOpen) && <>
                     <button className="btn ghost sm" data-testid="task-edit" onClick={() => editTask(taskOpen)}>수정</button>
-                    <button className="btn ghost sm" data-testid="task-del" onClick={() => delTask(taskOpen)}>삭제</button>
                   </>}
                   <button className="btn ghost sm" onClick={() => setTaskOpen(null)}>✕</button>
                 </span>
@@ -583,6 +582,7 @@ export default function Projects({ kind = "grant" }: { kind?: "grant" | "activit
                     </div>
                   </div>
                 )}
+                {canEditTask(taskOpen) && <div className="del-row" style={{ marginTop: 16 }}><button className="del-link" data-testid="task-del" onClick={() => delTask(taskOpen)}>업무 삭제</button></div>}
               </div>
             </div>
           </div>
