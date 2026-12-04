@@ -42,9 +42,6 @@
 - 없는 수치·커밋 해시·버전을 지어내지 않고, 입력에 있는 값을 "없다"고 잘못 지적하지 않습니다
 - 모델이 내부적으로 거치는 추론 과정은 학생에게 보여 주지 않습니다 — 최종 답변만 화면에 올립니다
 
-기준은 시나리오 15개·규칙 154개로 회귀에서 검증합니다(`qa/scripts/mentor-bench.mjs`,
-합격선은 [`qa/scripts/mentor-reference.md`](../qa/scripts/mentor-reference.md)).
-
 ## 비용
 
 기본 모델 `anthropic/claude-haiku-4.5`, 월 상한 **$5**(관리자 화면에서 변경). 상한에 닿으면 호출을 멈추고
