@@ -17,6 +17,7 @@ import { printDoc } from "../ui/pdf";
 import { escapeHtml } from "../ui/richHtml";
 import { todayKST, dateKST } from "../lib/date";
 import { safeFileUrl } from "../lib/safeUrl";
+import { selectable } from "../lib/members";
 
 interface Step { uid: string; decision: string | null; at: string; comment?: string; }
 interface TFile { name: string; url: string; }
@@ -100,7 +101,7 @@ export default function Approvals() {
   const mineSort = useTableSort({ key: "created", dir: -1 }, "appr-mine");
 
   // 결재자 후보 — 결재 화면에 들어올 수 있는 사람(관리자 계정은 이 화면을 쓰지 않는다)
-  const approverPool = users.filter((u) => ["prof", "staff"].includes(u.role) || u.delegated_admin);
+  const approverPool = selectable(users, form.approver_ids).filter((u) => ["prof", "staff"].includes(u.role) || u.delegated_admin);   // 퇴사자는 새로 고를 수 없음(이미 고른 사람은 유지)
   const uname = useDirectory("?");
   const ROLE_KO: Record<string, string> = { prof: "교수", staff: "행정", admin: "관리", phd: "박사과정", master: "석사과정", under: "학사과정" };
   const urole = (id: string) => { const r = users.find((u) => u.id === id)?.role; return ROLE_KO[r] || r; };
@@ -296,7 +297,7 @@ export default function Approvals() {
             <label style={{ marginTop: 10 }}>참조<Hint>결재는 하지 않고 문서를 보며 결과 알림을 받습니다</Hint></label>
             {(() => {
               // 사람이 많으면 이름으로 좁혀 고른다 — 이미 고른 사람은 검색과 상관없이 늘 보인다
-              const pool = users.filter((u) => u.active !== false && u.id !== me?.id && u.role !== "admin" && !form.approver_ids.includes(u.id));
+              const pool = selectable(users, form.cc_uids).filter((u) => u.id !== me?.id && u.role !== "admin" && !form.approver_ids.includes(u.id));
               const q = ccQuery.trim();
               const shown = pool.filter((u) => form.cc_uids.includes(u.id) || !q || u.name.includes(q));
               return <>

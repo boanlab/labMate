@@ -14,6 +14,7 @@ import HtmlEditor from "../ui/HtmlEditorLazy";
 import { PageHeader, Card, AuthorMeta, Req, formSnapshot, confirmDiscard, ATTACH_ACCEPT } from "../ui/kit";
 import { useColumnResize, useTableSort } from "../ui/tableTools";
 import { safeFileUrl, safeLink } from "../lib/safeUrl";
+import { selectable } from "../lib/members";
 
 interface TFile { name: string; url: string; }
 interface Notice { id: string; title: string; body: string; by_id: string; required: boolean; due: string | null; acked_user_ids: string[]; link?: string; files?: TFile[]; target_user_ids?: string[]; updated_by?: string; created_at?: string; updated_at?: string; }
@@ -38,7 +39,7 @@ export default function Notices() {
   const [baseAt, setBaseAt] = useState<string | null>(null);   // 편집 시작 시점(낙관적 잠금)
   const today = todayKST();
   const uname = useDirectory();
-  const members = users.filter((u) => u.active !== false && u.role !== "admin");
+  const members = selectable(users, form.target_user_ids).filter((u) => u.role !== "admin");
 
   const tableRef = useColumnResize("notices");
   // 기본은 서버 순서(마감 전 필독 공지 먼저 → 최근 등록순). 머리글을 누르면 그 기준으로 정렬
