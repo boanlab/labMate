@@ -1010,16 +1010,25 @@ def _my_log(db: Session, lid: str, user: CurrentUser) -> DailyLog:
 @router.get("/dailylogs", response_model=list[schemas.DailyLogOut])
 def list_daily(start: date | None = None, end: date | None = None,
                user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)):
-    """기간(포함) 안의 내 일지. 기간을 주지 않으면 오늘 하루만."""
-    q = select(DailyLog).where(DailyLog.uid == user.id)
-    if start:
-        q = q.where(DailyLog.date >= start)
-    if end:
-        q = q.where(DailyLog.date <= end)
+    """기간(포함)에 걸치는 내 일지. 기간을 주지 않으면 오늘 하루만.
+
+    한 줄이 여러 날에 걸친다(적은 날 ~ 끝낸 날). 그래서 '기간 안에 적은 것'이 아니라
+    '기간과 겹치는 것'을 준다 — 지난주에 적어 아직 못 끝낸 일도 오늘 화면과 이번 주 보고에 나와야 한다.
+    """
     if not start and not end:
-        # 기본 '오늘'은 KST — 컨테이너가 UTC 라 09시 전엔 어제가 되어 방금 쓴 일지가 안 보였다
-        q = q.where(DailyLog.date == datetime.now(timezone(timedelta(hours=9))).date())
+        start = end = _today_kst()
+    lo, hi = start or date.min, end or date.max
+    q = select(DailyLog).where(
+        DailyLog.uid == user.id,
+        DailyLog.date <= hi,
+        DailyLog.done_date.is_(None) | (DailyLog.done_date >= lo),
+    )
     return list(db.scalars(q.order_by(DailyLog.date, DailyLog.order, DailyLog.created_at)))
+
+
+def _today_kst() -> date:
+    # 기본 '오늘'은 KST — 컨테이너가 UTC 라 09시 전엔 어제가 되어 방금 쓴 일지가 안 보였다
+    return datetime.now(timezone(timedelta(hours=9))).date()
 
 
 @router.post("/dailylogs", response_model=schemas.DailyLogOut, status_code=201)
@@ -1027,7 +1036,12 @@ def create_daily(body: schemas.DailyLogIn, user: CurrentUser = Depends(get_curre
                  db: Session = Depends(get_db)):
     if not body.title.strip():
         raise HTTPException(400, "할 일을 입력하세요")
-    row = DailyLog(uid=user.id, **body.model_dump())
+    data = body.model_dump()
+    if data["done"] and not data.get("done_date"):
+        data["done_date"] = data["date"]          # 적자마자 끝낸 일 — 그날 하루만
+    if not data["done"]:
+        data["done_date"] = None
+    row = DailyLog(uid=user.id, **data)
     db.add(row); db.commit(); db.refresh(row)
     return row
 
@@ -1036,8 +1050,15 @@ def create_daily(body: schemas.DailyLogIn, user: CurrentUser = Depends(get_curre
 def update_daily(lid: str, body: schemas.DailyLogPatch, user: CurrentUser = Depends(get_current_user),
                  db: Session = Depends(get_db)):
     row = _my_log(db, lid, user)
-    for k, v in body.model_dump(exclude_unset=True).items():
+    data = body.model_dump(exclude_unset=True)
+    done_on = data.pop("done_date", None)
+    for k, v in data.items():
         setattr(row, k, v)
+    # 완료로 바꾸면 그날이 끝낸 날 — 다음 날부터 따라오지 않는다. 풀면 다시 따라온다.
+    if "done" in data:
+        row.done_date = max(done_on or _today_kst(), row.date) if row.done else None
+    elif done_on and row.done:
+        row.done_date = max(done_on, row.date)
     db.commit(); db.refresh(row)
     return row
 
