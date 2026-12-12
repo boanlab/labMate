@@ -28,7 +28,9 @@ try {
   const b1 = await badge();
   check("'모두 읽음'을 누르면 배지 사라짐", b1 === "" || Number(b1) < Number(b0||"0"), `${b0}→${b1}`);
   // 마감이 내일로 → 단계 '임박' → 다시 안 읽음
-  await j(`${BASE}/api/projects/tasks/${tk.id}`, { method:"PATCH", headers:H, body: JSON.stringify({ due: kst(1) }) });
+  // 업무 수정은 전체 값을 받는다 — 마감만 보내면 422 로 거부되어 단계가 바뀌지 않는다
+  const up = await j(`${BASE}/api/projects/tasks/${tk.id}`, { method:"PATCH", headers:H, body: JSON.stringify({ title:"마감 단계 검증", assignee_id: me.id, due: kst(1) }) });
+  check("마감을 내일로 바꿈", up.status === 200, `HTTP ${up.status}`);
   await page.reload(); await page.waitForTimeout(2500);
   const b2 = await badge();
   check("마감이 임박으로 바뀌면 배지가 다시 뜸", Number(b2||"0") >= 1, `badge=${b2}`);
