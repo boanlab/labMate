@@ -12,6 +12,7 @@ import { usePref } from "../api/prefs";
 import HtmlEditor from "../ui/HtmlEditorLazy";
 import { MentorButton } from "../ui/Mentor";
 import { safeLink } from "../lib/safeUrl";
+import { selectable } from "../lib/members";
 
 interface Item { id: string; title: string; date: string; time?: string; type: string; scope?: string; detail?: string; link?: string; attendees?: string[]; start?: string; end?: string; src: string; recurring?: boolean; by_id?: string; repeat?: string; until?: string; seriesDate?: string; seriesEnd?: string; }
 const SCOPES = ["개인", "전체 구성원", "구성원 선택"];
@@ -265,7 +266,7 @@ export default function Calendar() {
               <div style={{ gridColumn: "1 / -1" }}>
                 <label>구성원 선택{form.attendees.length ? ` · ${form.attendees.length}명` : ""}</label>
                 <div className="fchips" data-testid="ev-attendees">
-                  {users.filter((u) => u.role !== "admin").map((u) => <button type="button" key={u.id} className={"chip" + (form.attendees.includes(u.id) ? " on" : "")} onClick={() => toggleAttendee(u.id)}>{u.name}</button>)}
+                  {selectable(users, form.attendees).filter((u) => u.role !== "admin").map((u) => <button type="button" key={u.id} className={"chip" + (form.attendees.includes(u.id) ? " on" : "")} onClick={() => toggleAttendee(u.id)}>{u.name}</button>)}
                   {!users.length && <span className="muted small">구성원 목록을 불러오는 중…</span>}
                 </div>
               </div>
