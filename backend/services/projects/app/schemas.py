@@ -53,6 +53,7 @@ class TaskOut(TaskIn):
 class DailyLogIn(BaseModel):
     """개인 업무일지 한 줄."""
     date: _date
+    done_date: _date | None = None
     title: str = Field(max_length=300)
     project_id: str = ""
     done: bool = False
@@ -62,6 +63,7 @@ class DailyLogIn(BaseModel):
 
 class DailyLogPatch(BaseModel):
     date: _date | None = None
+    done_date: _date | None = None       # 완료로 바꿀 때 끝낸 날(없으면 오늘). 완료를 풀면 서버가 비운다
     title: str | None = Field(default=None, max_length=300)
     project_id: str | None = None
     done: bool | None = None
@@ -72,6 +74,7 @@ class DailyLogPatch(BaseModel):
 class DailyLogOut(BaseModel):
     id: str
     date: _date
+    done_date: _date | None = None
     title: str
     project_id: str = ""
     done: bool = False
