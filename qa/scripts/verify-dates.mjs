@@ -1,6 +1,7 @@
 // 날짜·시간 검증 회귀 — 앱 메시지와 브라우저 기본 검증을 모두 인정한다
 import { newBrowser, newPage, uiLogin, settle } from "./lib.mjs";
 import { PERSONAS, BASE } from "./personas.mjs";
+import { kst } from "./seed.mjs";
 const b = await newBrowser();
 const P = Object.fromEntries(PERSONAS.map((p) => [p.key, p]));
 const TAG = "DV" + Date.now().toString().slice(-6);
@@ -49,7 +50,7 @@ const nativeInvalid = (pg, sel) => pg.evaluate((s) => { const e = document.query
   await uiLogin(page, P.master.email);
   await page.goto(BASE + "/booking"); await settle(page, 800);
   await page.locator('[data-testid="booking-add-open"]').click(); await settle(page, 600);
-  await page.locator('[data-testid="bk-date"]').fill("2026-12-05");
+  await page.locator('[data-testid="bk-date"]').fill(kst(7));   // 늘 미래 날짜 — 고정 날짜는 지나면 과거 일자 검증에 먼저 걸린다
   await page.locator('[data-testid="bk-start"]').fill("16:00");
   await page.locator('[data-testid="bk-end"]').fill("14:00");
   await page.locator('[data-testid="bk-purpose"]').fill(`${TAG} 역순시간`);
