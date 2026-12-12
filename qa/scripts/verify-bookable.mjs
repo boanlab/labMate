@@ -2,6 +2,7 @@
 import { newBrowser, newPage, uiLogin, settle, shot } from "./lib.mjs";
 import { PERSONAS, BASE } from "./personas.mjs";
 import { clickBtn } from "./helpers.mjs";
+import { kst } from "./seed.mjs";
 const b = await newBrowser();
 let pass = 0, fail = 0;
 const chk = (ok, l, d) => { ok ? pass++ : fail++; console.log(`${ok ? "✅" : "❌"} ${l}${d ? "\n     " + d : ""}`); };
@@ -40,7 +41,7 @@ const NAME = "공용 광학현미경 " + Date.now().toString().slice(-4);
   chk(opts.includes(NAME), "예약 자원 목록에 자산이 나타남", JSON.stringify(opts));
   // 실제 예약까지
   await page.locator('[data-testid="bk-resource"]').selectOption({ label: NAME });
-  await page.locator('[data-testid="bk-date"]').fill("2026-12-22");
+  await page.locator('[data-testid="bk-date"]').fill(kst(10));   // 늘 미래 날짜(고정 날짜는 지나면 과거 일자 검증에 걸린다)
   await page.locator('[data-testid="bk-start"]').fill("13:00");
   await page.locator('[data-testid="bk-end"]').fill("15:00");
   await page.locator('[data-testid="bk-purpose"]').fill("자산 예약 검증");

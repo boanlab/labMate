@@ -34,6 +34,9 @@ PUBLIC_URL=https://lab.example.ac.kr  # 외부 주소 — Claude 연결(MCP)에 
 
 이미지 조직·버전은 변수로 덮어씁니다: `make build-images ORG=myorg VERSION=v0.2`, `make up VERSION=latest`.
 
+배포해도 이미 열어 둔 화면은 옛 파일 이름을 쥐고 있습니다. 화면 컨테이너는 뜰 때마다 새 자산을 `data/frontend-keep/` 에
+쌓아 두고(2주 지나면 지움), 지금 배포에 없는 이름은 그쪽에서 내줍니다. 열어 둔 화면에는 오른쪽 아래에 `새 버전이 있습니다` 가 뜹니다.
+
 ## 명령어
 
 `make help` 로 전체 목록을 봅니다.
