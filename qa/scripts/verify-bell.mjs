@@ -67,8 +67,11 @@ try {
   check("머리말: 새 알림·처리할 일 건수", /새 알림 \d+건 · 처리할 일 \d+건/.test(info.summary || ""), info.summary);
   await p2.click('[data-testid="notif-bell"]'); await p2.waitForTimeout(200);
   await p2.click('[data-testid="notif-bell"]'); await p2.waitForTimeout(300);
+  const news1 = await p2.locator('[data-testid="notif-item"][data-new="1"]').count();
+  check("열어 보기만 해서는 읽음이 되지 않음", news1 === info.news, `${info.news}→${news1}`);
+  await p2.click('[data-testid="notif-read-all"]'); await p2.waitForTimeout(400);
   const news2 = await p2.locator('[data-testid="notif-item"][data-new="1"]').count();
-  check("다시 열면 새 알림 표시 없음(읽음)", news2 === 0, String(news2));
+  check("'모두 읽음' 뒤 새 알림 표시 없음", news2 === 0, String(news2));
   await c2.close();
 } finally {
   await browser.close();

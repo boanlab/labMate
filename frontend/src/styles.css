@@ -674,6 +674,11 @@ body.dark .ph-turn.me { background: #26313f; }
 .notif-type input { margin: 3px 0 0; flex: none; width: auto; }
 .notif-row.is-new .notif-title { font-weight: 700; }
 .notif-row.is-new { background: var(--bsoft, var(--soft)); }
+.notif-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.notif-acts { display: flex; gap: 10px; }
+.menu-pop .notif-acts .lnk { display: inline; width: auto; background: none; border: none; padding: 2px 0; border-radius: 0; font-size: 12px; cursor: pointer; color: var(--brand); }
+.menu-pop .notif-acts .lnk:hover { background: none; text-decoration: underline; }
+.menu-pop .notif-acts .lnk:disabled { color: var(--sub); opacity: .6; cursor: default; text-decoration: none; }
 .notif-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--brand); flex: none; margin-top: 6px; }
 
 /* ── 온보딩: 첫 로그인 투어·화면 안내·시작하기 ── */

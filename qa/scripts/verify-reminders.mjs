@@ -1,5 +1,5 @@
 // 알림 리마인더 단계·반복 일정 수정 검증
-//  · 종을 열어 읽은 업무 마감 리마인더가, 마감이 임박으로 바뀌면 다시 안 읽음으로 뜬다
+//  · 읽음 처리한 업무 마감 리마인더가, 마감이 임박으로 바뀌면 다시 안 읽음으로 뜬다
 //  · 반복 일정의 한 회차를 눌러 고쳐도 반복·첫 회차·종료일이 유지된다
 //   LM_BASE : 화면 주소(기본 http://localhost:8080)
 import { chromium } from "playwright";
@@ -23,11 +23,14 @@ try {
   const b0 = await badge();
   await page.click('[data-testid="notif-bell"]'); await page.waitForTimeout(400);
   check("종에 D-5 업무 리마인더", await hasItem());
+  await page.click('[data-testid="notif-read-all"]'); await page.waitForTimeout(400);
   await page.click('[data-testid="notif-bell"]'); await page.waitForTimeout(300);
   const b1 = await badge();
-  check("종을 열면 읽음(배지 사라짐)", b1 === "" || Number(b1) < Number(b0||"0"), `${b0}→${b1}`);
+  check("'모두 읽음'을 누르면 배지 사라짐", b1 === "" || Number(b1) < Number(b0||"0"), `${b0}→${b1}`);
   // 마감이 내일로 → 단계 '임박' → 다시 안 읽음
-  await j(`${BASE}/api/projects/tasks/${tk.id}`, { method:"PATCH", headers:H, body: JSON.stringify({ due: kst(1) }) });
+  // 업무 수정은 전체 값을 받는다 — 마감만 보내면 422 로 거부되어 단계가 바뀌지 않는다
+  const up = await j(`${BASE}/api/projects/tasks/${tk.id}`, { method:"PATCH", headers:H, body: JSON.stringify({ title:"마감 단계 검증", assignee_id: me.id, due: kst(1) }) });
+  check("마감을 내일로 바꿈", up.status === 200, `HTTP ${up.status}`);
   await page.reload(); await page.waitForTimeout(2500);
   const b2 = await badge();
   check("마감이 임박으로 바뀌면 배지가 다시 뜸", Number(b2||"0") >= 1, `badge=${b2}`);
