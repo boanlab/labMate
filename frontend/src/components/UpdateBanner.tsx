@@ -40,7 +40,7 @@ export function UpdateBanner() {
   if (!show || off) return null;
   return (
     <div className="update-bar" role="status" data-testid="update-bar">
-      <span>새 버전이 있습니다 — 지금 화면은 옛 기능으로 돕니다.</span>
+      <span>새 버전이 있습니다. 새로고침하면 반영됩니다.</span>
       <button className="btn primary sm" data-testid="update-reload" onClick={() => location.reload()}>새로고침</button>
       <button className="btn ghost sm" aria-label="닫기" onClick={() => { setShow(false); setOff(true); }}>✕</button>
     </div>

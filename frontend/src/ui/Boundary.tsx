@@ -10,7 +10,8 @@ const RELOAD_KEY = "lm.chunk-reload";
 /** 배포로 조각이 사라져 생긴 오류인가 — 브라우저마다 문구가 달라 넓게 본다. */
 export function isStaleChunk(err: unknown): boolean {
   const m = String((err as any)?.message || err || "");
-  return /dynamically imported module|Importing a module script failed|error loading dynamically|ChunkLoadError|Failed to fetch/i.test(m);
+  // 'Failed to fetch' 만으로는 보지 않는다 — 평범한 네트워크 실패에도 나와서, 잠깐 끊겼다고 화면이 새로고침되면 안 된다
+  return /dynamically imported module|Importing a module script failed|error loading dynamically|ChunkLoadError|Unable to preload CSS/i.test(m);
 }
 
 /** 한 번만 새로고침한다 — 서버가 정말 조각을 잃어버린 경우 무한 새로고침이 되지 않도록. */
