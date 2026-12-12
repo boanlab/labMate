@@ -67,7 +67,7 @@ def _migrate_daily_runs(eng) -> None:
     마지막으로 적은 날에서 닫아 둔다 — 예전 화면에서도 그날 뒤로는 보이지 않던 일이 갑자기
     오늘 목록에 쏟아지지 않도록.
     """
-    from datetime import date as _d, datetime as _dt, timedelta as _td, timezone as _tz
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
     with eng.begin() as conn:
         has = conn.execute(text("SELECT 1 FROM information_schema.columns WHERE table_name='daily_logs' AND column_name='done_date'")).first()
         if has:
